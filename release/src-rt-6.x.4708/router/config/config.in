@@ -271,6 +271,11 @@ config TCONFIG_STUBBY
 	bool "Stubby - DNS-over-TLS resolver"
 	default n
 
+config TCONFIG_CTRLD
+	bool "ctrld - encrypted DNS resolver"
+	depends on TCONFIG_BCMARM
+	default n
+
 config TCONFIG_TOR
 	bool "TOR Project"
 	default n

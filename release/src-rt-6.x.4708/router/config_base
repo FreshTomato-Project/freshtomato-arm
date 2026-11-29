@@ -66,6 +66,7 @@ TCONFIG_ADBLOCK=y
 TCONFIG_DDNS=y
 # TCONFIG_DNSCRYPT is not set
 # TCONFIG_STUBBY is not set
+# TCONFIG_CTRLD is not set
 # TCONFIG_TOR is not set
 # TCONFIG_NOCAT is not set
 # TCONFIG_NGINX is not set

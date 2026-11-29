@@ -337,6 +337,7 @@ obj-y				+= $(if $(or $(TCONFIG_BCMARM),$(TCONFIG_BBT),$(TCONFIG_NGINX)),zlib $(
 obj-y				+= $(if $(TCONFIG_DNSSEC),$(if $(TCONFIG_HTTPS),gmp nettle)) dnsmasq
 obj-$(TCONFIG_DNSCRYPT)		+= zlib libsodium dnscrypt
 obj-$(TCONFIG_STUBBY)		+= $(SSL_TARGET) libyaml getdns
+obj-$(TCONFIG_CTRLD)		+= ctrld
 obj-$(TCONFIG_FTP)		+= $(if $(TCONFIG_FTP_SSL),$(SSL_TARGET)) vsftpd
 obj-$(TCONFIG_SDHC)		+= mmc
 obj-$(TCONFIG_L2TP)		+= xl2tpd
@@ -3525,6 +3526,26 @@ dnscrypt-clean:
 	@rm -f dnscrypt/stamp-h1 dnscrypt/Makefile
 	@rm -rf dnscrypt/src/proxy/.deps
 	$(call unpatch_files,dnscrypt)
+
+# ctrld is built with the host Go toolchain, not the router C toolchain.
+# GOARM=5 is required for compatibility with older Broadcom ARM CPUs.
+CTRLD_GO ?= go
+CTRLD_BINARY := ctrld/ctrld-arm
+
+ctrld:
+	@$(SEP)
+	$(call patch_files,ctrld)
+	cd ctrld && \
+		CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 \
+		$(CTRLD_GO) build -trimpath -buildvcs=false \
+			-ldflags="-s -w" -o ctrld-arm ./cmd/ctrld
+
+ctrld-install:
+	install -D $(CTRLD_BINARY) $(INSTALLDIR)/ctrld/usr/sbin/ctrld
+
+ctrld-clean:
+	rm -f $(CTRLD_BINARY)
+	$(call unpatch_files,ctrld)
 
 libyaml/stamp-h1:
 	cd libyaml && autoreconf -fsi && \

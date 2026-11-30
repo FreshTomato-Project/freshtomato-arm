@@ -511,6 +511,11 @@ ifneq ($(TCONFIG_DNSCRYPT),y)
 	sed -i $(INSTALLDIR)/www/about.asp -e "/DNSCRYPT-BEGIN/,/DNSCRYPT-END/d"
 endif
 
+# Only include Control D settings if ctrld is compiled in
+ifneq ($(TCONFIG_CTRLD),y)
+	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp -e "/CTRLD-BEGIN/,/CTRLD-END/d"
+endif
+
 # Only include the stubby option if is compiled in
 ifneq ($(TCONFIG_STUBBY),y)
 	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp -e "/STUBBY-BEGIN/,/STUBBY-END/d"
@@ -769,6 +774,7 @@ endif
 		-e "/HFS-BEGIN/d"	-e "/HFS-END/d" \
 		-e "/DNSCRYPT-BEGIN/d"	-e "/DNSCRYPT-END/d" \
 		-e "/STUBBY-BEGIN/d"	-e "/STUBBY-END/d" \
+		-e "/CTRLD-BEGIN/d"	-e "/CTRLD-END/d" \
 		-e "/STUBBYNO-BEGIN/d"	-e "/STUBBYNO-END/d" \
 		-e "/DNSSEC-BEGIN/d"	-e "/DNSSEC-END/d" \
 		-e "/STORSEC-BEGIN/d"	-e "/STORSEC-END/d" \

@@ -30,6 +30,10 @@ OBJS = rc.o init.o interface.o network.o wan.o services.o dhcp.o \
        gpio.o sched.o bwlimit.o arpbind.o tomatoanon.o mwan.o pbr.o \
        dnsmasq.o format.o
 
+ifeq ($(TCONFIG_CTRLD),y)
+ OBJS += ctrld.o
+endif
+
 ifeq ($(TCONFIG_RTNPLUS),y)
  OBJS += blink.o blink_br.o
 endif

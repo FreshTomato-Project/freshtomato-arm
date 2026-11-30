@@ -101,6 +101,9 @@
 #define SVCOP_NET		(SVCOP_SPECIAL | 0x22)
 #define SVCOP_UPGRADE		(SVCOP_SPECIAL | 0x23)
 #define SVCOP_UPGRADE_FINALIZE	(SVCOP_SPECIAL | 0x24)
+#ifdef TCONFIG_CTRLD
+#define SVCOP_CTRLD		(SVCOP_SPECIAL | 0x25)
+#endif
 
 #define SVC_OP(_stop, _start)	{ _stop, _start }
 
@@ -196,6 +199,7 @@ enum svc_proc_id {
 	P_BSD,
 	P_CROND,
 	P_CSTATS,
+	P_CTRLD,
 	P_DHCP6C,
 	P_DNSCRYPT_PROXY,
 	P_DNSMASQ,
@@ -256,6 +260,7 @@ static const char * const svc_proc_name[] = {
 	"bsd",
 	"crond",
 	"cstats",
+	"ctrld",
 	"dhcp6c",
 	"dnscrypt-proxy",
 	"dnsmasq",
@@ -338,6 +343,9 @@ static const struct svc_entry svc_table[] = {
 #ifdef TCONFIG_DNSCRYPT
 	{ "dnscrypt",		SVCF_LIST,							P_DNSCRYPT_PROXY,	0,	SVCOP_DNSCRYPT		},
 	{ "dnscrypt_proxy",	0,								P_DNSCRYPT_PROXY,	0,	SVCOP_DNSCRYPT		},
+#endif
+#ifdef TCONFIG_CTRLD
+	{ "ctrld",		SVCF_LIST,							P_CTRLD,		0,	SVCOP_CTRLD		},
 #endif
 	{ "dnsmasq",		SVCF_LIST,							P_DNSMASQ,		0,	SVCOP_DNSMASQ		},
 #ifdef TCONFIG_FANCTRL

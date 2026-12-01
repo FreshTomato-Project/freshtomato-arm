@@ -1790,6 +1790,21 @@ static const struct nla_policy exp_nla_policy[CTA_EXPECT_MAX+1] = {
 	[CTA_EXPECT_FLAGS]	= { .type = NLA_U32 },
 	[CTA_EXPECT_ZONE]	= { .type = NLA_U16 },
 };
+/* Linux 2.6.36 has no NLA_POLICY_MASK(): validate the BE32 flags here. */
+static int
+ctnetlink_check_expect_flags(const struct nlattr * const cda[])
+{
+	u32 flags;
+
+	if (!cda[CTA_EXPECT_FLAGS])
+		return 0;
+
+	flags = ntohl(nla_get_be32(cda[CTA_EXPECT_FLAGS]));
+	if (flags & ~NF_CT_EXPECT_MASK)
+		return -EINVAL;
+	return 0;
+}
+
 
 static int
 ctnetlink_get_expect(struct sock *ctnl, struct sk_buff *skb,
@@ -1804,6 +1819,10 @@ ctnetlink_get_expect(struct sock *ctnl, struct sk_buff *skb,
 	u_int8_t u3 = nfmsg->nfgen_family;
 	u16 zone;
 	int err;
+
+	err = ctnetlink_check_expect_flags(cda);
+	if (err < 0)
+		return err;
 
 	if (nlh->nlmsg_flags & NLM_F_DUMP) {
 		return netlink_dump_start(ctnl, skb, nlh,
@@ -1872,6 +1891,10 @@ ctnetlink_del_expect(struct sock *ctnl, struct sk_buff *skb,
 	unsigned int i;
 	u16 zone;
 	int err;
+
+	err = ctnetlink_check_expect_flags(cda);
+	if (err < 0)
+		return err;
 
 	if (cda[CTA_EXPECT_TUPLE]) {
 		/* delete a single expect by tuple */
@@ -2039,6 +2062,10 @@ ctnetlink_new_expect(struct sock *ctnl, struct sk_buff *skb,
 	u_int8_t u3 = nfmsg->nfgen_family;
 	u16 zone;
 	int err;
+
+	err = ctnetlink_check_expect_flags(cda);
+	if (err < 0)
+		return err;
 
 	if (!cda[CTA_EXPECT_TUPLE]
 	    || !cda[CTA_EXPECT_MASK]

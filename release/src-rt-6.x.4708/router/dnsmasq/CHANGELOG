@@ -13,7 +13,21 @@ version 2.94
 	for spotting and reporting this. A crafted reply can crash dnsmasq.
 	CNVD-C-2026-590208 applies.
 	
-	
+	Fix heap OOB write in relay_upstream6() Thanks to
+	Akin Yilma (DecompilerAI) and Georgi Steffenhagen for spotting this.
+	CVE-2026-133730 applies. Also fix heap OOB write in send_ra_alias()
+	which arrises from the same mistake, Credit to
+	Georgi Steffenhagen (ServerTec IT Engineering) for this one.
+
+	Fix possible DNSSEC bypass in prove_non_existence_nsec()
+        Thanks to 전승훈 Seunghoon Jeon for finding this bug, it's
+        a repeat of the problems seen in CVE-2026-4891.
+
+	Fix OOB read in find SOA - attacker-controlled minTTL
+	Thanks to 전승훈 Seunghoon Jeon for finding this bug, it's
+        another repeat of the problems seen in CVE-2026-4891.
+    
+
 version 2.93
 	Fix a corner-case in DNSSEC validation with wildcards. If we have
 	a wildcard record *.example.com and receive a query for

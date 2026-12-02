@@ -3538,7 +3538,7 @@ ctrld:
 	cd ctrld && \
 		CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 \
 		$(CTRLD_GO) build -trimpath -buildvcs=false \
-			-ldflags="-s -w" -o ctrld-arm .
+			-ldflags="-s -w" -o ctrld-arm ./cmd/ctrld
 
 ctrld-install:
 	install -D $(CTRLD_BINARY) $(INSTALLDIR)/ctrld/usr/sbin/ctrld

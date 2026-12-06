@@ -3534,7 +3534,6 @@ CTRLD_BINARY := ctrld/ctrld-arm
 
 ctrld:
 	@$(SEP)
-	$(call patch_files,ctrld)
 	cd ctrld && \
 		CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 \
 		$(CTRLD_GO) build -trimpath -buildvcs=false \
@@ -3545,7 +3544,6 @@ ctrld-install:
 
 ctrld-clean:
 	rm -f $(CTRLD_BINARY)
-	$(call unpatch_files,ctrld)
 
 libyaml/stamp-h1:
 	cd libyaml && autoreconf -fsi && \

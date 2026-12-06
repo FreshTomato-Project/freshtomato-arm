@@ -26,11 +26,21 @@
 //	<% nvram("tinc_enable,tinc_name,tinc_devicetype,tinc_mode,tinc_vpn_netmask,tinc_private_rsa,tinc_private_ed25519,tinc_custom,tinc_hosts,tinc_firewall,tinc_manual_firewall,tinc_manual_tinc_up,tinc_poll,tinc_tinc_up,tinc_tinc_down,tinc_host_up,tinc_host_down,tinc_subnet_up,tinc_subnet_down"); %>
 
 var cprefix = 'vpn_tinc';
-var tabs = [['config','Config'],['hosts','Hosts'],['scripts','Scripts'],['keys','Generate Keys'],['status','Status']];
+var tabs = [['config','Config'],['hosts','Hosts'],['scripts','Scripts'],['keys','Generate Keys'],['status','Status'],['topology','Topology']];
 var tinc_compression = [['0','0 - None'],['1','1 - Fast zlib'],['2','2'],['3','3'],['4','4'],['5','5'],['6','6'],['7','7'],['8','8'],['9','9 - Best zlib'],['10','10 - Fast lzo'],['11','11 - Best lzo'],['12','12 - lz4']];
 var cmd = null;
 var cmdresult = '';
 var changed = 0;
+var ref = new TomatoRefresh('shell.cgi', 'action=execute&command='+escapeCGI("/usr/sbin/tinc dump nodes | /bin/busybox awk '{print $1}' | while IFS= read -r host; do case \"$host\" in ''|*[!A-Za-z0-9_]*) exit 1;; esac; /usr/sbin/tinc info \"$host\" || exit 1; done && printf '\\n__TINC_END__\\n'"), 0, cprefix+'_refresh');
+ref.refresh = function(text) {
+	try {
+		var cmdresult = '';
+		eval(text);
+		topologyNodes = parseTopology(cmdresult);
+		drawTopology();
+	} catch (e) { topologyError('Unable to read topology: '+e.message); }
+};
+var topologyNodes = [];
 
 function show() {
 	var d = isup.tincd;
@@ -39,6 +49,8 @@ function show() {
 	var e = E('_tinc_button');
 	e.value = (d ? 'Stop' : 'Start')+' Now';
 	e.setAttribute('onclick', 'javascript:toggle(\'tinc\','+d+');');
+	if (d && serviceLastUp[0] != d && E('topology-tab').style.display != 'none')
+		updateTopology();
 	if (serviceLastUp[0] != d || countButton > 6) {
 		e.disabled = 0;
 		E('spin').style.display = 'none';
@@ -55,6 +67,11 @@ function show() {
 	E('nodes').disabled = !d;
 	E('info').disabled = !d;
 	E('hostselect').disabled = !d;
+	E('refresh-button').disabled = !d;
+	if (!d) {
+		if (ref.running) ref.stop();
+		topologyError('Tinc is stopped.');
+	}
 
 	var fom = E('t_fom');
 	if (d && changed) /* up and config changed? force restart on save */
@@ -349,6 +366,154 @@ function tabSelect(name) {
 
 	for (var i = 0; i < tabs.length; ++i)
 		elem.display(tabs[i][0]+'-tab', (name == tabs[i][0]));
+	if (name == 'topology')
+		updateTopology();
+}
+
+function topologyError(message) {
+	topologyNodes = [];
+	E('topology-chart').innerHTML = '';
+	E('topology-summary').textContent = message;
+}
+
+function updateTopology() {
+	if (isup.tincd && !ref.running) {
+		ref.once = 1;
+		ref.start();
+	}
+}
+
+function parseTopology(text) {
+	/* Use exactly the Reachability reported by Status / Info, without decoding
+	 * daemon-specific flags or inferring a connection from saved host settings. */
+	text = text.replace(/\r/g, '');
+	if (!/\n__TINC_END__\n\s*$/.test(text)) throw new Error('incomplete Tinc response');
+	var parts = text.split(/^Node:[ \t]+([A-Za-z0-9_]+)[ \t]*$/m), nodes = Object.create(null), local = null;
+	for (var i = 1; i < parts.length; i += 2) {
+		if (nodes[parts[i]]) throw new Error('duplicate Tinc node');
+		var m = parts[i+1].match(/^Reachability:[ \t]+([^\n]+)$/m);
+		if (!m) throw new Error('missing Tinc reachability');
+		var reach = m[1];
+		var n = nodes[parts[i]] = { name: parts[i], children: [], kind: 'unknown', label: 'Key exchange pending', parent: '' };
+		if (reach == 'can reach itself') {
+			if (local) throw new Error('multiple local Tinc nodes');
+			local = n;
+			n.kind = 'local';
+			n.label = 'This router';
+		} else if (reach == 'unreachable') {
+			n.kind = 'unreachable';
+			n.label = 'Unreachable';
+		} else if (/^directly with (UDP|TCP)$/.test(reach)) {
+			n.kind = 'direct';
+			n.label = 'Direct';
+		} else if (reach != 'unknown') {
+			m = reach.match(/^(?:indirectly|none, forwarded) via ([A-Za-z0-9_]+)$/);
+			if (!m) throw new Error('unrecognized Tinc reachability');
+			n.kind = 'relay';
+			n.parent = m[1];
+			n.label = 'Via '+n.parent;
+		}
+	}
+	if (!local) throw new Error('local Tinc node missing');
+
+	/* Configured hosts absent from the daemon stay outside the live circle. */
+	nvram.tinc_hosts.split('>').forEach(function(host) {
+		var h = host.split('<');
+		if (h.length == 9 && /^[A-Za-z0-9_]+$/.test(h[1]) && !nodes[h[1]])
+			nodes[h[1]] = { name: h[1], children: [], kind: 'unknown', label: 'Not in live mesh', parent: '' };
+	});
+	var list = Object.keys(nodes).sort().map(function(name) { return nodes[name]; });
+	list.forEach(function(n) { if (n.kind == 'direct') n.parent = local.name; });
+	list.forEach(function(n) {
+		if (!n.parent) return;
+		var seen = [n.name], parent = n.parent;
+		while (parent != local.name) {
+			if (!nodes[parent] || !nodes[parent].parent || seen.indexOf(parent) >= 0) return;
+			seen.push(parent);
+			parent = nodes[parent].parent;
+		}
+		/* Only draw complete, cycle-free paths back to this router. */
+		n.linked = true;
+		nodes[n.parent].children.push(n);
+	});
+	return [local].concat(list.filter(function(n) { return n != local; }));
+}
+
+function drawTopology() {
+	var colors = { local: '#4c85b6', direct: '#37936b', relay: '#be8a38', unreachable: '#a94343', unknown: '#8b929b' };
+	var top = topologyNodes.filter(function(n) { return n.kind == 'direct' && n.linked; });
+	var bottom = topologyNodes.filter(function(n) { return n.kind == 'relay' && n.linked; });
+	var outside = topologyNodes.filter(function(n) { return n.kind != 'local' && !n.linked; });
+	var ring = [topologyNodes[0]].concat(top.slice(0, Math.ceil(top.length/2)), bottom, top.slice(Math.ceil(top.length/2)));
+	var radius = ring.length > 1 ? Math.min(120, ring.length*25) : 0, captions = '';
+	topologyNodes.forEach(function(n) {
+		n.caption = n.linked ? '' : n.kind == 'relay' ? 'Path unavailable' : n.label;
+		n.height = n.caption ? 36 : 26;
+		n.width = Math.max(76, Math.min(144, 14+Math.max(n.name.length*7, n.caption.length*6)));
+	});
+	/* Equal angles, with only enough radius to keep the compact boxes apart. */
+	ring.forEach(function(n, i) {
+		n.x = Math.sin(i*2*Math.PI/ring.length);
+		n.y = -Math.cos(i*2*Math.PI/ring.length);
+		ring.slice(0, i).forEach(function(peer) {
+			radius = Math.max(radius, Math.min((n.width+peer.width+24)/2/Math.abs(n.x-peer.x), (n.height+peer.height+24)/2/Math.abs(n.y-peer.y)));
+		});
+	});
+	var width = Math.max(radius*2+360, Math.min(outside.length, 7)*160+20), height = Math.max(128, radius*2+60);
+	var svg = '<circle cx="'+(width-180)/2+'" cy="'+(radius+36)+'" r="'+radius+'" fill="none" stroke="currentColor" stroke-opacity="0.1"/>';
+	svg += '<g class="topology-legend" transform="translate('+(width-170)+' 8)"><rect width="158" height="112" rx="5" fill="var(--tomato-panel-background, #fff)" stroke="currentColor" stroke-opacity="0.1"/>';
+	[['local', 'This host'], ['direct', 'Direct connection'], ['relay', 'Indirect connection'], ['unknown', 'Unconfirmed'], ['unreachable', 'Unreachable']].forEach(function(item, i) {
+		svg += '<rect x="10" y="'+(10+i*20)+'" width="14" height="12" rx="3" fill="none" stroke="'+colors[item[0]]+'" stroke-width="1.5"/><text x="32" y="'+(20+i*20)+'">'+item[1]+'</text>';
+	});
+	svg += '</g>';
+	ring.forEach(function(n) { n.x = (width-180)/2+n.x*radius; n.y = radius+36+n.y*radius; });
+	if (outside.length) {
+		outside.forEach(function(n, i) { n.x = 90+(i%7)*160; n.y = height+20+Math.floor(i/7)*44; });
+		height += 46+Math.floor((outside.length-1)/7)*44;
+	}
+	function link(a, b) {
+		/* A shared relay is drawn once, with branches to its destinations.
+		 * Captions stay horizontal, independently of the connector angle. */
+		var dx = b.x-a.x, dy = b.y-a.y;
+		var start = Math.min(a.width/2/Math.abs(dx), a.height/2/Math.abs(dy)), end = Math.min(b.width/2/Math.abs(dx), b.height/2/Math.abs(dy));
+		var x1 = a.x+dx*start, y1 = a.y+dy*start, x2 = b.x-dx*end, y2 = b.y-dy*end;
+		var label = b.kind == 'relay' ? 'Via '+a.name : '';
+		svg += '<path id="topology-path-'+b.name+'" d="M'+x1+' '+y1+' L'+x2+' '+y2+'" fill="none" stroke="'+colors[b.kind]+'" stroke-width="1.25"><title>'+escapeHTML(a.name+' → '+b.name+(label ? ': '+label : ''))+'</title></path>';
+		if (label) captions += '<text class="topology-link-label" data-path="topology-path-'+b.name+'" text-anchor="middle">'+escapeHTML(label)+'</text>';
+	}
+	topologyNodes.forEach(function(n) {
+		n.children.forEach(function(child) { link(n, child); });
+	});
+	svg += captions;
+	topologyNodes.forEach(function(n) {
+		svg += '<g class="topology-node">'+
+		       '<title>'+escapeHTML(n.name+'\n'+n.label)+'</title><rect x="'+(n.x-n.width/2)+'" y="'+(n.y-n.height/2)+'" width="'+n.width+'" height="'+n.height+'" rx="5" stroke="'+colors[n.kind]+'" stroke-width="1.5"/>'+
+		       '<text x="'+(n.x-n.width/2+6)+'" y="'+(n.y+(n.caption ? -3 : 4))+'" style="font-weight:bold">'+escapeHTML(n.name.length > 20 ? n.name.substring(0,19)+'…' : n.name)+'</text>'+
+		       (n.caption ? '<text x="'+(n.x-n.width/2+6)+'" y="'+(n.y+11)+'" style="font-size:11px">'+escapeHTML(n.caption.length > 23 ? n.caption.substring(0,22)+'…' : n.caption)+'</text>' : '')+'</g>';
+	});
+	E('topology-chart').innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" aria-label="Tinc VPN paths from this router">'+svg+'</svg>';
+	E('topology-chart').querySelectorAll('.topology-link-label').forEach(function(text) {
+		var path = E(text.getAttribute('data-path'));
+		/* Use the line's available space, keeping captions clear of site boxes. */
+		[0.5, 0.35, 0.65, 0.2, 0.8].some(function(t) {
+			var point = path.getPointAtLength(path.getTotalLength()*t);
+			text.setAttribute('x', point.x);
+			text.setAttribute('y', point.y+4);
+			var box = text.getBBox();
+			return topologyNodes.every(function(n) {
+				return box.x+box.width+4 < n.x-n.width/2 || box.x-4 > n.x+n.width/2 || box.y+box.height+4 < n.y-n.height/2 || box.y-4 > n.y+n.height/2;
+			});
+		});
+	});
+	E('topology-chart').querySelectorAll('.topology-node').forEach(function(node, i) {
+		node.querySelectorAll('text').forEach(function(text) {
+			if (text.getComputedTextLength() > topologyNodes[i].width-12) {
+				text.setAttribute('textLength', topologyNodes[i].width-12);
+				text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+			}
+		});
+	});
+	E('topology-summary').textContent = '';
 }
 
 function verifyFields(focused, quiet) {
@@ -471,6 +636,7 @@ function save(nomsg) {
 }
 
 function earlyInit() {
+	ref.initPage(0, 0);
 	tabSelect(cookie.get(cprefix+'_tab') || 'config');
 	show();
 	verifyFields(null, 1);
@@ -483,7 +649,14 @@ function init() {
 	restoreVisibility(cprefix, 'hosts');
 
 	updateNodes();
-	up.initPage(250, 5);
+	/* Keep service polling independent of the topology refresh controls. */
+	up.start = function() {
+		var request = new XmlHttp();
+		request.onCompleted = function(text) { up.refresh(text); up.timer.start(5000); };
+		request.onError = function() { up.timer.start(5000); };
+		request.post('isup.jsx', '');
+	};
+	up.timer.start(250);
 	eventHandler();
 }
 </script>
@@ -631,6 +804,14 @@ function init() {
 	W('<\/div><\/div>');
 	/* -------- END KEY TAB ----------- */
 </script>
+
+<div id="topology-tab">
+	<div class="section">
+		<span id="topology-summary" role="status"></span>
+		<div id="topology-chart"></div>
+		<script>genStdRefresh(1, 2, 'ref.toggle()');</script>
+	</div>
+</div>
 
 <!-- / / / -->
 

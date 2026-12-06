@@ -2049,6 +2049,19 @@ span.pptpsvg {
 	width: 15px;
 }
 
+/* Tinc topology diagram */
+#topology-chart {
+	width: 0;
+	min-width: 100%;
+	overflow: auto;
+	max-height: 640px;
+	margin: 12px 0;
+}
+#topology-chart svg { display: block; min-width: 100%; }
+#topology-chart text { fill: currentColor; font: 12px sans-serif; }
+#topology-chart .topology-link-label { paint-order: stroke; stroke: var(--tomato-panel-background, #fff); stroke-width: 3px; stroke-linejoin: round; font-size: 11px; }
+#topology-chart .topology-node rect { fill: var(--tomato-panel-background, #fff); }
+
 .svg-rect {
 	fill: #fcfcfc;
 }

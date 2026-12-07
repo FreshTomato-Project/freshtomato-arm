@@ -26,8 +26,24 @@ version 2.94
 	Fix OOB read in find SOA - attacker-controlled minTTL
 	Thanks to 전승훈 Seunghoon Jeon for finding this bug, it's
         another repeat of the problems seen in CVE-2026-4891.
-    
 
+	Call connect() UDP sockets to upstream DNS servers to
+	mitigate SAD DNS attack. Note that in some circumstances,
+	this will slightly increase resource use: previously,
+	when forwarding the a query to multiple servers in
+	parallel, one socket would commonly be used. Now, a
+	socket has to be created and connect()ed for each server.
+	Credit to Xiang Li, AOSP Lab, Nankai University for spotting this,
+	and pedro0311, Steven Guerin and Dominik Derigs for helping to fix
+	my buggy first implementaion.
+	
+	Drop DHCPv6 relay messages which contain multiple encapsulations.
+	The format of a DHCPv6 relay message can represent multiple
+	encapsulated messages, but more than one is both illegal and
+	can be used to make mischief. Drop packets with more then one.
+	Thanks to Oliver Zimmermann for spotting this.
+
+	
 version 2.93
 	Fix a corner-case in DNSSEC validation with wildcards. If we have
 	a wildcard record *.example.com and receive a query for

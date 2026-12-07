@@ -73,6 +73,7 @@ struct nflash_mtd {
 	struct nand_hw_control *controller;
 	struct mtd_erase_region_info region;
 	unsigned char *map;
+	uchar *readbuf;
 };
 
 /* Private global state */
@@ -119,16 +120,13 @@ _nflash_mtd_read(struct mtd_info *mtd, struct mtd_partition *part,
 	loff_t from, size_t len, size_t *retlen, u_char *buf)
 {
 	struct nflash_mtd *nflash = (struct nflash_mtd *) mtd->priv;
-	int bytes, ret = 0;
-	uint extra = 0;
-	uchar *tmpbuf = NULL;
-	int size;
+	uint extra, count;
 	uint offset, blocksize, mask, blk_offset, off;
 	uint skip_bytes = 0, good_bytes = 0, page_size;
 	int blk_idx, i;
-	int need_copy = 0;
-	uchar *ptr = NULL;
+	uchar *ptr;
 
+	*retlen = 0;
 	/* Locate the part */
 	if (!part) {
 		for (i = 0; nflash_parts[i].name; i++) {
@@ -144,25 +142,11 @@ _nflash_mtd_read(struct mtd_info *mtd, struct mtd_partition *part,
 	/* Check address range */
 	if (!len)
 		return 0;
-	if ((from + len) > mtd->size)
+	if (from < 0 || from > mtd->size || len > mtd->size - from)
 		return -EINVAL;
-	offset = from;
 	page_size = nflash->nfl->pagesize;
-	if ((offset & (page_size - 1)) != 0) {
-		extra = offset & (page_size - 1);
-		offset -= extra;
-		len += extra;
-		need_copy = 1;
-	}
-	size = (len + (page_size - 1)) & ~(page_size - 1);
-	if (size != len)
-		need_copy = 1;
-	if (!need_copy) {
-		ptr = buf;
-	} else {
-		tmpbuf = (uchar *)kmalloc(size, GFP_KERNEL);
-		ptr = tmpbuf;
-	}
+	extra = (uint)from & (page_size - 1);
+	offset = (uint)from - extra;
 
 	blocksize = mtd->erasesize;
 	mask = blocksize - 1;
@@ -178,12 +162,11 @@ _nflash_mtd_read(struct mtd_info *mtd, struct mtd_partition *part,
 			good_bytes += blocksize;
 		}
 	}
-	if (blk_idx == mtd->eraseregions->numblocks) {
-		ret = -EINVAL;
-		goto done;
-	}
+	if (blk_idx == mtd->eraseregions->numblocks)
+		return -EINVAL;
 	blk_offset = blocksize * blk_idx;
-	*retlen = 0;
+	if (blk_offset >= mtd->size)
+		return -EINVAL;
 	while (len > 0) {
 		off = offset + skip_bytes;
 
@@ -191,39 +174,32 @@ _nflash_mtd_read(struct mtd_info *mtd, struct mtd_partition *part,
 		if (off >= (blk_offset + blocksize)) {
 			blk_offset += blocksize;
 			blk_idx++;
-			while ((nflash->map[blk_idx] != 0) &&
-			       (blk_offset < mtd->size)) {
+			while (blk_offset < mtd->size && nflash->map[blk_idx] != 0) {
 				skip_bytes += blocksize;
 				blk_offset += blocksize;
 				blk_idx++;
 			}
-			if (blk_offset >= mtd->size) {
-				ret = -EINVAL;
-				goto done;
-			}
+			if (blk_offset >= mtd->size)
+				return -EINVAL;
 			off = offset + skip_bytes;
 		}
 
-		if ((bytes = hndnand_read(nflash->nfl,
-			off, page_size, ptr)) < 0) {
-			ret = bytes;
-			goto done;
-		}
-		if (bytes > len)
-			bytes = len;
-		offset += bytes;
-		len -= bytes;
-		ptr += bytes;
-		*retlen += bytes;
+		count = min_t(size_t, len, page_size - extra);
+		/* The controller stores full pages using 32-bit accesses. */
+		ptr = buf;
+		if (count != page_size || !IS_ALIGNED((unsigned long)buf, sizeof(uint32)))
+			ptr = nflash->readbuf;
+		if (hndnand_read_page(nflash->nfl, off, ptr, NULL, TRUE, NULL, NULL) < 0)
+			return -EIO;
+		if (ptr == nflash->readbuf)
+			memcpy(buf, ptr + extra, count);
+		*retlen += count;
+		buf += count;
+		len -= count;
+		offset += page_size;
+		extra = 0;
 	}
-
-done:
-	if (tmpbuf) {
-		*retlen -= extra;
-		memcpy(buf, tmpbuf+extra, *retlen);
-		kfree(tmpbuf);
-	}
-	return ret;
+	return 0;
 }
 
 static int
@@ -523,9 +499,12 @@ nflash_mtd_init(void)
 	/* At most 2GB is supported */
 	nflash.mtd.size = (info->size >= (1 << 11)) ? (1 << 31) : (info->size << 20);
 	nflash.mtd.numeraseregions = 1;
-	nflash.map = (unsigned char *)kmalloc(info->numblocks, GFP_KERNEL);
-	if (nflash.map)
-		memset(nflash.map, 0, info->numblocks);
+	nflash.map = kzalloc(info->numblocks, GFP_KERNEL);
+	nflash.readbuf = kmalloc(info->pagesize, GFP_KERNEL);
+	if (!nflash.map || !nflash.readbuf) {
+		ret = -ENOMEM;
+		goto fail;
+	}
 
 	/* Register with MTD */
 	nflash.mtd.name = "nflash";
@@ -539,8 +518,10 @@ nflash_mtd_init(void)
 	nflash.mtd.priv = &nflash;
 	nflash.mtd.owner = THIS_MODULE;
 	nflash.controller = nand_hwcontrol_lock_init();
-	if (!nflash.controller)
-		return -ENOMEM;
+	if (!nflash.controller) {
+		ret = -ENOMEM;
+		goto fail;
+	}
 
 	/* Scan bad block */
 	NFLASH_LOCK(&nflash);
@@ -553,22 +534,26 @@ nflash_mtd_init(void)
 
 #ifdef CONFIG_MTD_PARTITIONS
 	parts = init_nflash_mtd_partitions(info, &nflash.mtd, nflash.mtd.size);
-	if (!parts)
+	if (!parts) {
+		ret = -ENODEV;
 		goto fail;
+	}
 
 	for (i = 0; parts[i].name; i++)
 		;
 
+	nflash_parts = parts;
 	ret = add_mtd_partitions(&nflash.mtd, parts, i);
 	if (ret) {
 		printk(KERN_ERR "nflash: add_mtd failed\n");
 		goto fail;
 	}
-	nflash_parts = parts;
 #endif
 	return 0;
 
 fail:
+	kfree(nflash.readbuf);
+	kfree(nflash.map);
 	return ret;
 }
 
@@ -580,6 +565,8 @@ nflash_mtd_exit(void)
 #else
 	del_mtd_device(&nflash.mtd);
 #endif
+	kfree(nflash.readbuf);
+	kfree(nflash.map);
 }
 
 module_init(nflash_mtd_init);

@@ -104,7 +104,7 @@ sudo apt-get install \
 sudo apt-get install \
   re2c texlive libelf1 nodejs zip mc cmake ninja-build curl \
   libglib2.0-dev-bin libglib2.0-dev sqlite3 dconf-editor python3-dev \
-  python3-setuptools
+  python3-setuptools golang-go
 
 sudo apt-get install "linux-headers-$(uname -r)"
 ```

@@ -31,6 +31,7 @@
 #include <linux/interrupt.h>
 #include <linux/spinlock.h>
 #include <linux/slab.h>
+#include <linux/vmalloc.h>
 #include <linux/bootmem.h>
 #include <linux/fs.h>
 #include <linux/miscdevice.h>
@@ -861,8 +862,15 @@ dev_nvram_read(struct file *file, char *buf, size_t count, loff_t *ppos)
 	ssize_t ret;
 	unsigned long off;
 
-	if ((count+1) > sizeof(tmp)) {
-		if (!(name = kmalloc(count+1, GFP_KERNEL)))
+	if (count > MAX_NVRAM_SPACE)
+		return -E2BIG;
+
+	if (count >= sizeof(tmp)) {
+		if (count >= PAGE_SIZE)
+			name = vmalloc(count + 1);
+		else
+			name = kmalloc(count + 1, GFP_KERNEL);
+		if (!name)
 			return -ENOMEM;
 	}
 
@@ -900,7 +908,9 @@ dev_nvram_read(struct file *file, char *buf, size_t count, loff_t *ppos)
 	flush_cache_all();
 #endif
 done:
-	if (name != tmp)
+	if (count >= PAGE_SIZE)
+		vfree(name);
+	else if (name != tmp)
 		kfree(name);
 
 	return ret;

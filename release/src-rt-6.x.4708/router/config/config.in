@@ -161,6 +161,10 @@ config TCONFIG_PROXY
 	bool "udpxy and igmpproxy"
 	default n
 
+config TCONFIG_UPNP
+	bool "UPnP IGD, NAT-PMP and PCP support (miniupnpd)"
+	default y
+
 config TCONFIG_MDNS
 	bool "MDNS Support"
 	default n

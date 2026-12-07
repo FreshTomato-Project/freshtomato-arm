@@ -27,9 +27,13 @@ ifeq ($(TOMATO_EXPERIMENTAL),1)
 endif
 
 OBJS = httpd.o cgi.o tomato.o version.o misc.o dhcp.o upgrade.o \
-       traceping.o parser.o upnp.o ctnf.o nvram.o log.o webio.o \
+       traceping.o parser.o ctnf.o nvram.o log.o webio.o \
        wl.o devlist.o ddns.o config.o bwm.o utf8.o cpuinfo.o \
        iptraffic.o #blackhole.o
+
+ifeq ($(TCONFIG_UPNP),y)
+ OBJS   += upnp.o
+endif
 
 ifeq ($(TCONFIG_USB),y)
  OBJS   += usb.o

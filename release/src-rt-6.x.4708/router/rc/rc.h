@@ -303,8 +303,10 @@ extern void stop_adblock(void);
 extern void start_zebra(void);
 extern void stop_zebra(void);
 #endif
+#ifdef TCONFIG_UPNP
 extern void start_upnp(void);
 extern void stop_upnp(void);
+#endif /* TCONFIG_UPNP */
 extern void start_syslog(void);
 extern void stop_syslog(void);
 extern void start_igmp_proxy(void);
@@ -380,8 +382,10 @@ extern void del_ftp_defaults(void);
 extern void add_snmp_defaults(void);
 extern void del_snmp_defaults(void);
 #endif /* TCONFIG_SNMP */
+#ifdef TCONFIG_UPNP
 extern void add_upnp_defaults(void);
 extern void del_upnp_defaults(void);
+#endif /* TCONFIG_UPNP */
 #ifdef TCONFIG_BCMBSD
 extern void add_bsd_defaults(void);
 extern void del_bsd_defaults(void);

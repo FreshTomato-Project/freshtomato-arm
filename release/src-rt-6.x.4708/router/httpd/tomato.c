@@ -147,7 +147,9 @@ const aspapi_t aspapi[] = {
 #endif
 	{ "time",			asp_time			},
 	{ "ntp",			asp_ntp			},
+#ifdef TCONFIG_UPNP
 	{ "upnpinfo",			asp_upnpinfo			},
+#endif /* TCONFIG_UPNP */
 	{ "version",			asp_version			},
 	{ "wanstatus",			asp_wanstatus			},
 	{ "wanup",			asp_wanup			},
@@ -267,6 +269,13 @@ const aspapi_t aspapi[] = {
 	WAN_BLOCK_ZEBRA(i) \
 	WAN_BLOCK_EXTRA(i)
 
+#ifdef TCONFIG_UPNP
+ #define UPNP_LAN(i) \
+	{ "upnp_lan" #i,		V_01				},
+#else
+ #define UPNP_LAN(i)
+#endif /* TCONFIG_UPNP */
+
 #define BRIDGE_BLOCK_CORE(i) \
 	{ "lan" #i "_ifname",		V_LENGTH(0, 5)			}, \
 	{ "lan" #i "_ifnames",		V_TEXT(0, 64)			}, \
@@ -278,7 +287,7 @@ const aspapi_t aspapi[] = {
 	{ "dhcpd" #i "_endip",		V_LENGTH(0, 15)			}, \
 	{ "dhcpd" #i "_ostatic",	V_01				}, /* ignore DHCP requests from unknown devices on LANX */ \
 	{ "dhcp" #i "_lease",		V_LENGTH(0, 5)			}, \
-	{ "upnp_lan" #i,		V_01				}, \
+	UPNP_LAN(i) \
 	{ "bwl_lan" #i "_enable",	V_01				}, \
 	{ "bwl_lan" #i "_dlc",		V_RANGE(0, 99999999)		}, \
 	{ "bwl_lan" #i "_ulc",		V_RANGE(0, 99999999)		}, \
@@ -1028,6 +1037,7 @@ static const nvset_t nvset_list[] = {
 	{ "dmz_ra",			V_01				},
 #endif /* TCONFIG_DMZ */
 
+#ifdef TCONFIG_UPNP
 /* forward-upnp */
 	{ "upnp_enable",		V_NUM				},
 	{ "upnp_secure",		V_01				},
@@ -1039,6 +1049,7 @@ static const nvset_t nvset_list[] = {
 	{ "upnp_max_port_ext",		V_PORT				},
 	{ "upnp_lan",			V_01				},
 	{ "upnp_custom",		V_TEXT(0, 2048)			},
+#endif /* TCONFIG_UPNP */
 
 /* forward-basic */
 	{ "portforward",		V_LENGTH(0, 4096)		},
@@ -2578,7 +2589,9 @@ const struct mime_handler mime_handlers[] = {
 	{ "ping.cgi",			mime_javascript,			0,	wi_generic,		wo_ping,		1 },
 	{ "trace.cgi",			mime_javascript,			0,	wi_generic,		wo_trace,		1 },
 	{ "upgrade.cgi",		mime_html,				0,	wi_upgrade,		wo_flash,		1 },
+#ifdef TCONFIG_UPNP
 	{ "upnp.cgi",			NULL,					0,	wi_generic,		wo_upnp,		1 },
+#endif /* TCONFIG_UPNP */
 	{ "wakeup.cgi",			NULL,					0,	wi_generic,		wo_wakeup,		1 },
 	{ "wlradio.cgi",		NULL,					0,	wi_generic,		wo_wlradio,		1 },
 	{ "resolve.cgi",		mime_javascript,			0,	wi_generic,		wo_resolve,		1 },

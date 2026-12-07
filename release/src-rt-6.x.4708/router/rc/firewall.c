@@ -922,6 +922,7 @@ static void nat_table(void)
 		ipt_triggered(IPT_TABLE_NAT);
 	}
 
+#ifdef TCONFIG_UPNP
 	if (nvram_get_int("upnp_enable") & 3) {
 		ipt_write(":upnp - [0:0]\n"
 		          ":pupnp - [0:0]\n");
@@ -938,6 +939,7 @@ static void nat_table(void)
 			}
 		}
 	}
+#endif /* TCONFIG_UPNP */
 
 #ifdef TCONFIG_TOR
 	/* TOR */
@@ -1479,6 +1481,7 @@ static void filter_forward(void)
 	}
 #endif
 
+#ifdef TCONFIG_UPNP
 	/* miniupnp - prepare filter table */
 	if (nvram_get_int("upnp_enable") & 3) {
 		/* IPv4 - upnp chain for filter */
@@ -1497,6 +1500,7 @@ static void filter_forward(void)
 		}
 #endif
 	}
+#endif /* TCONFIG_UPNP */
 
 	if (is_anywanup()) {
 		if ((nvram_match("multicast_pass", "1")) || (nvram_match("udpxy_enable", "1")))
@@ -2014,11 +2018,13 @@ int start_firewall(void)
 
 	save_webmon();
 
+#ifdef TCONFIG_UPNP
 	if (nvram_get_int("upnp_enable") & 3) {
 		f_write("/etc/upnp/save", NULL, 0, 0, 0);
 		if (killall("miniupnpd", SIGUSR2) == 0)
 			f_wait_notexists("/etc/upnp/save", 5);
 	}
+#endif /* TCONFIG_UPNP */
 
 	/* Quite a few functions will blindly attempt to manipulate iptables, colliding with us.
 	 * Retry a few times with increasing wait time to resolve collision.
@@ -2080,10 +2086,12 @@ int start_firewall(void)
 	}
 #endif
 
+#ifdef TCONFIG_UPNP
 	if (nvram_get_int("upnp_enable") & 3) {
 		f_write("/etc/upnp/load", NULL, 0, 0, 0);
 		killall("miniupnpd", SIGUSR2);
 	}
+#endif /* TCONFIG_UPNP */
 
 	simple_unlock("restrictions");
 	sched_restrictions();

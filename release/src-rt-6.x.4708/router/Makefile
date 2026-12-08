@@ -3528,14 +3528,13 @@ dnscrypt-clean:
 	$(call unpatch_files,dnscrypt)
 
 # ctrld is built with the host Go toolchain, not the router C toolchain.
-# GOARM=5 is required for compatibility with older Broadcom ARM CPUs.
 CTRLD_GO ?= go
 CTRLD_BINARY := ctrld/ctrld-arm
 
 ctrld:
 	@$(SEP)
 	cd ctrld && \
-		CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 \
+		CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7,softfloat \
 		$(CTRLD_GO) build -trimpath -buildvcs=false \
 			-ldflags="-s -w" -o ctrld-arm ./cmd/ctrld
 

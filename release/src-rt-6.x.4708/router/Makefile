@@ -3371,6 +3371,7 @@ lz4-clean:
 	@rm -rf lz4/staged
 
 tinc/build:
+	$(call patch_files,tinc)
 	cd tinc && \
 		$(call meson_CrossOptions, meson-cross.txt) && \
 		$(TOP)/meson/meson.py setup build \
@@ -3412,6 +3413,7 @@ tinc-install:
 tinc-clean:
 	@rm -rf tinc/build
 	@rm -f tinc/meson-cross.txt
+	$(call unpatch_files,tinc)
 
 snmp/stamp-h1:
 	$(call patch_files,snmp)

@@ -444,6 +444,10 @@ config TCONFIG_NANO
 	bool "NANO - user-friendly file editor"
 	default n
 
+config TCONFIG_ADVPING
+	bool "Advanced Ping tool"
+	default y
+
 config TCONFIG_IPERF
 	bool "IP Bandwidth monitoring utility"
 	default n

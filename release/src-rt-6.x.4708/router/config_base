@@ -105,6 +105,7 @@ TCONFIG_SAMBASRV=y
 # TCONFIG_BBT is not set
 # TCONFIG_TR_EXTRAS is not set
 # TCONFIG_NANO is not set
+TCONFIG_ADVPING=y
 # TCONFIG_IPERF is not set
 # TCONFIG_QRCODE is not set
 # TCONFIG_TERMLIB is not set

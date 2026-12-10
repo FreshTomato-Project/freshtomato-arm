@@ -70,7 +70,7 @@ function execute() {
 
 	cmd = new XmlHttp();
 	cmd.onCompleted = function(text, xml) {
-		eval(text);
+		cmdresult = decodeText(text);
 		updateResult();
 	}
 	cmd.onError = function(x) {

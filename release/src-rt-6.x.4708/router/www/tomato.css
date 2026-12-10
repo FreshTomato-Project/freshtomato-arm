@@ -853,7 +853,9 @@ div[id^="table_client"] .centered {
 }
 
 #th-grid .co1,
+/* STUBBY-BEGIN */
 #stubby-grid .co1,
+/* STUBBY-END */
 div[id$="_ccd"] .co2,
 div[id$="_users"] .co2 {
 	width: 10%;
@@ -1080,8 +1082,10 @@ img[id^="barnoise_"] {
 
 #res-bp-grid .box5,
 #res-bp-grid .box7,
-#sm-grid .co2,
-#stubby-grid .co2 {
+/* STUBBY-BEGIN */
+#stubby-grid .co2,
+/* STUBBY-END */
+#sm-grid .co2 {
 	width: 70%;
 }
 

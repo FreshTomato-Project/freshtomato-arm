@@ -11,7 +11,7 @@
  *
  */
 
-//	<% nvram("router_name,wan_domain,wan_hostname,wan_dns,lan_hwaddr,lan_proto,lan_ipaddr,dhcpd_startip,dhcpd_endip,lan_netmask,wl_security_mode,wl_crypto,wl_mode,wl_wds_enable,wl_hwaddr,wl_net_mode,wl_radio,wl_channel,lan_gateway,wl_ssid,wl_closed,wl_nband,t_model_name,t_features,lan_ifname,lan_ifnames,wan_ifnames,tomatoanon_enable,tomatoanon_answer,lan_desc,wan_ppp_get_ip,wan_pptp_dhcp,wan_pptp_server_ip,wan_ipaddr_buf,wan_gateway,wan_gateway_get,wan_get_domain,wan_hwaddr,wan_ipaddr,wan_netmask,wan_proto,wan_run_mtu,wan_sta,mwan_num,wan_modem_type,wan_hilink_ip,wan_status_script,mwan_cktime,wan_weight,wan_ck_pause,dnscrypt_proxy,dnscrypt_priority,stubby_proxy,stubby_priority,eth_desc"); %>
+//	<% nvram("router_name,wan_domain,wan_hostname,wan_dns,lan_hwaddr,lan_proto,lan_ipaddr,dhcpd_startip,dhcpd_endip,lan_netmask,wl_security_mode,wl_crypto,wl_mode,wl_wds_enable,wl_hwaddr,wl_net_mode,wl_radio,wl_channel,lan_gateway,wl_ssid,wl_closed,wl_nband,t_model_name,t_features,lan_ifname,lan_ifnames,wan_ifnames,tomatoanon_enable,tomatoanon_answer,lan_desc,wan_ppp_get_ip,wan_pptp_dhcp,wan_pptp_server_ip,wan_ipaddr_buf,wan_gateway,wan_gateway_get,wan_get_domain,wan_hwaddr,wan_ipaddr,wan_netmask,wan_proto,wan_run_mtu,wan_sta,mwan_num,wan_modem_type,wan_hilink_ip,wan_status_script,mwan_cktime,wan_weight,wan_ck_pause,dnscrypt_proxy,dnscrypt_priority,stubby_proxy,stubby_priority,eth_desc,ctrld_proxy,ctrld_priority"); %>
 //	<% nvstat(); %>
 //	<% etherstates(); %>
 //	<% anonupdate(); %>
@@ -91,19 +91,13 @@ if (sysinfo.totalswap > 0) {
 } else
 	stats.swap = '';
 
-/* check for stubby/dnscrypt_proxy */
-var dns = [];
-if (nvram.dnscrypt_proxy == 1 || nvram.stubby_proxy == 1) {
-	for (i = 0; i < stats.dns.length; ++i) {
-		dns[i] = '<a href="advanced-dhcpdns.asp">'+(nvram.dnscrypt_proxy == 1 ? 'dnscrypt-proxy' : 'Stubby')+'</a>';
-		if ((nvram.dnscrypt_proxy == 1 && nvram.dnscrypt_priority == 2) || (nvram.stubby_proxy == 1 && nvram.stubby_priority == 2)) /* no-resolv */
-			stats.dns[i] = 'Only: '+dns[i];
-		else if ((nvram.dnscrypt_proxy == 1 && nvram.dnscrypt_priority == 1) || (nvram.stubby_proxy == 1 && nvram.stubby_priority == 1)) /* strict-order */
-			stats.dns[i] = 'Failover order: (1) '+dns[i]+(stats.dns[i].length > 0 ? ' ➜ '+stats.dns[i].map(function(dns, idx) { return '(' + (idx+2) + ') ' + dns; }).join(' ➜ ') : '');
-		else
-			stats.dns[i] = 'Use all: '+dns[i]+(stats.dns[i] > '' ? ','+stats.dns[i] : '');
-	}
+/* ENCRYPTEDDNS-BEGIN */
+var backend = encryptedDnsBackend(nvram);
+if (backend) {
+	for (i = 0; i < stats.dns.length; ++i)
+		stats.dns[i] = formatEncryptedDns(backend, stats.dns[i]);
 }
+/* ENCRYPTEDDNS-END */
 
 stats.wanip = [];
 stats.wannetmask = [];

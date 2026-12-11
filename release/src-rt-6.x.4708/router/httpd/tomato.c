@@ -72,6 +72,15 @@ static void asp_css(int argc, char **argv);
 static void asp_resmsg(int argc, char **argv);
 static void asp_resreset(int argc, char **argv);
 
+static void asp_vlan_pending(int argc, char **argv)
+{
+#ifdef TCONFIG_BCMARM
+	web_puts(access(VLAN_APPLY_FILE, F_OK) == 0 ? "1" : "0");
+#else
+	web_puts("0");
+#endif
+}
+
 typedef union {
 	int i;
 	long l;
@@ -129,6 +138,7 @@ const aspapi_t aspapi[] = {
 	{ "iptraffic",			asp_iptraffic			},
 	{ "iptmon",			asp_iptmon			},
 
+	{ "vlan_pending",		asp_vlan_pending		},
 	{ "notice",			asp_notice			},
 	{ "nv",				asp_nv				},
 	{ "nvram",			asp_nvram 			},
@@ -2390,6 +2400,55 @@ static int save_variables(int write)
 	return (write) ? dirty : 1;
 }
 
+#ifdef TCONFIG_BCMARM
+/* Stage the validated topology while rc is still using the old NVRAM. */
+static int stage_vlan_apply(void)
+{
+	const nvset_t *v;
+	FILE *file;
+	char pending[] = VLAN_APPLY_FILE ".XXXXXX";
+	int fd, result = 0;
+
+	if (*nvram_safe_get("action_service") || access(VLAN_APPLY_FILE, F_OK) == 0)
+		return -1;
+	fd = mkstemp(pending);
+	if (fd < 0)
+		return -1;
+	file = fdopen(fd, "w");
+	if (!file) {
+		close(fd);
+		unlink(pending);
+		return -1;
+	}
+
+	for (v = nvset_list; v->name; ++v) {
+		const char *name = v->name;
+		const char *suffix = name + strcspn(name, "_");
+		const char *value;
+		if (strncmp(name, "vlan", 4) != 0 &&
+		    !(strncmp(name, "lan", 3) == 0 && strcmp(suffix, "_ifnames") == 0) &&
+		    !(strncmp(name, "wan", 3) == 0 &&
+		      (strcmp(suffix, "_ifnameX") == 0 || strcmp(suffix, "_proto") == 0)) &&
+		    strcmp(name, "manual_boot_nv") != 0 && strcmp(name, "trunk_vlan_so") != 0)
+			continue;
+		value = webcgi_get(name);
+		if (value && !nvram_match(name, value) &&
+		    (strpbrk(value, "\r\n") || fprintf(file, "%s=%s\n", name, value) < 0)) {
+			result = -1;
+			break;
+		}
+	}
+	if (fclose(file) != 0)
+		result = -1;
+	/* Publish the complete file without replacing another pending request. */
+	if (result == 0 && link(pending, VLAN_APPLY_FILE) < 0)
+		result = -1;
+	unlink(pending);
+
+	return result;
+}
+#endif
+
 static void wo_tomato(char *url)
 {
 	const char *redir;
@@ -2402,11 +2461,20 @@ static void wo_tomato(char *url)
 	force_commit = atoi(webcgi_safeget("_force_commit", "0"));
 	ajax = atoi(webcgi_safeget("_ajax", "0"));
 	rboot = atoi(webcgi_safeget("_reboot", "0"));
-
 	if (!*redir)
 		send_header(200, NULL, mime_html, 0);
 
 	if (nvset) {
+#ifdef TCONFIG_BCMARM
+		if (access(VLAN_APPLY_FILE, F_OK) == 0) {
+			resmsg_set("Wait for the VLAN change to finish, then try again.");
+			if (ajax)
+				web_printf("@msg:%s", resmsg_get());
+			else
+				parse_asp("error.asp");
+			return;
+		}
+#endif
 		if (!save_variables(0)) {
 			if (ajax)
 				web_printf("@msg:%s", resmsg_get());
@@ -2415,8 +2483,28 @@ static void wo_tomato(char *url)
 
 			return;
 		}
+#ifdef TCONFIG_BCMARM
+		if (!rboot && strcmp(webcgi_safeget("_service", ""), "vlan-restart") == 0) {
+			if (*redir)
+				send_header(200, NULL, mime_html, 0);
+			if (stage_vlan_apply() < 0) {
+				resmsg_set("Unable to queue the VLAN change.");
+				if (ajax)
+					web_printf("@msg:%s", resmsg_get());
+				else
+					parse_asp("error.asp");
+				return;
+			}
+			if (ajax)
+				web_printf("@msg:Applying VLAN settings.");
+			else
+				parse_asp("saved.asp");
+			web_close();
+			exec_service("vlan-restart");
+			return;
+		}
+#endif
 		commit = save_variables(1) && commit;
-
 		resmsg_set("Settings saved.");
 	}
 

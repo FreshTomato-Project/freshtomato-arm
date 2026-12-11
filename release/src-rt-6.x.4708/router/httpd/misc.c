@@ -74,7 +74,7 @@ char *js_string(const char *s)
 	if ((buffer = malloc((len * 4) + 1)) != NULL) {
 		b = buffer;
 		while ((c = *s++) != 0) {
-			if ((c == '"') || (c == '\'') || (c == '\\') || (!isprint(c))) {
+			if ((c == '<') || (c == '"') || (c == '\'') || (c == '\\') || (!isprint(c))) {
 				*b++ = '\\';
 				*b++ = 'x';
 				*b++ = hex[c >> 4];
@@ -1032,13 +1032,15 @@ OUT:
 
 void asp_cgi_get(int argc, char **argv)
 {
-	const char *v;
+	char *v;
 	int i;
 
 	for (i = 0; i < argc; ++i) {
-		v = webcgi_get(argv[i]);
-		if (v)
+		v = js_string(webcgi_get(argv[i]));
+		if (v) {
 			web_puts(v);
+			free(v);
+		}
 	}
 }
 

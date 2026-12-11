@@ -394,6 +394,9 @@ static const struct svc_entry svc_table[] = {
 	{ "mysqld",		0,								P_MYSQLD,		1,	SVCOP_MYSQL		},
 #endif
 	{ "nas",		SVCF_LIST,							P_NAS,			0,	SVCOP_NAS		},
+#ifdef TCONFIG_BCMARM
+	{ "vlan",		SVCF_LIST | SVCF_NO_STATUS,					P_NONE,			0,	SVCOP_NET		},
+#endif
 	{ "net",		SVCF_LIST | SVCF_NO_STATUS,					P_NONE,			0,	SVCOP_NET		},
 #ifdef TCONFIG_NFS
 	{ "nfs",		SVCF_LIST,							P_NFSD,			0,	SVCOP_NFS		},

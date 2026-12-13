@@ -554,9 +554,10 @@ init_mtd_partitions(hndsflash_t *sfl_info, struct mtd_info *mtd, size_t size)
 			/* Reserve for PLC */
 			bcm947xx_flash_parts[nparts].size -= ROUNDUP(0x1000, mtd->erasesize);
 #endif
-			/* Netgear EX7000 OR EX6200 - Reserve space for board_data */
+			/* Netgear EX7000 OR EX6200 OR LG GAPD-7000 - Reserve space for board_data */
 			if (nvram_match("board_id", "U12H317T00_NETGEAR") ||
-			    nvram_match("board_id", "U12H269T00_NETGEAR")) { /* EX6200 */
+			    nvram_match("board_id", "U12H269T00_NETGEAR") || /* EX6200 */
+			    (nvram_match("boardtype", "0x0646") && nvram_match("boardnum", "5645") && nvram_match("boardrev", "0x1111"))) { /* LG GAPD-7000 */
 				bcm947xx_flash_parts[nparts].size -= ROUNDUP(0x10000, mtd->erasesize); /* 64K */
 			}
 #ifdef BCMCONFMTD
@@ -574,9 +575,10 @@ init_mtd_partitions(hndsflash_t *sfl_info, struct mtd_info *mtd, size_t size)
 		/* Reserve for NVRAM */
 		bcm947xx_flash_parts[nparts].size -= ROUNDUP(nvram_space, mtd->erasesize);
 		
-		/* Netgear EX7000 OR EX6200 - Reserve space for board_data */
+		/* Netgear EX7000 OR EX6200 OR LG GAPD-7000 - Reserve space for board_data */
 		if (nvram_match("board_id", "U12H317T00_NETGEAR") ||
-		    nvram_match("board_id", "U12H269T00_NETGEAR")) { /* EX6200 */
+		    nvram_match("board_id", "U12H269T00_NETGEAR") || /* EX6200 */
+		    (nvram_match("boardtype", "0x0646") && nvram_match("boardnum", "5645") && nvram_match("boardrev", "0x1111"))) { /* LG GAPD-7000 */
 			bcm947xx_flash_parts[nparts].size -= ROUNDUP(0x10000, mtd->erasesize); /* 64K */
 		}
 
@@ -708,9 +710,10 @@ init_mtd_partitions(hndsflash_t *sfl_info, struct mtd_info *mtd, size_t size)
 		nparts++;
 	}
 
-	/* Netgear EX7000 OR EX6200 - Setup board_data partition */
+	/* Netgear EX7000 OR EX6200 OR LG GAPD-7000 - Setup board_data partition */
 	if (nvram_match("board_id", "U12H317T00_NETGEAR") ||
-	    nvram_match("board_id", "U12H269T00_NETGEAR")) { /* EX6200 */
+	    nvram_match("board_id", "U12H269T00_NETGEAR") || /* EX6200 */
+	    (nvram_match("boardtype", "0x0646") && nvram_match("boardnum", "5645") && nvram_match("boardrev", "0x1111"))) { /* LG GAPD-7000 */
 		bcm947xx_flash_parts[nparts].name = "board_data";
 		bcm947xx_flash_parts[nparts].size = ROUNDUP(0x10000, mtd->erasesize); /* 64K */
 		bcm947xx_flash_parts[nparts].offset = size - ROUNDUP(nvram_space, mtd->erasesize) - bcm947xx_flash_parts[nparts].size;
@@ -749,6 +752,12 @@ init_mtd_partitions(hndsflash_t *sfl_info, struct mtd_info *mtd, size_t size)
 		 * 0x0000007d0000-0x0000007e0000 : "POT"
 		 * 0x0000007e0000-0x0000007f0000 : "board_data"
 		 * 0x0000007f0000-0x000000800000 : "nvram"
+		 *
+		 * LG GAPD-7000 (16MB flash, nvram_space=131072 in OEM nvram):
+		 * 0x000000000000-0x000000040000 : "boot"
+		 * 0x000000040000-0x000000fd0000 : "linux" (FT single image)
+		 * 0x000000fd0000-0x000000fe0000 : "board_data"
+		 * 0x000000fe0000-0x000001000000 : "nvram"
 		 *
 		 * Note: For FT - keep board_data partition -> used for WL parameters! ML1 to ML7 and POT not needed
 		 */

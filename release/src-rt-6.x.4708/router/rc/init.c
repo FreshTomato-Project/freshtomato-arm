@@ -1175,6 +1175,7 @@ static int init_vlan_ports(void)
 	case MODEL_R7000:
 	case MODEL_EX6200:
 	case MODEL_EX7000:
+	case MODEL_LGGAPD7000:
 	case MODEL_XR300:
 	case MODEL_RTN18U:
 	case MODEL_RTAC66U_B1: /* also for RT-N66U_C1 and RT-AC1750_B1 */
@@ -1768,6 +1769,7 @@ static void check_bootnv(void)
 	case MODEL_R7000:
 	case MODEL_EX6200:
 	case MODEL_EX7000:
+	case MODEL_LGGAPD7000:
 	case MODEL_R6700v1:
 	case MODEL_R6400:
 	case MODEL_R6200v2:
@@ -7588,8 +7590,17 @@ static int init_nvram(void)
 		}
 		break;
 	case MODEL_EX6200:
-		mfr = "Netgear";
-		name = "EX6200";
+	case MODEL_LGGAPD7000:
+		/* LG GAPD-7000 shares the EX6200 BCM43217 (2.4G) + BCM4352 (5G) radios,
+		 * switch layout and default WL parameters below */
+		if (model == MODEL_LGGAPD7000) {
+			mfr = "LG";
+			name = "GAPD-7000"; /* Davolink */
+		}
+		else {
+			mfr = "Netgear";
+			name = "EX6200";
+		}
 		features = SUP_SES | SUP_80211N | SUP_1000ET | SUP_80211AC;
 #ifdef TCONFIG_USB
 		nvram_set("usb_uhci", "-1");

@@ -173,6 +173,7 @@ switch (nvram['t_model_name']) {
 	case 'Netgear R7000':
 	case 'Netgear EX6200':
 	case 'Netgear EX7000':
+	case 'LG GAPD-7000':
 	case 'Netgear XR300':
 	case 'Asus RT-AC5300':
 		COL_P0N = '0';

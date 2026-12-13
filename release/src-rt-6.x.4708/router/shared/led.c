@@ -274,6 +274,7 @@ int do_led(int which, int mode)
 	static int r7000[]	= {  13,    3,     9,  255,  -14,  -15,  254,   18,   17,   12};
 	static int ex7000[]	= {   8,  255,    12,  255,  255,   -1,  254,    5,  255,   10};
 	static int ex6200[]	= {  12,  255,     8,  255,  255,   -1,  254,    5,  255,   10};
+	static int gapd7000[]	= { 255,  255,   255,  255,  255,    6,  254,  255,  255,  255}; /* LG GAPD-7000: only WPS/AOSS LED on GPIO6 (gpio6=wps_led in CFE); GPIO9/10 are usbport1/2 power, GPIO4 is pwr_led in OEM nvram (handled by kernel/CFE) */
 	static int ac15[]	= { 254,  -99,   255,  255,  255,   -6,  254,  -14,  255,   -2};
 	static int ac18[]	= { 254,  -99,   255,  255,  255,   -6,  254,  -14,  255,   -2};
 	static int f9k1113v2[]	= { 255,   14,    12,  255,  255,   15,  255,   0,     1,  255};
@@ -689,6 +690,13 @@ int do_led(int which, int mode)
 		else {
 			b = ex6200[which];
 		}
+		break;
+	case MODEL_LGGAPD7000:
+		/* no LED_WHITE special case and no do_led_bridge() call:
+		 * GPIO9/10 are usbport1/usbport2 power in the GAPD-7000 CFE,
+		 * not LEDs - do not touch them (switch/wl LEDs are driven
+		 * from early nvram by the kernel exactly as in OEM CFE) */
+		b = gapd7000[which];
 		break;
 	case MODEL_AC15:
 		b = ac15[which];
@@ -1422,6 +1430,10 @@ void led_setup(void)
 			set_gpio(GPIO_08, T_HIGH); /* disable FT LED WHITE (Internet) - Device to Extender LED_GREEN */
 			disable_led_wanlan();
 			break;
+		case MODEL_LGGAPD7000:
+			/* the only GPIO LED on GAPD-7000 is the WPS/AOSS LED on GPIO6 (active LOW) */
+			set_gpio(GPIO_06, T_HIGH); /* disable WPS LED */
+			break;
 		case MODEL_RTN18U:
 			set_gpio(GPIO_00, T_HIGH); /* disable power led color blue */
 			break;
@@ -1543,6 +1555,11 @@ void led_setup(void)
 			else {
 				set_gpio(GPIO_10, T_HIGH); /* disable WLAN_5G_LED_GREEN */
 			}
+			break;
+		case MODEL_LGGAPD7000:
+			/* do not touch any GPIO here: GAPD-7000 has no EX6200-style
+			 * WLAN/WAN GPIO LEDs (GPIO6 is the only FT-controlled LED and
+			 * is handled via the gapd7000 table in do_led()) */
 			break;
 #endif /* TCONFIG_AC3200 */
 		default:

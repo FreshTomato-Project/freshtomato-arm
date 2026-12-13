@@ -105,6 +105,11 @@ ifneq ($(ASUS_TRX),0)
 	$(call CREATE_INJECT_MODEL,freshtomato-EX6200-$(branch_rev)-$(current_TOMATO_VER)$(beta)$(current_V2)-$(current_BUILD_DESC).trx,EX6200,3.0.0.4,$(FORCE_SN),$(FORCE_EN))
  endif
 
+# for LG GAPD-7000
+ ifeq ($(ASUS_TRX),LG_GAPD7000)
+	$(call CREATE_INJECT_MODEL,freshtomato-GAPD-7000-$(branch_rev)-$(current_TOMATO_VER)$(beta)$(current_V2)-$(current_BUILD_DESC).trx,GAPD-7000,3.0.0.4,$(FORCE_SN),$(FORCE_EN))
+ endif
+
 # for WS880
  ifeq ($(ASUS_TRX),HUAWEI)
 	$(call CREATE_INJECT_MODEL,freshtomato-WS880-$(branch_rev)-$(current_TOMATO_VER)$(beta)$(current_V2)-$(current_BUILD_DESC).trx,WS880,3.0.0.4,$(FORCE_SN),$(FORCE_EN))

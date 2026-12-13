@@ -18,6 +18,7 @@ help_main:
 	@echo " r7000z         R7000/R6900/R6700v1 build AIO"
 	@echo " ex7000e        EX7000 build VPN"
 	@echo " ex6200mi       EX6200 build Mini (No USB-Support - only 8 MB SPI Flash)"
+	@echo " gapd7000mi     LG GAPD-7000 build Mini (No USB-Support - NOSMP, 128K NVRAM)"
 	@echo " r6200v2e       R6200v2 without SMP build VPN"
 	@echo " r6200v2z       R6200v2 without SMP build AIO"
 	@echo " r6300e         AC1450, R6300v2/R6250 build VPN"

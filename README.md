@@ -15,6 +15,7 @@
 | **Xiaomi** | R1D |
 | **Belkin** | F9K1113v2 |
 | **Buffalo** | WZR-1750DHP |
+| **LG (Davolink)** | GAPD-7000 *(local patch, mini build only)* |
 
 > [!CAUTION]
 > Flashing alternative firmware can permanently damage your router. The author is not responsible for bricked devices. Proceed entirely at your own risk.

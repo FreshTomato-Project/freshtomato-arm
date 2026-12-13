@@ -743,6 +743,7 @@ log_write(int level, char *buf)
 /*
  * fatal - log an error message and die horribly.
  */
+#ifdef NO_OPTSIZE
 void
 fatal(const char *fmt, ...)
 {
@@ -788,6 +789,7 @@ warn(const char *fmt, ...)
     logit(LOG_WARNING, fmt, pvar);
     va_end(pvar);
 }
+#endif
 
 /*
  * notice - log a notice-level message.
@@ -820,6 +822,7 @@ info(const char *fmt, ...)
 /*
  * dbglog - log a debug message.
  */
+#ifdef NO_OPTSIZE
 void
 dbglog(const char *fmt, ...)
 {
@@ -830,6 +833,7 @@ dbglog(const char *fmt, ...)
     logit(LOG_DEBUG, fmt, pvar);
     va_end(pvar);
 }
+#endif
 
 /*
  * dump_packet - print out a packet in readable form if it is interesting.
@@ -1162,4 +1166,28 @@ unlock(void)
 #endif
 	lock_file[0] = 0;
     }
+}
+/* add to wanstatus.log */
+void saveWANStatus(char *currentstatus, int statusindex)
+{
+	FILE *STATUSFILE;
+
+	/* only save with status description */
+	if (strlen(currentstatus) == 0)
+		return;
+
+#ifdef ONWL500G_SHELL
+	if ((req_unit == 0) && (STATUSFILE = fopen("/etc/linuxigd/wanstatus.log", "w")) != NULL)
+	{
+		fprintf(STATUSFILE, "StatusCode=\"%d\"\n", statusindex);
+		fprintf(STATUSFILE, "StatusReason=\"%s\"\n", currentstatus);
+		fclose(STATUSFILE);
+	}
+#else
+	if ((req_unit == 0) && (STATUSFILE = fopen("/tmp/wanstatus.log", "w")) != NULL)
+	{
+		fprintf(STATUSFILE, "%d,%s\n", statusindex, currentstatus);
+		fclose(STATUSFILE);
+	}
+#endif
 }

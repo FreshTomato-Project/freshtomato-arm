@@ -11,7 +11,9 @@
 #ifndef IDENT_VERSION_PART
 #define IDENT_VERSION_PART "_" DROPBEAR_VERSION
 #endif
+#ifndef LOCAL_IDENT
 #define LOCAL_IDENT "SSH-2.0-dropbear" IDENT_VERSION_PART
+#endif
 #define PROGNAME "dropbear"
 
 #ifndef DROPBEAR_CLIENT
@@ -432,7 +434,7 @@
  * Currently server is enabled but client is disabled by default until there
  * is further compatibility testing */
 #ifdef __linux__
-#define DROPBEAR_SERVER_TCP_FAST_OPEN 1
+#define DROPBEAR_SERVER_TCP_FAST_OPEN 0
 #define DROPBEAR_CLIENT_TCP_FAST_OPEN 0
 #else
 #define DROPBEAR_SERVER_TCP_FAST_OPEN 0

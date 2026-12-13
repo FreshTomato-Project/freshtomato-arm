@@ -318,7 +318,7 @@ struct protent ipv6cp_protent = {
     ipv6cp_close,
     ipv6cp_printpkt,
     NULL,
-    1,
+    0,
     "IPV6CP",
     "IPV6",
     ipv6cp_option_list,
@@ -1357,7 +1357,7 @@ ipv6cp_up(fsm *f)
 		if (sif6defaultroute(f->unit, go->ourid, ho->hisid))
 		    default_route_set[f->unit] = 1;
 	}
-	demand_rexmit(PPP_IPV6);
+	demand_rexmit(PPP_IPV6, 0);
 	sifnpmode(f->unit, PPP_IPV6, NPMODE_PASS);
 
     } else {

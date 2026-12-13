@@ -50,7 +50,7 @@
 #include <linux/if_pppox.h>
 #include <linux/if_pppol2tp.h>
 
-#include <linux/ppp-ioctl.h>
+#include <linux/if_ppp.h>
 
 #include <pppd/pppd.h>
 #include <pppd/options.h>
@@ -128,14 +128,8 @@ static struct option pppol2tp_options[] = {
 
 static int setdevname_pppol2tp(char **argv)
 {
-	union {
-		char buffer[128];
-		struct sockaddr pppol2tp;
-	} s;
-	socklen_t len = sizeof(s);
-	char **a;
-	int tmp;
-	socklen_t tmp_len = sizeof(tmp);
+	struct sockaddr_pppol2tp sax;
+	socklen_t len = sizeof(sax);
 
 	if (device_got_set)
 		return 0;
@@ -143,21 +137,21 @@ static int setdevname_pppol2tp(char **argv)
 	if (!ppp_int_option(*argv, &pppol2tp_fd))
 		return 0;
 
-	if(getsockname(pppol2tp_fd, (struct sockaddr *)&s, &len) < 0) {
+	if(getsockname(pppol2tp_fd, (struct sockaddr *)&sax, &len) < 0) {
 		fatal("Given FD for PPPoL2TP socket invalid (%s)",
 		      strerror(errno));
 	}
-	if(s.pppol2tp.sa_family != AF_PPPOX) {
-		fatal("Socket of not a PPPoX socket");
+	if((sax.sa_family != AF_PPPOX) || (sax.sa_protocol != PX_PROTO_OL2TP)) {
+		fatal("Socket is not a PPPoL2TP socket");
 	}
 
 	/* Do a test getsockopt() to ensure that the kernel has the necessary
 	 * feature available.
-	 */
+	 * driver returns -ENOTCONN until session established!
 	if (getsockopt(pppol2tp_fd, SOL_PPPOL2TP, PPPOL2TP_SO_DEBUG,
 		       &tmp, &tmp_len) < 0) {
 		fatal("PPPoL2TP kernel driver not installed");
-	}
+	} */
 
 	pppol2tp_fd_str = strdup(*argv);
 	if (pppol2tp_fd_str == NULL)
@@ -190,9 +184,17 @@ static int setdevname_pppol2tp(char **argv)
 
 static int connect_pppol2tp(void)
 {
+	struct sockaddr_pppol2tp sax;
+	socklen_t len = sizeof(sax);
+ char buffer[24];
+
 	if(pppol2tp_fd == -1) {
 		fatal("No PPPoL2TP FD specified");
 	}
+
+	getsockname(pppol2tp_fd, (struct sockaddr *)&sax, &len);
+	snprintf(buffer, sizeof(buffer), "l2tp (%s)", inet_ntoa(sax.pppol2tp.addr.sin_addr));
+ ppp_set_ifname(buffer);
 
 	return pppol2tp_fd;
 }
@@ -501,12 +503,7 @@ static void pppol2tp_cleanup(void)
 
 void plugin_init(void)
 {
-#if defined(__linux__)
-	extern int new_style_driver;	/* From sys-linux.c */
-	if (!ppp_check_kernel_support() && !new_style_driver)
-		fatal("Kernel doesn't support ppp_generic - "
-		    "needed for PPPoL2TP");
-#else
+#if !defined(__linux__)
 	fatal("No PPPoL2TP support on this OS");
 #endif
 	ppp_add_options(pppol2tp_options);

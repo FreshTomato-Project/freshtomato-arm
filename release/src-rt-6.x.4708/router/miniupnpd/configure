@@ -220,11 +220,12 @@ if [ -f ./os.astlinux ]; then
 	OS_VERSION=$(cat ./os.astlinux)
 fi
 
-# Tomato USB special case
+# FreshTomato special case
 if [ -f ../shared/tomato_version ]; then
 	OS_NAME=Tomato
-	TOMATO_VER=`cat ../shared/tomato_version | cut -d' ' -f2,3`
-	OS_VERSION="Tomato $TOMATO_VER"
+	TOMATO_VER=`cat ../shared/tomato_version | cut -d' ' -f1,2`
+	OS_VERSION="FreshTomato $TOMATO_VER"
+	PKG_CONFIG=
 fi
 
 # OpenEmbedded special case
@@ -557,19 +558,18 @@ case $OS_NAME in
 		;;
 	Tomato)
 		OS_FAMILY=Linux
-		OS_NAME=UPnP
-		OS_URL=http://tomatousb.org/
+		OS_NAME=FreshTomato
+		OS_URL=https://freshtomato.org/
 		echo "" >> ${CONFIGFILE}
 		echo "#ifndef TOMATO" >> ${CONFIGFILE}
 		echo "#define TOMATO" >> ${CONFIGFILE}
 		echo "#endif" >> ${CONFIGFILE}
 		echo "" >> ${CONFIGFILE}
-		echo "#ifdef LINUX26" >> ${CONFIGFILE}
 		echo "#define USE_IFACEWATCHER 1" >> ${CONFIGFILE}
-		echo "#endif" >> ${CONFIGFILE}
 		echo "#ifdef TCONFIG_IPV6" >> ${CONFIGFILE}
 		echo "#define ENABLE_IPV6" >> ${CONFIGFILE}
 		echo "#endif" >> ${CONFIGFILE}
+		HAVE_IP_MREQN=1
 		FW=iptables
 		;;
 	Darwin)
@@ -662,8 +662,14 @@ case $FW in
 				fi
 				if [ "$IPTABLES_143" = "1" ] ; then
 					echo "LDLIBS += ${IPTABLESPATH}/libiptc/.libs/libip4tc.o" >> ${CONFIG_MK}
+					if [ "$OS_NAME" = "FreshTomato" ] && [ "$TCONFIG_IPV6" = "y" ]; then
+						echo "LDLIBS += ${IPTABLESPATH}/libiptc/.libs/libip6tc.o" >> ${CONFIG_MK}
+					fi
 				else
 					echo "LDLIBS += ${IPTABLESPATH}/libiptc/libiptc.a" >> ${CONFIG_MK}
+					if [ "$OS_NAME" = "FreshTomato" ] && [ "$TCONFIG_IPV6" = "y" ]; then
+						echo "LDLIBS += ${IPTABLESPATH}/libiptc/libip6tc.a" >> ${CONFIG_MK}
+					fi
 				fi
 			else
 				# OpenWrt

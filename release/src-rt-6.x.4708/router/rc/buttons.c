@@ -473,6 +473,11 @@ int buttons_main(int argc, char *argv[])
 		ses_mask = 1 << 4; /* wps button (active LOW) */
 		ses_led = LED_AOSS; /* Use LED AOSS (Netgear Logo LED) for feedback if a button is pushed */
 		break;
+	case MODEL_LGGAPD7000:
+		reset_mask = 1 << 11; /* reset button (active LOW) - gpio11=btn_rst */
+		ses_mask = 1 << 7; /* wps button (active LOW) - gpio7=wps_button */
+		ses_led = LED_AOSS; /* LED AOSS is the WPS LED on GPIO6 (gpio6=wps_led) */
+		break;
 	case MODEL_WZR1750:
 		reset_mask = 1 << 11; /* reset button (active LOW) */
 		ses_mask = 1 << 12; /* wps button (active LOW) */
@@ -632,6 +637,7 @@ int buttons_main(int argc, char *argv[])
 			     || (model == MODEL_AC18)
 			     || (model == MODEL_EX6200)
 			     || (model == MODEL_EX7000)
+			     || (model == MODEL_LGGAPD7000)
 			     || (model == MODEL_RTN18U)
 			     || (model == MODEL_RTAC56U)
 			     || (model == MODEL_RTAC66U_B1)

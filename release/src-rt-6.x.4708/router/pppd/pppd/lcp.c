@@ -72,6 +72,9 @@
 
 static void lcp_delayed_up(void *);
 
+/* add to wanstatus.log */
+void saveWANStatus(char *currentstatus, int statusindex);
+
 /*
  * These definitions relate to the measurement and logging of round-trip
  * time (RTT) of LCP echo-requests implemented in lcp_rtt_update_buffer().
@@ -411,6 +414,7 @@ void
 lcp_close(int unit, char *reason)
 {
     fsm *f = &lcp_fsm[unit];
+    int statusindex = 0; /* add to wanstatus.log */
     int oldstate;
 
     if (!in_phase(PHASE_DEAD) && !in_phase(PHASE_MASTER))
@@ -423,6 +427,16 @@ lcp_close(int unit, char *reason)
     oldstate = f->state;
 
     fsm_close(f, reason);
+    /* add to wanstatus.log */
+    if (strstr(reason, "Link inactive")) {
+	    statusindex = 1;
+	    saveWANStatus("Terminating connection due to lack of activity.", statusindex);
+    }
+    else {
+	    statusindex = 2;
+	    saveWANStatus(reason, statusindex);
+    }
+
     if (oldstate == STOPPED && f->flags & (OPT_PASSIVE|OPT_SILENT|DELAYED_UP)) {
 	/*
 	 * This action is not strictly according to the FSM in RFC1548,
@@ -1892,12 +1906,12 @@ lcp_up(fsm *f)
      * the interface MTU is set to the lowest of that, the
      * MTU we want to use, and our link MRU.
      */
-    mtu = ho->neg_mru? ho->mru: PPP_MRU;
+    mtu = MIN(ho->neg_mru? ho->mru: PPP_MRU, ao->mru);
     mru = go->neg_mru? MAX(wo->mru, go->mru): PPP_MRU;
 #ifdef PPP_WITH_MULTILINK
     if (!(multilink && go->neg_mrru && ho->neg_mrru))
 #endif /* PPP_WITH_MULTILINK */
-	ppp_set_mtu(f->unit, MIN(MIN(mtu, mru), ao->mru));
+	ppp_set_mtu(f->unit, MIN(mtu, mru));
     ppp_send_config(f->unit, mtu,
 		    (ho->neg_asyncmap? ho->asyncmap: 0xffffffff),
 		    ho->neg_pcompression, ho->neg_accompression);

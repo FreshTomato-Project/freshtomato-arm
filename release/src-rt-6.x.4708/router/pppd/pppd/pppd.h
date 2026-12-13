@@ -63,6 +63,7 @@ extern "C" {
 #define MAXARGS		1	/* max # args to a command */
 #define MAXNAMELEN	256	/* max length of hostname or name for auth */
 #define MAXSECRETLEN	256	/* max length of password or secret */
+#define MAXUNIT		255	/* max ppp interface */
 
 
 /*
@@ -273,8 +274,10 @@ size_t strlcpy(char *, const char *, size_t);
 /* safe strncpy */
 size_t strlcat(char *, const char *, size_t);
 
+#ifdef NO_OPTSIZE
 /* log a debug message */
 void dbglog(const char *, ...);
+#endif
 
 /* log an informational message */
 void info(const char *, ...);
@@ -282,6 +285,7 @@ void info(const char *, ...);
 /* log a notice-level message */
 void notice(const char *, ...);
 
+#ifdef NO_OPTSIZE
 /* log a warning message */
 void warn(const char *, ...);
 
@@ -290,6 +294,12 @@ void error(const char *, ...);
 
 /* log an error message and die(1) */
 void fatal(const char *, ...);
+#else
+#define dbglog(a,...)
+#define warn(a,...)
+#define error(a,...)
+#define fatal(a,...) exit(1)
+#endif
 
 /* Say we ran out of memory, and die */
 void novm(const char *);

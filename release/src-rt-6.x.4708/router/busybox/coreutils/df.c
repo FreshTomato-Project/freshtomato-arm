@@ -243,6 +243,10 @@ int df_main(int argc UNUSED_PARAM, char **argv)
 		mount_point = mount_entry->mnt_dir;
 		fs_type = mount_entry->mnt_type;
 
+		/* skip proc and ramfs */
+		if ((strcmp(mount_point, "proc") == 0) || (strcmp(mount_point, "ramfs") == 0))
+			continue;
+
 		if (opt & OPT_t) {
 			if (strcmp(fs_type, opt_t) != 0)
 				continue;

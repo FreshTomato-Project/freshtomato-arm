@@ -657,6 +657,9 @@ link_required(int unit)
  */
 void start_link(int unit)
 {
+    /* we are called via link_terminated, must be ignored */
+    if (in_phase(PHASE_DISCONNECT))
+	return;
     ppp_set_status(EXIT_CONNECT_FAILED);
     new_phase(PHASE_SERIALCONN);
 
@@ -1312,6 +1315,10 @@ check_idle(void *arg)
     if (idle_time_hook != 0) {
 	tlim = idle_time_hook(&idle);
     } else {
+	/* replace itime with idle.xmit_idle for only outgoing traffic is counted */
+	if (tx_only) 
+		itime = idle.xmit_idle;
+	else
 	itime = MIN(idle.xmit_idle, idle.recv_idle);
 	tlim = ppp_get_max_idle_time() - itime;
     }

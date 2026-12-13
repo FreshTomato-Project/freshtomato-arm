@@ -153,7 +153,8 @@ static int process_msg(const struct sockaddr_nl *who, struct nlmsghdr *n,
 			saddr.bytelen = 16;
 			stype = TCP_METRICS_ATTR_SADDR_IPV6;
 			slen = RTA_PAYLOAD(a);
-		}
+		} else
+			stype = 0;
 	}
 
 	if (f.daddr.family && f.daddr.bitlen >= 0 &&

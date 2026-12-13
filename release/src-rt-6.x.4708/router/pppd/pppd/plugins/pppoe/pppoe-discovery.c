@@ -32,6 +32,7 @@ int got_sigterm;
 int pppoe_verbose;
 static FILE *debugFile;
 
+#ifdef NO_OPTSIZE
 void
 fatal(const char *fmt, ...)
 {
@@ -62,6 +63,7 @@ warn(const char *fmt, ...)
     fputc('\n', stderr);
     va_end(pvar);
 }
+#endif
 
 void
 info(const char *fmt, ...)
@@ -175,7 +177,11 @@ int main(int argc, char *argv[])
 	    break;
 	case 't':
 	    if (sscanf(optarg, "%d", &conn->discoveryTimeout) != 1) {
+#ifdef NO_OPTSIZE
 		fprintf(stderr, "Illegal argument to -t: Should be -t timeout\n");
+#else
+		printf("Illegal argument to -t: Should be -t timeout\n");
+#endif
 		exit(EXIT_FAILURE);
 	    }
 	    if (conn->discoveryTimeout < 1) {
@@ -184,7 +190,11 @@ int main(int argc, char *argv[])
 	    break;
 	case 'a':
 	    if (sscanf(optarg, "%d", &conn->discoveryAttempts) != 1) {
+#ifdef NO_OPTSIZE
 		fprintf(stderr, "Illegal argument to -a: Should be -a attempts\n");
+#else
+		printf("Illegal argument to -a: Should be -a attempts\n");
+#endif
 		exit(EXIT_FAILURE);
 	    }
 	    if (conn->discoveryAttempts < 1) {
@@ -193,7 +203,12 @@ int main(int argc, char *argv[])
 	    break;
 	case 'U':
 	    if(conn->hostUniq.length) {
+#ifdef NO_OPTSIZE
 		fprintf(stderr, "-U and -W are mutually exclusive\n");
+#else
+		printf("-U and -W are mutually exclusive\n");
+
+#endif
 		exit(EXIT_FAILURE);
 	    } else {
 		pid_t pid = getpid();
@@ -204,11 +219,19 @@ int main(int argc, char *argv[])
 	    break;
 	case 'W':
 	    if(conn->hostUniq.length) {
+#ifdef NO_OPTSIZE
 		fprintf(stderr, "-U and -W are mutually exclusive\n");
+#else
+		printf("-U and -W are mutually exclusive\n");
+#endif
 		exit(EXIT_FAILURE);
 	    }
 	    if (!parseHostUniq(optarg, &conn->hostUniq)) {
+#ifdef NO_OPTSIZE
 		fprintf(stderr, "Invalid host-uniq argument: %s\n", optarg);
+#else
+		printf("Invalid host-uniq argument: %s\n", optarg);
+#endif
 		exit(EXIT_FAILURE);
             }
 	    break;
@@ -217,8 +240,13 @@ int main(int argc, char *argv[])
 	    debug = 1;
 	    debugFile = fopen(optarg, "w");
 	    if (!debugFile) {
+#ifdef NO_OPTSIZE
 		fprintf(stderr, "Could not open %s: %s\n",
 			optarg, strerror(errno));
+#else
+		printf("Could not open %s: %s\n",
+			optarg, strerror(errno));
+#endif
 		exit(1);
 	    }
 	    fprintf(debugFile, "pppoe-discovery from pppd %s\n", PPPD_VERSION);
@@ -240,13 +268,21 @@ int main(int argc, char *argv[])
     }
 
     if (optind != argc) {
+#ifdef NO_OPTSIZE
 	fprintf(stderr, "%s: extra argument '%s'\n", argv[0], argv[optind]);
+#else
+	printf("%s: extra argument '%s'\n", argv[0], argv[optind]);
+#endif
 	usage();
 	exit(EXIT_FAILURE);
     }
 
     if (!conn->ifName) {
+#ifdef NO_OPTSIZE
 	fprintf(stderr, "Interface was not specified\n");
+#else
+	printf("Interface was not specified\n");
+#endif
 	exit(EXIT_FAILURE);
     }
 
@@ -269,6 +305,7 @@ int main(int argc, char *argv[])
 static void
 usage(void)
 {
+#ifdef NO_OPTSIZE
     fprintf(stderr, "Usage: pppoe-discovery [options]\n");
     fprintf(stderr, "Options:\n");
     fprintf(stderr, "   -I if_name     -- Specify interface (mandatory option)\n");
@@ -284,4 +321,7 @@ usage(void)
 	    "   -W hexvalue    -- Set the Host-Unique to the supplied hex string.\n"
 	    "   -h             -- Print usage information.\n");
     fprintf(stderr, "\npppoe-discovery from pppd " PPPD_VERSION "\n");
+#else
+    printf("Usage: pppoe-discovery [options]\n");
+#endif
 }

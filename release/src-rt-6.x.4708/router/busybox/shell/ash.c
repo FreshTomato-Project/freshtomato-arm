@@ -9608,6 +9608,9 @@ dotrap(void)
 		savestatus = status;
 	}
 	pending_sig = 0;
+#if ENABLE_FEATURE_EDITING
+	bb_got_signal = 0;
+#endif
 	barrier();
 
 	TRACE(("dotrap entered\n"));

@@ -62,7 +62,11 @@ char *modprobe_command = NULL;
  *
  * Returns: void
  */
+#if !defined(CONFIG_TOOLCHAIN73) && !defined(CONFIG_TOOLCHAIN75)
 inline void free_hotplug2_event(struct hotplug2_event_t *event) {
+#else
+void free_hotplug2_event(struct hotplug2_event_t *event) {
+#endif
 	int i;
 	
 	for (i = 0; i < event->env_vars_c; i++) {
@@ -81,7 +85,11 @@ inline void free_hotplug2_event(struct hotplug2_event_t *event) {
  *
  * Returns: Macro of the given action
  */
+#if !defined(CONFIG_TOOLCHAIN73) && !defined(CONFIG_TOOLCHAIN75)
 inline int get_hotplug2_event_action(char *action) {
+#else
+int get_hotplug2_event_action(char *action) {
+#endif
 	if (!strcmp(action, "add"))
 		return ACTION_ADD;
 	
@@ -161,7 +169,11 @@ int add_hotplug2_event_env(struct hotplug2_event_t *event, char *item) {
  *
  * Returns: A copy of the source event structure
  */
+#if !defined(CONFIG_TOOLCHAIN73) && !defined(CONFIG_TOOLCHAIN75)
 inline struct hotplug2_event_t *dup_hotplug2_event(struct hotplug2_event_t *src) {
+#else
+struct hotplug2_event_t *dup_hotplug2_event(struct hotplug2_event_t *src) {
+#endif
 	struct hotplug2_event_t *dest;
 	int i;
 	
@@ -189,7 +201,11 @@ inline struct hotplug2_event_t *dup_hotplug2_event(struct hotplug2_event_t *src)
  *
  * Returns: A new event structure
  */
+#if !defined(CONFIG_TOOLCHAIN73) && !defined(CONFIG_TOOLCHAIN75)
 inline struct hotplug2_event_t *get_hotplug2_event(char *event_str, int size) {
+#else
+struct hotplug2_event_t *get_hotplug2_event(char *event_str, int size) {
+#endif
 	char *ptr;
 	struct hotplug2_event_t *event;
 	int skip;

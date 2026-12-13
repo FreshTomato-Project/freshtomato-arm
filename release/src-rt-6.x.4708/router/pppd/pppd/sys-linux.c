@@ -108,7 +108,6 @@
 #if !defined(__GLIBC__) || __GLIBC__ >= 2
 #include <asm/types.h>		/* glibc 2 conflicts with linux/types.h */
 #include <sys/syscall.h>
-#include <sys/auxv.h>
 #include <linux/capability.h>
 #include <net/if.h>
 #include <net/if_arp.h>
@@ -145,6 +144,13 @@
 #define IFLA_PPP_DEV_FD 1
 #endif
 
+/* linux kernel versions prior to VRF support do not define/support IFLA_VRF_*.
+ * IFLA_VRF_TABLE is declared as enum when IFLA_VRF_MAX is defined.
+ */
+#ifndef IFLA_VRF_MAX
+#define IFLA_VRF_TABLE 1
+#endif
+
 #include "pppd-private.h"
 #include "options.h"
 #include "fsm.h"
@@ -156,7 +162,8 @@
 
 #include "multilink.h"
 
-#include <linux/ppp-ioctl.h>
+#include <linux/ppp_defs.h>
+#include <linux/if_ppp.h>
 
 #ifdef PPP_WITH_FILTER
 #include <pcap-bpf.h>
@@ -228,7 +235,7 @@ static int driver_is_old       = 0;
 static int restore_term        = 0;	/* 1 => we've munged the terminal */
 static struct termios inittermios;	/* Initial TTY termios */
 
-int new_style_driver = 0;
+static const int new_style_driver = 1;
 
 static char loop_name[20];
 static unsigned char inbuf[512]; /* buffer for chars read from loopback */
@@ -245,8 +252,8 @@ static int	looped;			/* 1 if using loop */
 static int	link_mtu;		/* mtu for the link (not bundle) */
 
 static struct utsname utsname;	/* for the kernel version */
-static int kernel_version;
 #define KVERSION(j,n,p)	((j)*1000000 + (n)*1000 + (p))
+static const int kernel_version = KVERSION(2,6,37);
 
 #define MAX_IFS		100
 
@@ -1023,18 +1030,15 @@ static int make_ppp_unit(void)
 		return -1;
 	}
 
-	ifunit = req_unit;
-	x = ioctl(ppp_dev_fd, PPPIOCNEWUNIT, &ifunit);
-	if (x < 0 && req_unit >= 0 && errno == EEXIST) {
-		warn("Couldn't allocate PPP unit %d as it is already in use", req_unit);
-		ifunit = -1;
+	ifunit = (req_unit >= 0) ? req_unit : req_minunit;
+	do {
 		x = ioctl(ppp_dev_fd, PPPIOCNEWUNIT, &ifunit);
-	}
-	if (x < 0 && errno == EEXIST) {
-		srand(time(NULL) * getpid());
-		ifunit = rand() % 10000;
-		x = ioctl(ppp_dev_fd, PPPIOCNEWUNIT, &ifunit);
-	}
+		if (x < 0 && errno == EEXIST) {
+			warn("Couldn't allocate PPP unit %d as it is already in use", ifunit);
+			ifunit = (req_unit >= 0) ? -1 : ++req_minunit;
+		} else break;
+	} while (ifunit < MAXUNIT);
+
 	if (x < 0)
 		error("Couldn't create new ppp unit: %m");
 
@@ -1114,6 +1118,16 @@ void cfg_bundle(int mrru, int mtru, int rssn, int tssn)
 	add_fd(ppp_dev_fd);
 }
 
+static void
+setenv_ifunit(void)
+{
+#ifdef USE_TDB
+	char tmp[11];
+	slprintf(tmp, sizeof(tmp), "%d", ifunit);
+	ppp_script_setenv("IFUNIT", tmp, 0);
+#endif
+}
+
 /*
  * make_new_bundle - create a new PPP unit (i.e. a bundle)
  * and connect our channel to it.  This should only get called
@@ -1132,6 +1146,8 @@ void make_new_bundle(int mrru, int mtru, int rssn, int tssn)
 
 	/* set the mrru and flags */
 	cfg_bundle(mrru, mtru, rssn, tssn);
+
+	setenv_ifunit();
 }
 
 /*
@@ -2058,11 +2074,12 @@ int ccp_fatal_error (int unit)
  *
  * path_to_procfs - find the path to the proc file system mount point
  */
-static char proc_path[MAXPATHLEN];
-static int proc_path_len;
+static char proc_path[MAXPATHLEN] = "/proc";
+static int proc_path_len = 5;
 
 static char *path_to_procfs(const char *tail)
 {
+#if 0
     struct mntent *mntent;
     FILE *fp;
 
@@ -2084,6 +2101,7 @@ static char *path_to_procfs(const char *tail)
 	    fclose (fp);
 	}
     }
+#endif
 
     strlcpy(proc_path + proc_path_len, tail,
 	    sizeof(proc_path) - proc_path_len);
@@ -2365,6 +2383,9 @@ int sifdefaultroute (int unit, u_int32_t ouraddr, u_int32_t gateway)
     memset (&rt, 0, sizeof (rt));
     SET_SA_FAMILY (rt.rt_dst, AF_INET);
 
+    SET_SA_FAMILY(rt.rt_gateway, AF_INET);
+    SIN_ADDR(rt.rt_gateway) = gateway;
+
     rt.rt_dev = ifname;
     rt.rt_metric = dfl_route_metric + 1; /* +1 for binary compatibility */
 
@@ -2373,7 +2394,7 @@ int sifdefaultroute (int unit, u_int32_t ouraddr, u_int32_t gateway)
 	SIN_ADDR(rt.rt_genmask) = 0L;
     }
 
-    rt.rt_flags = RTF_UP;
+    rt.rt_flags = RTF_UP | RTF_GATEWAY;
     if (ioctl(sock_fd, SIOCADDRT, &rt) < 0) {
 	if ( ! ok_error ( errno ))
 	    error("default route ioctl(SIOCADDRT): %m");
@@ -2867,12 +2888,20 @@ int ppp_privileged(void)
     if (geteuid() == 0)
 	return 1;
 
+#if defined(_LINUX_CAPABILITY_VERSION_3)
     hdr.version = _LINUX_CAPABILITY_VERSION_3;
+#elif defined(_LINUX_CAPABILITY_VERSION_1)
+    hdr.version = _LINUX_CAPABILITY_VERSION_1;
+#else
+    /* Linux 2.6.22 and earlier headers use this name for API v1. */
+    hdr.version = _LINUX_CAPABILITY_VERSION;
+#endif
     hdr.pid = 0;
     if (syscall(SYS_capget, &hdr, data) < 0)
 	return 0;
 
-    return !!(data[CAP_TO_INDEX(CAP_NET_ADMIN)].effective & CAP_TO_MASK(CAP_NET_ADMIN));
+    /* CAP_NET_ADMIN (12) is in the first 32-bit word for both v1 and v3. */
+    return !!(data[0].effective & (1U << CAP_NET_ADMIN));
 }
 
 /*
@@ -2882,7 +2911,32 @@ int ppp_privileged(void)
  */
 int ppp_secure_exec(void)
 {
-    return getauxval(AT_SECURE) != 0;
+    FILE *fp;
+    unsigned long auxv[2];
+    int secure = 1;
+
+    /*
+     * Older embedded libcs (including some uClibc toolchains) provide
+     * neither <sys/auxv.h> nor getauxval().  The Linux auxiliary vector
+     * is also available via /proc/self/auxv as pairs of native words.
+     *
+     * Linux AT_SECURE is entry type 23 (AT_NULL is 0).  If the file
+     * cannot be read, fail closed rather than granting privileges.
+     */
+    fp = fopen("/proc/self/auxv", "rb");
+    if (fp == NULL)
+        return 1;
+
+    while (fread(auxv, sizeof(auxv), 1, fp) == 1) {
+        if (auxv[0] == 23UL) {
+            secure = auxv[1] != 0;
+            break;
+        }
+        if (auxv[0] == 0)
+            break;
+    }
+    fclose(fp);
+    return secure;
 }
 
 /********************************************************************
@@ -2899,15 +2953,19 @@ int ppp_check_kernel_support(void)
     int    my_version, my_modification, my_patch;
     int osmaj, osmin, ospatch;
 
+#if 0
     /* get the kernel version now, since we are called before sys_init */
     uname(&utsname);
     osmaj = osmin = ospatch = 0;
     sscanf(utsname.release, "%d.%d.%d", &osmaj, &osmin, &ospatch);
     kernel_version = KVERSION(osmaj, osmin, ospatch);
+#endif
 
     fd = open("/dev/ppp", O_RDWR);
     if (fd >= 0) {
+#if 0
 	new_style_driver = 1;
+#endif
 
 	/* XXX should get from driver */
 	driver_version = 2;
@@ -2967,6 +3025,7 @@ int ppp_check_kernel_support(void)
 
     if (ok && ((ifr.ifr_hwaddr.sa_family & ~0xFF) != ARPHRD_PPP))
 	ok = 0;
+	return ok;
 
 /*
  *  This is the PPP device. Validate the version of the driver at this
@@ -3030,6 +3089,7 @@ int ppp_check_kernel_support(void)
 
 void logwtmp (const char *line, const char *name, const char *host)
 {
+#if 0
     struct utmp ut, *utp;
     pid_t  mypid = getpid();
 #if __GLIBC__ < 2
@@ -3094,6 +3154,7 @@ void logwtmp (const char *line, const char *name, const char *host)
 
 	close (wtmp);
     }
+#endif
 #endif
 }
 #endif /* HAVE_LOGWTMP */
@@ -3581,6 +3642,7 @@ get_pty(int *master_fdp, int *slave_fdp, char *slave_name, int uid)
     }
 #endif /* TIOCGPTN */
 
+#if 0
     if (sfd < 0) {
 	/* the old way - scan through the pty name space */
 	for (i = 0; i < 64; ++i) {
@@ -3605,6 +3667,7 @@ get_pty(int *master_fdp, int *slave_fdp, char *slave_name, int uid)
 	    }
 	}
     }
+#endif
 
     if (sfd < 0)
 	return 0;

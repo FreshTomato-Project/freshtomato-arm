@@ -37,7 +37,7 @@ CPPFLAGS += -D_GNU_SOURCE
 CFLAGS ?= -Os
 CFLAGS += -fno-strict-aliasing
 CFLAGS += -fno-common
-CFLAGS += -fstack-protector -fPIE
+#CFLAGS += -fstack-protector -fPIE
 CFLAGS += -Wall
 CFLAGS += -Wextra -Wstrict-prototypes -Wdeclaration-after-statement
 #CFLAGS += -Wno-missing-field-initializers
@@ -48,7 +48,7 @@ RM = rm -f
 INSTALL = install
 STRIP ?= strip
 CP = cp
-DOXYGEN ?= doxygen
+#DOXYGEN ?= doxygen
 
 DEPDIR := .depend
 DEPFLAGS = -MMD -MP -MF $(@:%.o=$(DEPDIR)/%.d) -MT $@
@@ -65,7 +65,7 @@ INITDIR = $(ETCDIR)/init.d
 SYSTEMDUNITDIR = $(LIBDIR)/systemd/system
 
 include config.mk
-include $(SRCDIR)/gitrev.mk
+#include $(SRCDIR)/gitrev.mk
 include $(SRCDIR)/objects.mk
 
 # sources in netfilter/ directory
@@ -80,7 +80,7 @@ NETFILTER_SCRIPTS = $(addprefix $(SRCDIR)/netfilter/, \
 
 #LDLIBS += -lnfnetlink
 
-EXECUTABLES = miniupnpd miniupnpdctl
+EXECUTABLES = miniupnpd
 
 ifeq ($(TESTS), 1)
 EXECUTABLES += testupnpdescgen testgetifstats \

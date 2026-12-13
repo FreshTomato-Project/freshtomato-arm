@@ -92,6 +92,7 @@ struct notifier {
  * Global variables.
  */
 
+extern bool	tx_only;	/* idle time counting on tx traffic */
 extern int	hungup;		/* Physical layer has disconnected */
 extern int	ifunit;		/* Interface unit number */
 extern char	ifname[];	/* Interface name (IFNAMSIZ) */
@@ -189,13 +190,13 @@ extern int	holdoff;	/* Dead time before restarting */
 extern bool	holdoff_specified; /* true if user gave a holdoff value */
 extern bool	notty;		/* Stdin/out is not a tty */
 extern char	*pty_socket;	/* Socket to connect to pty */
-extern char	*record_file;	/* File to record chars sent/received */
 extern int	maxfail;	/* Max # of unsuccessful connection attempts */
 extern char	linkname[];	/* logical name for link */
 extern bool	tune_kernel;	/* May alter kernel settings as necessary */
 extern int	connect_delay;	/* Time to delay after connect script */
 extern int	max_data_rate;	/* max bytes/sec through charshunt */
 extern int	req_unit;	/* interface unit number to use */
+extern int	req_minunit;	/* interface minimal unit number to use */
 extern char	path_net_init[]; /* pathname of net-init script */
 extern char	path_net_preup[];/* pathname of net-pre-up script */
 extern char	path_net_down[]; /* pathname of net-down script */
@@ -377,7 +378,7 @@ void demand_conf(void);	/* config interface(s) for demand-dial */
 void demand_block(void);	/* set all NPs to queue up packets */
 void demand_unblock(void); /* set all NPs to pass packets */
 void demand_discard(void); /* set all NPs to discard packets */
-void demand_rexmit(int);	/* retransmit saved frames for an NP */
+void demand_rexmit(int, u_int32_t); /* retransmit saved frames for an NP */
 int  loop_chars(unsigned char *, int); /* process chars from loopback */
 int  loop_frame(unsigned char *, int); /* should we bring link up? */
 

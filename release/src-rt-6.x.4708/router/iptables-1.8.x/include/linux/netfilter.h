@@ -77,4 +77,13 @@ union nf_inet_addr {
 	struct in6_addr	in6;
 };
 
+static inline int nf_inet_addr_cmp(const union nf_inet_addr *a1,
+				    const union nf_inet_addr *a2)
+{
+	return 	a1->all[0] == a2->all[0] &&
+		a1->all[1] == a2->all[1] &&
+		a1->all[2] == a2->all[2] &&
+		a1->all[3] == a2->all[3];
+}
+
 #endif /* __LINUX_NETFILTER_H */

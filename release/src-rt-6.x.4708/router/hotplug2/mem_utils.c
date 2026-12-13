@@ -16,7 +16,11 @@
  *
  * Returns: Pointer to freshly allocated memory
  */
+#if !defined(CONFIG_TOOLCHAIN53) && !defined(CONFIG_TOOLCHAIN73) && !defined(CONFIG_TOOLCHAIN75)
 inline void *xmalloc(size_t size) {
+#else
+extern inline void *xmalloc(size_t size) {
+#endif
 	void *ptr;
 	ptr = malloc(size);
 	if (ptr == NULL) {
@@ -34,7 +38,11 @@ inline void *xmalloc(size_t size) {
  *
  * Returns: Pointer to reallocated memory
  */
+#if !defined(CONFIG_TOOLCHAIN53) && !defined(CONFIG_TOOLCHAIN73) && !defined(CONFIG_TOOLCHAIN75)
 inline void *xrealloc(void *inptr, size_t size) {
+#else
+extern inline void *xrealloc(void *inptr, size_t size) {
+#endif
 	void *ptr;
 	ptr = realloc(inptr, size);
 	if (ptr == NULL) {

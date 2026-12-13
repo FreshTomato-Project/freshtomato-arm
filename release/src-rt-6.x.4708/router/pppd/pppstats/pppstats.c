@@ -68,7 +68,7 @@
 #include <linux/if.h>
 #endif
 #include <linux/ppp_defs.h>
-#include <linux/ppp-ioctl.h>
+#include <linux/if_ppp.h>
 
 #endif /* __linux__ */
 

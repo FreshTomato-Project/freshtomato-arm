@@ -920,6 +920,16 @@ GetSpecificPortMappingEntry(struct upnphttp * h, const char * action, const char
 #ifdef ENABLE_PCP
 		hide_pcp_nonce(desc);
 #endif
+#ifdef IGD_V2
+		/* FreshTomato: Workaround for Windows 10 & 11
+		 * leaseduration > 0 if compiled with IGDv2 (0 to indicate an infinite lease --> IGDv2 maximum 604800 seconds)
+		 * Therefore, it cannot be edited or deleted in the windows GUI (+not visible anymore)
+		 * see https://github.com/FreshTomato-Project/freshtomato-arm/issues/75
+		 */
+		if(h->respflags & FLAG_MS_CLIENT) {
+			leaseduration = 0;
+		}
+#endif
 		bodylen = snprintf(body, sizeof(body), resp,
 				action, ns/*SERVICE_TYPE_WANIPC*/,
 				(unsigned int)iport, int_ip, desc, leaseduration,
@@ -1207,6 +1217,16 @@ GetGenericPortMappingEntry(struct upnphttp * h, const char * action, const char 
 		char body[512+MINIUPNPD_DESC_SIZE];
 #ifdef ENABLE_PCP
 		hide_pcp_nonce(desc);
+#endif
+#ifdef IGD_V2
+		/* FreshTomato: Workaround for Windows 10 & 11
+		 * leaseduration > 0 if compiled with IGDv2 (0 to indicate an infinite lease --> IGDv2 maximum 604800 seconds)
+		 * Therefore, it cannot be edited or deleted in the windows GUI (+not visible anymore)
+		 * see https://github.com/FreshTomato-Project/freshtomato-arm/issues/75
+		 */
+		if(h->respflags & FLAG_MS_CLIENT) {
+			leaseduration = 0;
+		}
 #endif
 		bodylen = snprintf(body, sizeof(body), resp,
 			action, ns, /*SERVICE_TYPE_WANIPC,*/ rhost,

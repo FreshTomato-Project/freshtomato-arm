@@ -10,6 +10,7 @@
 #include "libnetlink.h"
 #include "ll_map.h"
 #include "rtm_map.h"
+#include "json_print.h"
 
 extern int preferred_family;
 extern int human_readable;
@@ -17,6 +18,7 @@ extern int use_iec;
 extern int show_stats;
 extern int show_details;
 extern int show_raw;
+extern int show_pretty;
 extern int resolve_hosts;
 extern int oneline;
 extern int timestamp;

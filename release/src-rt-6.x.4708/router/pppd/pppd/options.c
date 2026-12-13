@@ -85,6 +85,7 @@
 #if defined(ultrix) || defined(NeXT)
 char *strdup(char *);
 #endif
+bool tx_only;			/* idle time counting on tx traffic */
 
 
 struct option_value {
@@ -121,6 +122,7 @@ char	linkname[MAXPATHLEN];	/* logical name for link */
 bool	tune_kernel;		/* may alter kernel settings */
 int	connect_delay = 1000;	/* wait this many ms after connect script */
 int	req_unit = -1;		/* requested interface unit */
+int	req_minunit = -1;	/* requested minimal interface unit */
 char	path_net_init[MAXPATHLEN]; /* pathname of net-init script */
 char	path_net_preup[MAXPATHLEN];/* pathname of net-pre-up script */
 char	path_net_down[MAXPATHLEN]; /* pathname of net-down script */
@@ -317,6 +319,9 @@ struct option general_options[] = {
     { "unit", o_int, &req_unit,
       "PPP interface unit number to use if possible",
       OPT_PRIO | OPT_LLIMIT, NULL, 0, 0 },
+    { "minunit", o_int, &req_minunit,
+      "PPP interface minimal unit number",
+      OPT_PRIO | OPT_LLIMIT, NULL, 0, 0 },
 
     { "ifname", o_string, req_ifname,
       "Set PPP interface name",
@@ -387,12 +392,13 @@ struct option general_options[] = {
       "Enable multilink operation", OPT_PRIOSUB | OPT_ALIAS | 1 },
     { "nomultilink", o_bool, &multilink,
       "Disable multilink operation", OPT_PRIOSUB | 0 },
-    { "nomp", o_bool, &multilink,
-      "Disable multilink operation", OPT_PRIOSUB | OPT_ALIAS | 0 },
 
     { "bundle", o_string, &bundle_name,
       "Bundle name for multilink", OPT_PRIO },
 #endif /* PPP_WITH_MULTILINK */
+
+    { "nomp", o_bool, &multilink,
+      "Disable multilink operation", OPT_PRIOSUB | OPT_ALIAS | 0 },
 
 #ifdef PPP_WITH_PLUGINS
     { "plugin", o_special, (void *)loadplugin,
@@ -427,6 +433,10 @@ struct option general_options[] = {
       "Enforce strict read checks on secrets files.", OPT_PRIO | 1 },
     { "nostrict-secrets-files", o_bool, &strict_secrets_files,
       "Disabled strict read checks on secrets files.", OPT_PRIV|OPT_PRIO | 0 },
+
+    /* add for tx_only option */
+    { "tx_only", o_bool, &tx_only,
+      "set idle time counting on tx_only or not", 1 },
 
     /* Dummy option, does nothing */
     { "noipx", o_bool, &noipx_opt, NULL, OPT_NOPRINT | 1 },
@@ -1232,9 +1242,9 @@ usage(void)
 {
     FILE *fp = stderr;
     if (in_phase(PHASE_INITIALIZE)) {
+#ifdef NO_OPTSIZE
         fprintf(fp, "%s v%s\n", PACKAGE_NAME, PACKAGE_VERSION);
         fprintf(fp, "Copyright (C) 1999-2024 Paul Mackerras, and others. All rights reserved.\n\n");
-
 
         fprintf(fp, "License BSD: The 3 clause BSD license <https://opensource.org/licenses/BSD-3-Clause>\n");
         fprintf(fp, "This is free software: you are free to change and redistribute it.\n");
@@ -1256,6 +1266,9 @@ usage(void)
         fprintf(fp, "   mru <n>         Set MRU value to <n> for negotiation\n");
         fprintf(fp, "   show-options    Display an extended list of options\n");
         fprintf(fp, "See pppd(8) for more options.\n");
+#else
+        printf("%s v%s\n", PACKAGE_NAME, PACKAGE_VERSION);
+#endif
     }
 }
 
@@ -1279,7 +1292,11 @@ static int
 showversion(char **argv)
 {
     if (in_phase(PHASE_INITIALIZE)) {
+#ifdef NO_OPTSIZE
 	fprintf(stdout, "pppd version %s\n", VERSION);
+#else
+	printf("pppd version %s\n", VERSION);
+#endif
 	exit(0);
     }
     return 0;
@@ -1355,7 +1372,11 @@ ppp_option_error(char *fmt, ...)
     vslprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
     if (in_phase(PHASE_INITIALIZE))
+#ifdef NO_OPTSIZE
 	fprintf(stderr, "%s: %s\n", progname, buf);
+#else
+	printf("%s: %s\n", progname, buf);
+#endif
     syslog(LOG_ERR, "%s", buf);
 }
 

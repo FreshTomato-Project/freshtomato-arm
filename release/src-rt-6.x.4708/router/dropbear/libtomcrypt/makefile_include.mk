@@ -94,6 +94,13 @@ endif
 
 LTC_CFLAGS += -Wno-type-limits
 
+ifdef HAVE_TOMATO
+  ifeq (-Os,$(filter -Os,$(CFLAGS)))
+    LTC_CFLAGS += -DLTC_SMALL_CODE
+  endif
+else
+  ### ! HAVE_TOMATO
+
 ifdef LTC_DEBUG
 $(info Debug build)
 # compile for DEBUGGING (required for ccmalloc checking!!!)
@@ -120,6 +127,9 @@ endif
 
 endif # COMPILE_SMALL
 endif # COMPILE_DEBUG
+
+  ### ! HAVE_TOMATO
+endif
 
 
 ifneq ($(findstring clang,$(CC)),)

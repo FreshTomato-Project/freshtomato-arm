@@ -114,6 +114,11 @@ ifeq ($(ASUS_TRX),NETGEAR2)
   NOSMP_DESC = "-NOSMP"
  endif
 endif
+ifeq ($(ASUS_TRX),LG_GAPD7000)
+ ifneq ($(BCMSMP),y)
+  NOSMP_DESC = "-NOSMP"
+ endif
+endif
 
 SDK7WL_DESC =
 ifeq ($(BCM7WL2020),y)

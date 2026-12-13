@@ -20,7 +20,11 @@
 
 #ifdef ENABLE_UPNPPINHOLE
 
+#ifdef BCMARM
 #include <xtables.h>
+#else
+#include <iptables.h>
+#endif
 #include <libiptc/libip6tc.h>
 #include "tiny_nf_nat.h"
 
@@ -170,7 +174,11 @@ ip6tc_init_verify_append(const char * table,
                          struct ip6t_entry * e)
 {
 	IP6TC_HANDLE h;
+#ifdef BCMARM
 	xt_chainlabel chainlabel;
+#else
+	ipt_chainlabel chainlabel;
+#endif
 
 	h = ip6tc_init(table);
 	if(!h) {
@@ -327,7 +335,11 @@ delete_pinhole(unsigned short uid)
 	const struct ip6t_entry_match *match = NULL;
 	/*const struct ip6t_entry_target *target = NULL;*/
 	unsigned int index;
+#ifdef BCMARM
 	xt_chainlabel chainlabel;
+#else
+	ipt_chainlabel chainlabel;
+#endif
 
 	p = get_pinhole(uid);
 	if(!p)

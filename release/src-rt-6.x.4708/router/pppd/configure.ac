@@ -325,6 +325,7 @@ AC_CONFIG_FILES([
     pppd/plugins/pppol2tp/Makefile
     pppd/plugins/radius/Makefile
     pppd/plugins/dhcpv6relay/Makefile
+    pppd/plugins/pptp/Makefile
     pppdump/Makefile
     pppstats/Makefile
     scripts/Makefile

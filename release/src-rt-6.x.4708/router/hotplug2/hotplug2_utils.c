@@ -19,7 +19,11 @@
  *
  * Returns: Seqnum as read from sysfs
  */
+#if !defined(CONFIG_TOOLCHAIN53) && !defined(CONFIG_TOOLCHAIN73) && !defined(CONFIG_TOOLCHAIN75)
 inline event_seqnum_t get_kernel_seqnum() {
+#else
+extern inline event_seqnum_t get_kernel_seqnum() {
+#endif
 	FILE *fp;
 	
 	char filename[64];
@@ -44,7 +48,11 @@ inline event_seqnum_t get_kernel_seqnum() {
  *
  * Returns: Socket fd if succesful, -1 otherwise.
  */
+#if !defined(CONFIG_TOOLCHAIN53) && !defined(CONFIG_TOOLCHAIN73) && !defined(CONFIG_TOOLCHAIN75)
 inline int init_netlink_socket(int type) {
+#else
+extern inline int init_netlink_socket(int type) {
+#endif
 	int netlink_socket;
 	struct sockaddr_nl snl;
 	int buffersize = 16 * 1024 * 1024;

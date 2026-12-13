@@ -70,6 +70,9 @@ else
 LTM_CFLAGS += -Wsystem-headers
 endif
 
+ifndef HAVE_TOMATO
+  ### ! HAVE_TOMATO
+
 ifdef COMPILE_DEBUG
 #debug
 LTM_CFLAGS += -g3
@@ -89,6 +92,9 @@ LTM_CFLAGS  += -fomit-frame-pointer
 endif
 
 endif # COMPILE_SIZE
+
+  ### ! HAVE_TOMATO
+endif
 
 ifneq ($(findstring clang,$(CC)),)
 LTM_CFLAGS += -Wno-typedef-redefinition -Wno-tautological-compare -Wno-builtin-requires-header

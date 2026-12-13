@@ -781,9 +781,13 @@ relayLoop()
 	if (FD_ISSET(CleanPipe[0], &readableCopy)) {
 	    char dummy;
 	    CleanCounter = 0;
+#if defined(__GNUC__) && __GNUC__ >= 5
 #pragma GCC diagnostic ignored "-Wunused-result"      
+#endif
 	    read(CleanPipe[0], &dummy, 1);
+#if defined(__GNUC__) && __GNUC__ >= 5
 #pragma GCC diagnostic warning "-Wunused-result"      
+#endif
 	    if (IdleTimeout) cleanSessions();
 	}
     }
@@ -940,8 +944,9 @@ relayHandlePADT(PPPoEInterface const *iface,
     SessionHash *sh;
     PPPoESession *ses;
 
-    /* Destination address must be interface's MAC address */
-    if (memcmp(packet->ethHdr.h_dest, iface->mac, ETH_ALEN)) {
+    /* Ignore PADT packets whose destination address isn't ours */
+    if (!(packet->ethHdr.h_dest[0] & 0xfe) &&
+         memcmp(packet->ethHdr.h_dest, iface->mac, ETH_ALEN)) {
 	return;
     }
 
@@ -1509,9 +1514,13 @@ alarmHandler(int sig)
     Epoch++;
     CleanCounter++;
     if (CleanCounter == CleanPeriod) {
+#if defined(__GNUC__) && __GNUC__ >= 5
 #pragma GCC diagnostic ignored "-Wunused-result"      
+#endif
 	write(CleanPipe[1], "", 1);
+#if defined(__GNUC__) && __GNUC__ >= 5
 #pragma GCC diagnostic warning "-Wunused-result"      
+#endif
     }
 }
 

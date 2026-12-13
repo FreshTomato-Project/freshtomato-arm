@@ -71,6 +71,8 @@ static void fsm_sconfreq (fsm *, int);
 
 int peer_mru[NUM_PPP];
 
+/* add to wanstatus.log */
+void saveWANStatus(char *currentstatus, int statusindex);
 
 /*
  * fsm_init - Initialize fsm.
@@ -298,6 +300,10 @@ fsm_timeout(void *arg)
     case ACKRCVD:
     case ACKSENT:
 	if (f->retransmits <= 0) {
+	    /* add to wanstatus.log */
+	    int statusindex = 0; 
+	    saveWANStatus("No response from ISP.", statusindex);
+
 	    warn("%s: timeout sending Config-Requests\n", PROTO_NAME(f));
 	    f->state = STOPPED;
 	    if( (f->flags & OPT_PASSIVE) == 0 && f->callbacks->finished )

@@ -1890,6 +1890,7 @@ match_different(const STRUCT_ENTRY_MATCH *a,
 {
 	const STRUCT_ENTRY_MATCH *b;
 	unsigned int i;
+	int compare_size = 0;
 
 	/* Offset of b is the same as a. */
 	b = (void *)b_elems + ((unsigned char *)a - a_elems);
@@ -1900,9 +1901,14 @@ match_different(const STRUCT_ENTRY_MATCH *a,
 	if (strcmp(a->u.user.name, b->u.user.name) != 0)
 		return 1;
 
+	if (!strcmp(a->u.user.name, "account"))
+		compare_size = a->u.match_size - 8;	/* hack for ipt_account, don't compare table stats */
+	else
+		compare_size = a->u.match_size;
+
 	*maskptr += ALIGN(sizeof(*a));
 
-	for (i = 0; i < a->u.match_size - ALIGN(sizeof(*a)); i++)
+	for (i = 0; i < compare_size - ALIGN(sizeof(*a)); i++)
 		if (((a->data[i] ^ b->data[i]) & (*maskptr)[i]) != 0)
 			return 1;
 	*maskptr += i;

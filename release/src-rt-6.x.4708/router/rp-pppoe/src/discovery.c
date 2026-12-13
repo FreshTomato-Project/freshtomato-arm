@@ -38,9 +38,9 @@
 #define HAVE_STDARG_H 1
 #define HAVE_STDBOOL_H 1
 #define HAVE_STDDEF_H 1
-#include "pppd/pppd.h"
-#include "pppd/fsm.h"
-#include "pppd/lcp.h"
+#include "../../pppd/pppd/pppd.h"
+#include "../../pppd/pppd/fsm.h"
+#include "../../pppd/pppd/lcp.h"
 
 #ifdef PPPD_VERSION
 /* New-style pppd API */
@@ -63,9 +63,15 @@ time_left(struct timeval *tv, struct timeval *expire_at)
 {
     struct timeval now;
 
+#ifdef HAVE_SYS_TIME_H
+    if (get_time(&now) < 0) {
+	fatalSys("get_time (time_left)");
+    }
+#else
     if (gettimeofday(&now, NULL) < 0) {
 	fatalSys("gettimeofday (time_left)");
     }
+#endif
     tv->tv_sec = expire_at->tv_sec - now.tv_sec;
     tv->tv_usec = expire_at->tv_usec - now.tv_usec;
     if (tv->tv_usec < 0) {
@@ -432,9 +438,15 @@ waitForPADO(PPPoEConnection *conn, int timeout)
     conn->seenMaxPayload = 0;
 #endif
 
-    if (gettimeofday(&expire_at, NULL) < 0) {
-	fatalSys("gettimeofday (waitForPADO)");
+#ifdef HAVE_SYS_TIME_H
+    if (get_time(&expire_at) < 0) {
+	fatalSys("get_time (waitForPADO)");
     }
+#else
+    if (gettimeofday(&expire_at, NULL) < 0) {
+	fatalSys("gettimeofday  (waitForPADO)");
+    }
+#endif
     expire_at.tv_sec += timeout;
 
     do {
@@ -650,9 +662,15 @@ waitForPADS(PPPoEConnection *conn, int timeout)
     PPPoEPacket packet;
     int len;
 
+#ifdef HAVE_SYS_TIME_H
+    if (get_time(&expire_at) < 0) {
+	fatalSys("get_time (waitForPADS)");
+    }
+#else
     if (gettimeofday(&expire_at, NULL) < 0) {
 	fatalSys("gettimeofday (waitForPADS)");
     }
+#endif
     expire_at.tv_sec += timeout;
 
     do {

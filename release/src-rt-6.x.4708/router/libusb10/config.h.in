@@ -47,6 +47,9 @@
 /* Define to 1 if you have the `udev' library (-ludev). */
 #undef HAVE_LIBUDEV
 
+/* Define to 1 if you have the <linux/netlink.h> header file. */
+#undef HAVE_LINUX_NETLINK_H
+
 /* Define to 1 if the system has the type `nfds_t'. */
 #undef HAVE_NFDS_T
 
@@ -82,6 +85,9 @@
 
 /* Define to 1 if you have the `syslog' function. */
 #undef HAVE_SYSLOG
+
+/* Define to 1 if you have the <sys/socket.h> header file. */
+#undef HAVE_SYS_SOCKET_H
 
 /* Define to 1 if you have the <sys/stat.h> header file. */
 #undef HAVE_SYS_STAT_H

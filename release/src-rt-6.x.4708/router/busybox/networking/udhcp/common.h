@@ -93,6 +93,8 @@ struct BUG_bad_sizeof_struct_ip_udp_dhcp_packet {
 	char c[IP_UDP_DHCP_SIZE == 576 ? 1 : -1];
 };
 
+extern int minpkt;
+
 
 /*** Options ***/
 
@@ -379,7 +381,7 @@ void udhcp_sp_fd_set(struct pollfd *pfds, int extra_fd) FAST_FUNC;
 int udhcp_sp_read(void) FAST_FUNC;
 
 int udhcp_read_interface(const char *interface,
-		int *ifindex, uint32_t *nip, uint8_t *mac) FAST_FUNC;
+		int *ifindex, uint32_t *nip, uint8_t *mac, uint16_t *mtu) FAST_FUNC;
 
 int udhcp_listen_socket(/*uint32_t ip,*/ int port, const char *inf) FAST_FUNC;
 

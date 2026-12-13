@@ -64,7 +64,7 @@
 #define _ROOT_PATH ""
 #endif
 
-#define _PATH_ETHOPT         _ROOT_PATH "/etc/ppp/options."
+#define _PATH_ETHOPT         _ROOT_PATH "/ppp/options."
 
 #ifdef PPPD_VERSION
 /* Handle new-style (as of pppd 2.5) API */
@@ -83,8 +83,8 @@ char pppd_version[] = VERSION;
 static int seen_devnam[2] = {0, 0};
 static char *pppoe_reqd_mac = NULL;
 
-/* From sys-linux.c in pppd -- MUST FIX THIS! */
-extern int new_style_driver;
+/* Supplied by pppd */
+extern int debug;
 
 char *pppd_pppoe_service = NULL;
 static char *acName = NULL;
@@ -301,7 +301,7 @@ PPPOESendConfig(int mtu,
     struct ifreq ifr;
 
     if (mtu > MAX_PPPOE_MTU) {
-	warn("Couldn't increase MTU to %d", mtu);
+	if (debug) warn("Couldn't increase MTU to %d", mtu);
 	mtu = MAX_PPPOE_MTU;
     }
     sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -325,7 +325,7 @@ PPPOERecvConfig(int mru,
 		int pcomp,
 		int accomp)
 {
-    if (mru > MAX_PPPOE_MTU) {
+    if (mru > MAX_PPPOE_MTU && debug) {
 	warn("Couldn't increase MRU to %d", mru);
     }
 }
@@ -505,11 +505,6 @@ PPPoEDevnameHook(char *cmd, char **argv, int doit)
 void
 plugin_init(void)
 {
-#ifndef PPPD_2_5  
-    if (!ppp_available() && !new_style_driver) {
-	fatal("Linux kernel does not support PPPoE -- are you running 2.4.x?");
-    }
-#endif
     add_options(Options);
 
     info("RP-PPPoE plugin version %s compiled against pppd %s",

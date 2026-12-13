@@ -3,7 +3,7 @@
 #define TOMATO_MAJOR		"2026"
 #define TOMATO_MINOR		"5"
 #define TOMATO_BUILD		"1"
-#define	TOMATO_BUILDTIME	""
-#define TOMATO_VERSION		""
-#define TOMATO_SHORTVER		""
+#define	TOMATO_BUILDTIME	"Sun, 13 Dec 2026 07:09:13 +0200"
+#define TOMATO_VERSION		"2026.5 K26ARM mini-128K-NOSMP"
+#define TOMATO_SHORTVER		"2026.5"
 #endif

@@ -51,7 +51,7 @@ PATHS='-DPPPOE_PATH="$(PPPOE_PATH)"' '-DPPPD_PATH="$(PPPD_PATH)"' \
 	'-DPLUGIN_PATH="$(PLUGIN_PATH)"' \
 	'-DPPPOE_SERVER_OPTIONS="$(PPPOESERVER_PPPD_OPTIONS)"'
 
-CFLAGS= @CFLAGS@ $(DEFINES) $(PATHS) -Ilibevent
+CFLAGS= @CFLAGS@ $(CPPFLAGS) $(DEFINES) $(PATHS) -Ilibevent
 TARGETS=@TARGETS@
 LDFLAGS=@LDFLAGS@
 STATIC=@STATIC@
@@ -72,7 +72,7 @@ pppoe-relay: relay.o if.o debug.o common.o
 	@CC@ -o $@ $^ $(LDFLAGS) $(STATIC)
 
 pppoe.o: pppoe.c pppoe.h
-	@CC@ $(CFLAGS) '-DRP_VERSION="$(RP_VERSION)"' -c -o $@ $<
+	@CC@ $(CFLAGS) -DAUTO_IFUP '-DRP_VERSION="$(RP_VERSION)"' -c -o $@ $<
 
 discovery.o: discovery.c pppoe.h
 	@CC@ $(CFLAGS) '-DRP_VERSION="$(RP_VERSION)"' -c -o $@ $<

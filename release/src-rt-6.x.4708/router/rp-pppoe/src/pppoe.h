@@ -228,6 +228,10 @@ uint16_t pppFCS16(uint16_t fcs, unsigned char *cp, int len);
 void discovery(PPPoEConnection *conn);
 unsigned char *findTag(PPPoEPacket *packet, uint16_t tagType,
 		       PPPoETag *tag);
+#ifdef HAVE_SYS_TIME_H
+struct timeval;
+int get_time(struct timeval *tv);
+#endif
 
 size_t rp_strlcpy(char *dst, const char *src, size_t size);
 

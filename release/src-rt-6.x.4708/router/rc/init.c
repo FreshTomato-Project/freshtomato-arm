@@ -10386,7 +10386,10 @@ static void load_files_from_nvram(void)
 }
 #endif
 
-static inline void set_jumbo_frame(void)
+#ifndef TCONFIG_BCMARM
+static inline
+#endif
+void set_jumbo_frame(void)
 {
 	int enable = nvram_get_int("jumbo_frame_enable");
 

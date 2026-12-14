@@ -139,6 +139,9 @@ extern const char *tomato_shortver;
 #if !defined(CONFIG_BCMWL6) && !defined(TCONFIG_BLINK) /* only mips RT branch */
 #define TOMATO_VLANNUM		16
 #endif
+#ifdef TCONFIG_BCMARM
+#define VLAN_APPLY_FILE		"/var/run/vlan-apply"
+#endif
 
 enum {
 	ACT_IDLE,

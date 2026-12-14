@@ -1342,6 +1342,10 @@ div#loading::after,
 	animation: dual-ring 1.2s linear infinite;
 }
 
+#vlan-wait img[src^="spin"] {
+	content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/%3E");
+}
+
 div#loading {
 	width: 100%;
 	display: flex;
@@ -2438,9 +2442,15 @@ div.tomato-grid.container-div br {
 	display: inline;
 }
 
-div#sptime {
+div#sptime,
+#vlan-time {
 	background: #991111;
 	color: #fff;
+}
+
+#vlan-time {
+	padding: 0 3px 0 2px;
+	border-radius: 2px;
 }
 
 .progress-wrapper {

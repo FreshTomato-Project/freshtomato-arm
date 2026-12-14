@@ -168,6 +168,10 @@ extern int route_add(char *name, int metric, char *dst, char *gateway, char *gen
 extern int route_error_retryable(int err);
 extern int route_del(char *name, int metric, char *dst, char *gateway, char *genmask);
 extern void config_loopback(void);
+#ifdef TCONFIG_BCMARM
+extern void set_jumbo_frame(void);
+extern int vlan_interfaces_ready(void);
+#endif
 extern void start_vlan(void);
 extern void stop_vlan(void);
 extern int config_vlan(void);

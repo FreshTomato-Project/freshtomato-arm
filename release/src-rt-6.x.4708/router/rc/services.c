@@ -40,6 +40,7 @@
 
 #include "rc.h"
 #include <defaults.h>
+#include <bcmparams.h>
 
 #ifndef TCONFIG_BCMARM
  #include <sys/time.h>
@@ -2798,6 +2799,264 @@ static const struct svc_entry *svc_find(const char *name)
 	return NULL;
 }
 
+static void stop_network(int vlan)
+{
+#ifdef TCONFIG_USB
+	stop_nas_services();
+#endif
+#ifdef TCONFIG_PPPRELAY
+	stop_pppoerelay();
+#endif
+	stop_httpd();
+#ifdef TCONFIG_MDNS
+	stop_mdns();
+#endif
+	if (vlan)
+		stop_dhcpc_lan();
+	stop_dnsmasq();
+	stop_nas();
+	stop_wan();
+	stop_arpbind();
+	stop_lan();
+	stop_vlan();
+}
+
+static void start_network(int vlan)
+{
+	start_arpbind();
+	if (vlan) {
+		mwan_state_files();
+		start_dhcpc_lan();
+	}
+	start_nas();
+	start_dnsmasq();
+#ifdef TCONFIG_MDNS
+	start_mdns();
+#endif
+	start_httpd();
+	start_wl();
+#ifdef TCONFIG_USB
+	start_nas_services();
+#endif
+	/* last one as ssh, telnet, httpd, samba, etc can fail to load until start_wan_done */
+	start_wan();
+}
+
+#ifdef TCONFIG_BCMARM
+struct vlan_setting {
+	char key[32];
+	char value[65];
+	char *previous;
+};
+
+static const char *vlan_setting_value(struct vlan_setting *settings, int count, const char *key)
+{
+	int i;
+
+	for (i = 0; i < count; i++) {
+		if (strcmp(settings[i].key, key) == 0)
+			return settings[i].value;
+	}
+	return nvram_safe_get(key);
+}
+
+static int valid_vlan_settings(struct vlan_setting *settings, int count)
+{
+	int vids[TOMATO_VLANNUM] = { 0 };
+	unsigned int cpu = 0, lan = 0, ports, bit;
+	char key[24], word[65];
+	const char *value, *next;
+	char *end;
+	long vid;
+	int slot, i, port, has_hwname;
+
+	for (slot = 0; slot < TOMATO_VLANNUM; slot++) {
+		snprintf(key, sizeof(key), "vlan%dhwname", slot);
+		value = vlan_setting_value(settings, count, key);
+		if (*value && (strncmp(value, "et", 2) != 0 || value[2] < '0' ||
+		               value[2] > '3' || value[3]))
+			return 0;
+		has_hwname = *value != '\0';
+
+		snprintf(key, sizeof(key), "vlan%dports", slot);
+		value = vlan_setting_value(settings, count, key);
+		ports = 0;
+		foreach (word, value, next) {
+			port = word[0] - '0';
+			if (port < 0 || port > 8 || word[1 + strspn(word + 1, "tu*")])
+				return 0;
+			bit = 1U << port;
+			if (ports & bit)
+				return 0;
+			ports |= bit;
+			if (strchr(word, '*'))
+				cpu |= bit;
+		}
+		if ((ports != 0) != has_hwname)
+			return 0;
+		if (!ports)
+			continue;
+
+		snprintf(key, sizeof(key), "vlan%dvid", slot);
+		value = vlan_setting_value(settings, count, key);
+		vid = strtol(value, &end, 10);
+		if (*end || vid < 1 || vid > 4094)
+			return 0;
+		for (i = 0; i < slot; i++) {
+			if (vids[i] == vid)
+				return 0;
+		}
+		vids[slot] = vid;
+		snprintf(key, sizeof(key), "vlan%d", slot);
+		if (find_word(vlan_setting_value(settings, count, "lan_ifnames"), key)) {
+			if (lan)
+				return 0;
+			lan = ports;
+		}
+	}
+
+	/* A physical LAN VLAN needs both the CPU and a switch port. */
+	return cpu && !(cpu & (cpu - 1)) && (lan & cpu) && (lan & ~cpu);
+}
+
+static int unload_ethernet(void)
+{
+	int attempt;
+
+	/* Give clients that are shutting down time to release the device. */
+	for (attempt = 0; attempt < 3; attempt++) {
+		if (attempt)
+			usleep(250000);
+		if (eval("rmmod", "et") == 0)
+			return 0;
+	}
+	return -1;
+}
+
+static void apply_vlan(void)
+{
+	/* Three fields per VLAN, one per bridge, two per WAN, plus switch options. */
+	const int max_settings = TOMATO_VLANNUM * 3 + BRIDGE_COUNT + MWAN_MAX * 2 + 4;
+	struct vlan_setting *settings;
+	char line[sizeof(settings->key) + sizeof(settings->value) + 1];
+	const char *error = "Unable to apply the VLAN configuration.";
+	const char *previous;
+	FILE *file;
+	char *value, *newline;
+	int count = 0, i, reload = 0, unloaded = 0;
+
+	file = fopen(VLAN_APPLY_FILE, "r");
+	if (!file)
+		return;
+
+	settings = calloc(max_settings, sizeof(*settings));
+	if (!settings)
+		goto done;
+
+	while (fgets(line, sizeof(line), file)) {
+		if (count == max_settings || !(newline = strchr(line, '\n')) ||
+		    !(value = strchr(line, '=')) || value >= newline)
+			goto done;
+		*newline = *value++ = '\0';
+		if (strlcpy(settings[count].key, line, sizeof(settings[count].key)) >= sizeof(settings[count].key) ||
+		    strlcpy(settings[count].value, value, sizeof(settings[count].value)) >= sizeof(settings[count].value))
+			goto done;
+		previous = nvram_get(line);
+		if (previous && !(settings[count].previous = strdup(previous)))
+			goto done;
+		reload |= strncmp(line, "vlan", 4) == 0;
+		count++;
+	}
+	if (ferror(file))
+		goto done;
+	if (!count) {
+		error = "";
+		goto done;
+	}
+	if (!valid_vlan_settings(settings, count)) {
+		error = "Check the VLAN IDs, switch ports and primary LAN assignment.";
+		goto done;
+	}
+	/* Stop the old topology before changing the switch configuration. */
+	stop_network(1);
+	if (reload) {
+		FILE *vlans = fopen("/proc/net/vlan/config", "r");
+		char line[128];
+		int active = 0;
+
+		if (vlans) {
+			/* Skip the header and naming mode. Any remaining VLAN blocks reload. */
+			active = fgets(line, sizeof(line), vlans) && fgets(line, sizeof(line), vlans) &&
+			         fgets(line, sizeof(line), vlans);
+			fclose(vlans);
+		}
+		if (active) {
+			error = "Remove remaining VLAN interfaces before changing switch settings.";
+			goto recover;
+		}
+		if (unload_ethernet() != 0) {
+			error = "The Ethernet driver could not be unloaded. VLAN settings were not saved.";
+			goto recover;
+		}
+		unloaded = 1;
+	}
+
+	for (i = 0; i < count; i++) {
+		if (nvram_set(settings[i].key, settings[i].value) != 0)
+			goto restore;
+	}
+	if (unloaded && modprobe("et") != 0)
+		goto restore;
+	if (unloaded)
+		set_jumbo_frame();
+	start_vlan();
+	start_lan();
+	if (!vlan_interfaces_ready()) {
+		error = "VLAN or bridge verification failed. VLAN settings were not saved.";
+		stop_lan();
+		goto restore;
+	}
+	if (!nvram_get_int("debug_nocommit") && nvram_commit() != 0) {
+		stop_lan();
+		goto restore;
+	}
+	error = "";
+	goto resume;
+
+restore:
+	stop_vlan();
+	for (i = 0; i < count; i++) {
+		if (settings[i].previous)
+			nvram_set(settings[i].key, settings[i].previous);
+		else
+			nvram_unset(settings[i].key);
+	}
+	if (unloaded) {
+		if ((access("/sys/module/et", F_OK) != 0 || unload_ethernet() == 0) &&
+		    modprobe("et") == 0)
+			set_jumbo_frame();
+		else
+			error = "Unable to restore the Ethernet driver after the VLAN change.";
+	}
+recover:
+	start_vlan();
+	start_lan();
+	if (!vlan_interfaces_ready())
+		logmsg(LOG_ERR, "The previous VLAN configuration did not recover completely.");
+resume:
+	start_network(1);
+done:
+	if (*error)
+		logmsg(LOG_ERR, "%s", error);
+	notice_set("vlan", error);
+	fclose(file);
+	unlink(VLAN_APPLY_FILE);
+	for (i = 0; i < count; i++)
+		free(settings[i].previous);
+	free(settings);
+}
+#endif
+
 static int svc_exec_simple(const struct svc_entry *svc, const char *service, int act_start, int act_stop, int user)
 {
 	const struct svc_op *op;
@@ -2846,40 +3105,19 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 			return 1;
 #endif
 		case SVCOP_NET:
-			if (act_stop) {
-#ifdef TCONFIG_USB
-				stop_nas_services();
-#endif
-#ifdef TCONFIG_PPPRELAY
-				stop_pppoerelay();
-#endif
-				stop_httpd();
-#ifdef TCONFIG_MDNS
-				stop_mdns();
-#endif
-				stop_dnsmasq();
-				stop_nas();
-				stop_wan();
-				stop_arpbind();
-				stop_lan();
-				stop_vlan();
+#ifdef TCONFIG_BCMARM
+			if (strcmp(service, "vlan") == 0) {
+				if (act_start && act_stop)
+					apply_vlan();
+				return 1;
 			}
+#endif
+			if (act_stop)
+				stop_network(0);
 			if (act_start) {
 				start_vlan();
 				start_lan();
-				start_arpbind();
-				start_nas();
-				start_dnsmasq();
-#ifdef TCONFIG_MDNS
-				start_mdns();
-#endif
-				start_httpd();
-				start_wl();
-#ifdef TCONFIG_USB
-				start_nas_services();
-#endif
-				/* last one as ssh, telnet, httpd, samba, etc can fail to load until start_wan_done */
-				start_wan();
+				start_network(0);
 			}
 			return 1;
 		case SVCOP_UPGRADE:

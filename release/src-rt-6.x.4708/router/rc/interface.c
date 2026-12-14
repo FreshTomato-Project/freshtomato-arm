@@ -29,6 +29,10 @@
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/socket.h>
+#ifdef TCONFIG_BCMARM
+#include <linux/if_vlan.h>
+#include <linux/sockios.h>
+#endif
 #include <net/route.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -324,11 +328,80 @@ int ipv6_mapaddr4(struct in6_addr *addr6, int ip6len, struct in_addr *addr4, int
 }
 #endif
 
+#ifdef TCONFIG_BCMARM
+int vlan_interfaces_ready(void)
+{
+	struct vlan_ioctl_args args = { 0 };
+	struct ifreq ifr;
+	unsigned char mac[ETHER_ADDR_LEN];
+	char key[24], path[64], member[IFNAMSIZ], bridge[IFNAMSIZ];
+	int slot, br, vid, s, management = 0;
+
+	s = socket(AF_INET, SOCK_DGRAM, 0);
+	if (s < 0)
+		return 0;
+	for (slot = 0; slot < TOMATO_VLANNUM; slot++) {
+		const char *hwname;
+
+		snprintf(key, sizeof(key), "vlan%dhwname", slot);
+		hwname = nvram_safe_get(key);
+		if (!*hwname)
+			continue;
+		snprintf(key, sizeof(key), "%smacaddr", hwname);
+		if (!ether_atoe(nvram_safe_get(key), mac))
+			goto failed;
+		snprintf(key, sizeof(key), "vlan%dvid", slot);
+		vid = nvram_get_int(key);
+		if (vid < 1 || vid > 4094)
+			vid = slot;
+		snprintf(args.device1, sizeof(args.device1), "vlan%d", vid);
+		args.cmd = GET_VLAN_VID_CMD;
+		if (ioctl(s, SIOCGIFVLAN, &args) < 0 || args.u.VID != vid)
+			goto failed;
+		args.cmd = GET_VLAN_REALDEV_NAME_CMD;
+		if (ioctl(s, SIOCGIFVLAN, &args) < 0)
+			goto failed;
+		strlcpy(ifr.ifr_name, args.u.device2, sizeof(ifr.ifr_name));
+		if (ioctl(s, SIOCGIFHWADDR, &ifr) < 0 ||
+		    ifr.ifr_hwaddr.sa_family != ARPHRD_ETHER ||
+		    memcmp(ifr.ifr_hwaddr.sa_data, mac, sizeof(mac)) != 0 ||
+		    ioctl(s, SIOCGIFFLAGS, &ifr) < 0 || !(ifr.ifr_flags & IFF_UP))
+			goto failed;
+
+		snprintf(member, sizeof(member), "vlan%d", slot);
+		for (br = 0; br < BRIDGE_COUNT; br++) {
+			strlcpy(bridge, bridge_nvram_get(br, "ifname", key, sizeof(key)), sizeof(bridge));
+			get_bridge_nvram_key(br, "ifnames", key, sizeof(key));
+			if (!*bridge || !nvram_contains_word(key, member))
+				continue;
+			snprintf(path, sizeof(path), "/sys/class/net/%s/brif/%s", bridge, args.device1);
+			if (access(path, F_OK) != 0)
+				goto failed;
+			if (!br) {
+				strlcpy(ifr.ifr_name, bridge, sizeof(ifr.ifr_name));
+				if (ioctl(s, SIOCGIFFLAGS, &ifr) < 0 || !(ifr.ifr_flags & IFF_UP))
+					goto failed;
+				management = 1;
+			}
+		}
+	}
+	close(s);
+	return management;
+
+failed:
+	close(s);
+	return 0;
+}
+#endif
+
 /* configure/start vlan interface(s) based on nvram settings */
 void start_vlan(void)
 {
 	int s;
 	struct ifreq ifr;
+#ifdef TCONFIG_BCMARM
+	struct if_nameindex *interfaces, *iface;
+#endif
 	int i, j;
 	unsigned char ea[ETHER_ADDR_LEN];
 
@@ -342,9 +415,16 @@ void start_vlan(void)
 	/* set vlan i/f name to style "vlan<ID>" */
 	eval("vconfig", "set_name_type", "VLAN_PLUS_VID_NO_PAD");
 
-	/* create vlan interfaces */
 	if ((s = socket(AF_INET, SOCK_RAW, IPPROTO_RAW)) < 0)
 		return;
+#ifdef TCONFIG_BCMARM
+	/* Interfaces can have higher indices after reloading the Ethernet driver. */
+	interfaces = if_nameindex();
+	if (!interfaces) {
+		close(s);
+		return;
+	}
+#endif
 
 	for (i = 0; i < TOMATO_VLANNUM; i ++) {
 		char nvvar_name[16];
@@ -355,18 +435,25 @@ void start_vlan(void)
 
 		/* get the address of the EMAC on which the VLAN sits */
 		snprintf(nvvar_name, sizeof(nvvar_name), "vlan%dhwname", i);
-		if (!(hwname = nvram_get(nvvar_name)))
+		if (!(hwname = nvram_get(nvvar_name)) || !*hwname)
 			continue;
 		snprintf(nvvar_name, sizeof(nvvar_name), "%smacaddr", hwname);
 		if (!(hwaddr = nvram_get(nvvar_name)))
 			continue;
 
-		ether_atoe(hwaddr, ea);
 		/* find the interface name to which the address is assigned */
+#ifdef TCONFIG_BCMARM
+		if (!ether_atoe(hwaddr, ea))
+			continue;
+		for (iface = interfaces; iface->if_index; iface++) {
+			strlcpy(ifr.ifr_name, iface->if_name, sizeof(ifr.ifr_name));
+#else
+		ether_atoe(hwaddr, ea);
 		for (j = 1; j <= DEV_NUMIFS; j ++) {
 			ifr.ifr_ifindex = j;
 			if (ioctl(s, SIOCGIFNAME, &ifr))
 				continue;
+#endif
 			if (ioctl(s, SIOCGIFHWADDR, &ifr))
 				continue;
 			if (ifr.ifr_hwaddr.sa_family != ARPHRD_ETHER)
@@ -374,7 +461,11 @@ void start_vlan(void)
 			if (!bcmp(ifr.ifr_hwaddr.sa_data, ea, ETHER_ADDR_LEN))
 				break;
 		}
+#ifdef TCONFIG_BCMARM
+		if (!iface->if_index)
+#else
 		if (j > DEV_NUMIFS)
+#endif
 			continue;
 		if (ioctl(s, SIOCGIFFLAGS, &ifr))
 			continue;
@@ -406,6 +497,9 @@ void start_vlan(void)
 		}
 	}
 
+#ifdef TCONFIG_BCMARM
+	if_freenameindex(interfaces);
+#endif
 	close(s);
 }
 
@@ -427,7 +521,7 @@ void stop_vlan(void)
 	for (i = 0; i < TOMATO_VLANNUM; i ++) {
 		/* get the address of the EMAC on which the VLAN sits */
 		snprintf(nvvar_name, sizeof(nvvar_name), "vlan%dhwname", i);
-		if (!(hwname = nvram_get(nvvar_name)))
+		if (!(hwname = nvram_get(nvvar_name)) || !*hwname)
 			continue;
 
 		/* vlan ID mapping */

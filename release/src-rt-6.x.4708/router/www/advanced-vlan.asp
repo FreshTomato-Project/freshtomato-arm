@@ -23,7 +23,7 @@
 
 <script>
 
-//	<% nvram ("t_model_name,vlan0ports,vlan1ports,vlan2ports,vlan3ports,vlan4ports,vlan5ports,vlan6ports,vlan7ports,vlan8ports,vlan9ports,vlan10ports,vlan11ports,vlan12ports,vlan13ports,vlan14ports,vlan15ports,vlan0hwname,vlan1hwname,vlan2hwname,vlan3hwname,vlan4hwname,vlan5hwname,vlan6hwname,vlan7hwname,vlan8hwname,vlan9hwname,vlan10hwname,vlan11hwname,vlan12hwname,vlan13hwname,vlan14hwname,vlan15hwname,wan_ifnameX,wan_proto,manual_boot_nv,boardtype,boardflags,lan_ifname,lan_ifnames,vlan0tag,vlan0vid,vlan1vid,vlan2vid,vlan3vid,vlan4vid,vlan5vid,vlan6vid,vlan7vid,vlan8vid,vlan9vid,vlan10vid,vlan11vid,vlan12vid,vlan13vid,vlan14vid,vlan15vid,model,wl_ssid,wl_radio,wl_net_mode,wl_nband,boardnum,boardrev,trunk_vlan_so,mwan_num,eth_desc");%>
+//	<% nvram ("t_model_name,vlan0ports,vlan1ports,vlan2ports,vlan3ports,vlan4ports,vlan5ports,vlan6ports,vlan7ports,vlan8ports,vlan9ports,vlan10ports,vlan11ports,vlan12ports,vlan13ports,vlan14ports,vlan15ports,vlan0hwname,vlan1hwname,vlan2hwname,vlan3hwname,vlan4hwname,vlan5hwname,vlan6hwname,vlan7hwname,vlan8hwname,vlan9hwname,vlan10hwname,vlan11hwname,vlan12hwname,vlan13hwname,vlan14hwname,vlan15hwname,wan_ifnameX,wan_proto,wan_sta,manual_boot_nv,boardtype,boardflags,lan_ifname,lan_ifnames,vlan0tag,vlan0vid,vlan1vid,vlan2vid,vlan3vid,vlan4vid,vlan5vid,vlan6vid,vlan7vid,vlan8vid,vlan9vid,vlan10vid,vlan11vid,vlan12vid,vlan13vid,vlan14vid,vlan15vid,model,wl_ssid,wl_radio,wl_net_mode,wl_nband,boardnum,boardrev,trunk_vlan_so,mwan_num,eth_desc");%>
 
 var cprefix = 'advanced_vlan';
 var port_vlan_supported = 0;
@@ -984,8 +984,16 @@ function save() {
 		else
 /* BCMARM-END */
 		fom['vlan'+d[i][COL_VID]+'hwname'].value = 'et0';
+/* BCMARM-BEGIN */
+		if (nvram['vlan'+d[i][COL_VID]+'hwname'])
+			fom['vlan'+d[i][COL_VID]+'hwname'].value = nvram['vlan'+d[i][COL_VID]+'hwname'];
+/* BCMARM-END */
 
 		fom['vlan'+d[i][COL_VID]+'vid'].value = ((d[i][COL_MAP].toString() != '') && (d[i][COL_MAP].toString() != '0')) ? d[i][COL_MAP] : '';
+/* BCMARM-BEGIN */
+		if (!fom['vlan'+d[i][COL_VID]+'vid'].value)
+			fom['vlan'+d[i][COL_VID]+'vid'].value = d[i][COL_VID];
+/* BCMARM-END */
 
 		var bridge = parseInt(d[i][COL_BRI], 10);
 		for (j = 0; j <= MAX_BRIDGE_ID; ++j) {
@@ -1006,6 +1014,14 @@ REMOVE-END */
 	k = 0;
 	for (i = 0; i < MAXWAN_NUM; ++i) {
 		j = wanPrefix(i);
+/* BCMARM-BEGIN */
+		/* Preserve wireless and modem WANs when editing Ethernet VLANs. */
+		var previous = nvram[j+'_ifnameX'] || '';
+		if (!fom[j+'_ifnameX'].value && !/^vlan[0-9]+$/.test(previous))
+			fom[j+'_ifnameX'].value = previous;
+		if (nvram[j+'_sta'] || /^(lte|ppp3g)$/.test(nvram[j+'_proto']))
+			continue;
+/* BCMARM-END */
 		if (fom[j+'_ifnameX'].value.length > 1)
 			k++;
 		else {
@@ -1019,8 +1035,9 @@ REMOVE-END */
 			fom[j+'_proto'].value = 'disabled';
 		}
 	}
-	//fom.mwan_num.value = (k < 1 ? 1 : k);
+/* BCMARM-NO-BEGIN */
 	fom.mwan_num.value = 1; /* just reset mwan_num to 1 to avoid problems */
+/* BCMARM-NO-END */
 
 	for (i = 0; i < wl_ifaces.length; ++i) {
 		var wlan = E('_f_bridge_wlan'+i+'_to');
@@ -1050,7 +1067,12 @@ REMOVE-END */
 
 	e = E('footer-msg');
 
+/* BCMARM-BEGIN */
+	if (vlg.countWan(0) != 1 && nvram.wan_proto != 'disabled' && !nvram.wan_sta && !/^(lte|ppp3g)$/.test(nvram.wan_proto)) {
+/* BCMARM-END */
+/* BCMARM-NO-BEGIN */
 	if (vlg.countWan(0) != 1) {
+/* BCMARM-NO-END */
 		e.innerHTML = 'Cannot proceed: one VID must be assigned to WAN.';
 		e.style.display = 'inline-block';
 		setTimeout(
@@ -1083,11 +1105,24 @@ REMOVE-END */
 		return;
 	}
 
+/* BCMARM-BEGIN */
+	form.submit(fom, 0);
+/* BCMARM-END */
+/* BCMARM-NO-BEGIN */
 	if (confirm("Router must be rebooted to proceed. Commit changes to NVRAM and reboot now?"))
 		form.submit(fom, 0);
+/* BCMARM-NO-END */
 }
 
 function earlyInit() {
+/* BCMARM-BEGIN */
+	var vlanNotice = '<% notice("vlan"); %>';
+	if (vlanNotice) {
+		var msg = E('footer-msg');
+		msg.innerHTML = escapeHTML(vlanNotice);
+		msg.style.display = 'inline-block';
+	}
+/* BCMARM-END */
 	if (!port_vlan_supported) {
 		E('save-button').disabled = 1;
 		return;
@@ -1139,8 +1174,13 @@ function init() {
 <!-- / / / -->
 
 <input type="hidden" name="_nextpage" value="advanced-vlan.asp">
+<!-- BCMARM-BEGIN -->
+<input type="hidden" name="_service" value="vlan-restart">
+<!-- BCMARM-END -->
+<!-- BCMARM-NO-BEGIN -->
 <input type="hidden" name="_nextwait" value="30">
 <input type="hidden" name="_reboot" value="1">
+<!-- BCMARM-NO-END -->
 <input type="hidden" name="_nvset" value="1">
 <input type="hidden" name="_commit" value="1">
 <script>
@@ -1162,7 +1202,9 @@ for (var i = 0; i < MAXWAN_NUM; ++i) {
 for (var i = 0; i <= MAX_BRIDGE_ID; ++i)
 	W('<input type="hidden" name="'+lanPrefix(i)+'_ifnames">');
 </script>
+<!-- BCMARM-NO-BEGIN -->
 <input type="hidden" name="mwan_num">
+<!-- BCMARM-NO-END -->
 <input type="hidden" name="manual_boot_nv">
 <!-- MIPSR2P-NO-BEGIN -->
 <input type="hidden" name="trunk_vlan_so">
@@ -1250,6 +1292,9 @@ for (var i = 0; i <= MAX_BRIDGE_ID; ++i)
 			</li>
 			<li><b>Native VLAN</b>: Default VLAN for untagged ingress frames = 🌑</li>
 			<li><b>Bridge</b>: One VLAN per bridge. WAN bridge (logical) ≠ WAN port (physical)</li>
+<!-- BCMARM-BEGIN -->
+			<li>Saving VLAN changes briefly interrupts network access. Keep a physical switch port assigned to the primary LAN bridge.</li>
+<!-- BCMARM-END -->
 		</ul>
 		<br>
 <!-- RTNPLUS-NO-BEGIN -->

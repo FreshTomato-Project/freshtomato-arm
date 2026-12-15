@@ -329,6 +329,9 @@ void start_vlan(void)
 {
 	int s;
 	struct ifreq ifr;
+#ifdef TCONFIG_BCMARM
+	struct if_nameindex *interfaces, *iface;
+#endif
 	int i, j;
 	unsigned char ea[ETHER_ADDR_LEN];
 
@@ -342,9 +345,16 @@ void start_vlan(void)
 	/* set vlan i/f name to style "vlan<ID>" */
 	eval("vconfig", "set_name_type", "VLAN_PLUS_VID_NO_PAD");
 
-	/* create vlan interfaces */
 	if ((s = socket(AF_INET, SOCK_RAW, IPPROTO_RAW)) < 0)
 		return;
+#ifdef TCONFIG_BCMARM
+	/* Interfaces can have higher indices after reloading the Ethernet driver. */
+	interfaces = if_nameindex();
+	if (!interfaces) {
+		close(s);
+		return;
+	}
+#endif
 
 	for (i = 0; i < TOMATO_VLANNUM; i ++) {
 		char nvvar_name[16];
@@ -355,18 +365,25 @@ void start_vlan(void)
 
 		/* get the address of the EMAC on which the VLAN sits */
 		snprintf(nvvar_name, sizeof(nvvar_name), "vlan%dhwname", i);
-		if (!(hwname = nvram_get(nvvar_name)))
+		if (!(hwname = nvram_get(nvvar_name)) || !*hwname)
 			continue;
 		snprintf(nvvar_name, sizeof(nvvar_name), "%smacaddr", hwname);
 		if (!(hwaddr = nvram_get(nvvar_name)))
 			continue;
 
-		ether_atoe(hwaddr, ea);
 		/* find the interface name to which the address is assigned */
+#ifdef TCONFIG_BCMARM
+		if (!ether_atoe(hwaddr, ea))
+			continue;
+		for (iface = interfaces; iface->if_index; iface++) {
+			strlcpy(ifr.ifr_name, iface->if_name, sizeof(ifr.ifr_name));
+#else
+		ether_atoe(hwaddr, ea);
 		for (j = 1; j <= DEV_NUMIFS; j ++) {
 			ifr.ifr_ifindex = j;
 			if (ioctl(s, SIOCGIFNAME, &ifr))
 				continue;
+#endif
 			if (ioctl(s, SIOCGIFHWADDR, &ifr))
 				continue;
 			if (ifr.ifr_hwaddr.sa_family != ARPHRD_ETHER)
@@ -374,7 +391,11 @@ void start_vlan(void)
 			if (!bcmp(ifr.ifr_hwaddr.sa_data, ea, ETHER_ADDR_LEN))
 				break;
 		}
+#ifdef TCONFIG_BCMARM
+		if (!iface->if_index)
+#else
 		if (j > DEV_NUMIFS)
+#endif
 			continue;
 		if (ioctl(s, SIOCGIFFLAGS, &ifr))
 			continue;
@@ -406,6 +427,9 @@ void start_vlan(void)
 		}
 	}
 
+#ifdef TCONFIG_BCMARM
+	if_freenameindex(interfaces);
+#endif
 	close(s);
 }
 

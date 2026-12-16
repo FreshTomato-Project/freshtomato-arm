@@ -43,6 +43,14 @@ version 2.94
 	can be used to make mischief. Drop packets with more then one.
 	Thanks to Oliver Zimmermann for spotting this.
 
+	Fix DNSSEC validation bypass caused by failure to check the signer
+	of RRSIG records for NSEC and NSEC3 records. This allows an attacker
+	to downgrade any zone to insecure and thus bypass DNSSEC checks for
+	any zone.
+	Thanks to Dickson Wu, Özgün Kültekin, Oliver Zimmermann and Lin Ao for
+	reporting this and for much assistance on authoring and testing
+	the fix.
+
 	
 version 2.93
 	Fix a corner-case in DNSSEC validation with wildcards. If we have

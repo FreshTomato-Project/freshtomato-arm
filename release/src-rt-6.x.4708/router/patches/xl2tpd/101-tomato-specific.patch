@@ -168,7 +168,7 @@
      port = htons (port);
      hp = gethostbyname (host);
      if (!hp)
-@@ -1938,3 +1948,95 @@ int main (int argc, char *argv[])
+@@ -1990,3 +2000,95 @@ int main (int argc, char *argv[])
      network_thread ();
      return 0;
  }

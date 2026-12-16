@@ -285,12 +285,12 @@ static void child_handler (int sig)
 
 #endif
                     close (c->fd);
+                    c->fd = -1;
 #ifdef USE_KERNEL
                  } else {
                      call_close (c);
                  }
 #endif
-                    c->fd = -1;
                     /*
                      * terminate tunnel and call loops, returning to the
                      * for(;;) loop (and possibly get the next pid)
@@ -446,8 +446,8 @@ int start_pppd (struct call *c, struct ppp_opts *opts)
        sax.pppol2tp.d_tunnel  = c->container->tid;
        sax.pppol2tp.d_session = c->cid;
        if (connect(fd2, (struct sockaddr *)&sax, sizeof(sax)) < 0) {
-           l2tp_log (LOG_WARNING, "%s: Unable to connect PPPoL2TP socket.\n",
-                __FUNCTION__);
+           l2tp_log (LOG_WARNING, "%s: Unable to connect PPPoL2TP socket: %s.\n",
+                __FUNCTION__, strerror(errno));
            close(fd2);
            return -EINVAL;
        }
@@ -1322,9 +1322,40 @@ static int control_handle_lac_outgoing_call(FILE* resf, char* bufp){
 
     switch_io = 0;  /* jz: Switch for incoming - outgoing Calls */
 
-    sub_str = strchr (bufp, ' ') + 1;
-    tunstr = strtok (sub_str, " "); /* jz: using strtok function to get */
-    tmp_ptr = strtok (NULL, " ");   /*     params out of the pipe       */
+    char *space = strchr(bufp, ' ');
+    if (space == NULL) {
+        write_res (resf,
+                "%02i Command parse error: tunnel-name expected\n", 1);
+        l2tp_log (LOG_CRIT, "%s: tunnel-name expected\n", __FUNCTION__);
+        return 0;
+    }
+
+    sub_str = space + 1;
+
+    tunstr = strtok(sub_str, " ");
+    if (tunstr == NULL || *tunstr == '\0') {
+        write_res (resf,
+                "%02i Command parse error: tunnel-name expected\n", 1);
+        l2tp_log (LOG_CRIT, "%s: tunnel-name expected\n", __FUNCTION__);
+        return 0;
+    }
+
+    tmp_ptr = strtok(NULL, " ");
+    if (tmp_ptr == NULL || *tmp_ptr == '\0') {
+        write_res (resf,
+                "%02i Command parse error: dial-number expected\n", 1);
+        l2tp_log (LOG_CRIT, "%s: dial-number expected\n", __FUNCTION__);
+        return 0;
+    }
+
+    // dial_no_tmp length is capped at 128
+    size_t len = strlen(tmp_ptr);
+    if (len >= 128) {
+        write_res (resf,
+            "%02i Invalid input: dial-number too long\n", 1);
+        l2tp_log (LOG_CRIT, "%s: Invalid input: dial-number too long\n", __FUNCTION__);
+        return 0;
+    }
     strcpy (dial_no_tmp, tmp_ptr);
 
     lac = laclist;
@@ -1371,8 +1402,19 @@ static int control_handle_lac_outgoing_call(FILE* resf, char* bufp){
 static int control_handle_lac_hangup(FILE* resf, char* bufp){
     char* callstr;
     int call;
+    char *p = strchr(bufp, ' ');
+    if (p != NULL)
+        callstr = p + 1;
+    else
+        callstr = NULL;
 
-    callstr = strchr (bufp, ' ') + 1;
+    if ((!callstr) || (!strlen (callstr)))
+    {
+        write_res (resf,
+                "%02i Command parse error: call-id expected\n", 1);
+        l2tp_log (LOG_CRIT, "%s: call-id expected\n", __FUNCTION__);
+        return 0;
+    }
     call = atoi (callstr);
 #ifdef DEBUG_CONTROL
     l2tp_log (LOG_DEBUG, "%s: Attempting to hangup call %d\n", __FUNCTION__,
@@ -1387,8 +1429,18 @@ static int control_handle_lac_disconnect(FILE* resf, char* bufp){
     char* tunstr;
     struct lac* lac;
     int tunl = 0;
-
-    tunstr = strchr (bufp, ' ') + 1;
+    char *p = strchr(bufp, ' ');
+    if (p != NULL)
+        tunstr = p + 1;
+    else
+        tunstr = NULL;
+    if ((!tunstr) || (!strlen (tunstr)))
+    {
+        write_res (resf,
+                "%02i Command parse error: tunnel-name expected\n", 1);
+        l2tp_log (LOG_CRIT, "%s: tunnel-name expected\n", __FUNCTION__);
+        return 0;
+    }
     lac = laclist;
     while (lac)
     {

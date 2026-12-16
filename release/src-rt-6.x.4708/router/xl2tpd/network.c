@@ -63,7 +63,7 @@ int init_network (void)
     {
         close (server_socket);
         l2tp_log (LOG_CRIT, "%s: Unable to bind socket: %s. Terminating.\n",
-             __FUNCTION__, strerror(errno), errno);
+             __FUNCTION__, strerror(errno));
         return -EINVAL;
     };
     if (getsockname (server_socket, (struct sockaddr *) &server, &length))
@@ -151,6 +151,17 @@ static inline void extract (void *buf, int *tunnel, int *call)
         *tunnel = p->length;
         *call = p->tid;
     }
+}
+
+static inline int required_hdr_len(const void *buf)
+{
+    _u16 ver = ntohs(((_u16 *)buf)[0]);
+    if (ver & 0x8000) return 12;   // CTBIT: control header
+    int len = 6;
+    if (ver & 0x0200) len += 2;    // PSBIT
+    if (ver & 0x4000) len += 2;    // PLBIT
+    if (ver & 0x0800) len += 4;    // PFBIT
+    return len;
 }
 
 static inline void fix_hdr (void *buf)
@@ -488,8 +499,7 @@ void network_thread ()
                 if (gconfig.debug_network)
                 {
                     l2tp_log (LOG_DEBUG,
-                        "%s: select timeout with max retries: %d for tunnel: %d\n",
-                        __FUNCTION__, gconfig.max_retries, tunnels.head->ourtid);
+                        "%s: select timeout", __FUNCTION__);
                 }
             }
             else
@@ -551,6 +561,12 @@ void network_thread ()
 
 	    /* Receive one packet. */
 	    recvsize = recvmsg(*currentfd, &msgh, 0);
+
+            if (recvsize < required_hdr_len(buf->start))
+            {
+                l2tp_log(LOG_WARNING, "%s: packet too short for declared header\n", __FUNCTION__);
+                continue;
+            }
 
             if (recvsize < MIN_PAYLOAD_HDR_LEN)
             {
@@ -766,7 +782,7 @@ int connect_pppol2tp(struct tunnel *t) {
     {
         close (ufd);
         l2tp_log (LOG_CRIT, "%s: Unable to bind UDP socket: %s. Terminating.\n",
-             __FUNCTION__, strerror(errno), errno);
+             __FUNCTION__, strerror(errno));
         return -EINVAL;
     };
     server = t->peer;

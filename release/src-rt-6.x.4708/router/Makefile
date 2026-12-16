@@ -2349,6 +2349,7 @@ pcre-clean:
 
 pcre2/build/Makefile:
 	@rm -rf pcre2/build && mkdir -p pcre2/build
+	$(call patch_files,pcre2)
 	cd pcre2/build && $(call CMAKE_CrossOptions, crosscompiled.cmake) && \
 		cmake -DCMAKE_TOOLCHAIN_FILE=crosscompiled.cmake \
 			-DCMAKE_INSTALL_PREFIX=/usr \
@@ -2390,6 +2391,7 @@ endif
 pcre2-clean:
 	@rm -rf pcre2/build
 	@rm -rf pcre2/staged
+	$(call unpatch_files,pcre2)
 
 libxml2/static/Makefile:
 	@rm -rf libxml2/static && mkdir -p libxml2/static

@@ -1,0 +1,11 @@
+--- pcre2/CMakeLists.txt
++++ pcre2/CMakeLists.txt
+@@ -1043,7 +1043,7 @@
+     target_compile_definitions(
+       pcre2-8-static
+       PRIVATE ${ALL_COMPILE_DEFINITIONS} PCRE2_CODE_UNIT_WIDTH=8
+-      PUBLIC PCRE2_STATIC
++      INTERFACE PCRE2_STATIC
+     )
+     target_include_directories(
+       pcre2-8-static

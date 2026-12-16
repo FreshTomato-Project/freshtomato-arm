@@ -532,9 +532,15 @@ A union can also be emulated using ‘FFI_TYPE_STRUCT’.  In this case,
 however, you must make sure that the size and alignment match the real
 requirements of the union.
 
-   One simple way to do this is to ensue that each element type is laid
-out.  Then, give the new structure type a single element; the size of
-the largest element; and the largest alignment seen as well.
+   One simple way to do this is to ensure that each element type is laid
+out.  Then, give the new structure type a single element, the one with
+the largest size; the largest alignment seen; and the size of the
+largest element, rounded up to a multiple of that alignment, as a C
+compiler does for a union.  A size that is not a multiple of the
+alignment (for example a union of a ‘double’ and a ‘char[9]’, which has
+size 16 and not 9) describes an object smaller than the real union, and
+‘libffi’ would then read or write fewer bytes than the function being
+called expects.
 
    This example uses the ‘ffi_prep_cif’ trick to ensure that each
 element type is laid out.
@@ -544,8 +550,9 @@ element type is laid out.
      ffi_type **union_elements;
 
      int i;
-     ffi_type element_types[2];
+     ffi_type *element_types[2];
 
+     element_types[0] = NULL;
      element_types[1] = NULL;
 
      union_type.size = union_type.alignment = 0;
@@ -559,13 +566,24 @@ element type is laid out.
            {
              if (union_elements[i]->size > union_type.size)
                {
-                 union_type.size = union_elements[i];
-                 size = union_elements[i]->size;
+                 element_types[0] = union_elements[i];
+                 union_type.size = union_elements[i]->size;
                }
              if (union_elements[i]->alignment > union_type.alignment)
                union_type.alignment = union_elements[i]->alignment;
            }
        }
+
+     /* Round the size up to a multiple of the alignment.  */
+     if (union_type.alignment > 0)
+       union_type.size = (union_type.size + union_type.alignment - 1)
+                         / union_type.alignment * union_type.alignment;
+
+   Note that on some targets the calling convention depends on the kinds
+of all the members of a union, not just on its size and alignment.  A
+union emulated this way is passed and returned as a structure holding
+only its largest member, which may differ from how the C compiler passes
+the real union.
 
 2.3.4.3 Enumerations
 ....................
@@ -1225,18 +1243,18 @@ Node: Primitive Types12967
 Node: Structures15284
 Node: Size and Alignment16395
 Node: Arrays Unions Enums18666
-Node: Type Example21955
-Node: Complex23261
-Node: Complex Type Example24775
-Node: Vector Types27848
-Node: Multiple ABIs31887
-Node: Reusable Call Plans32274
-Node: The Closure API34467
-Node: Closure Example38809
-Node: Thread Safety40452
-Node: Memory Usage41285
-Node: Missing Features42560
-Node: Index42937
+Node: Type Example22923
+Node: Complex24229
+Node: Complex Type Example25743
+Node: Vector Types28816
+Node: Multiple ABIs32855
+Node: Reusable Call Plans33242
+Node: The Closure API35435
+Node: Closure Example39777
+Node: Thread Safety41420
+Node: Memory Usage42253
+Node: Missing Features43528
+Node: Index43905
 
 End Tag Table
 

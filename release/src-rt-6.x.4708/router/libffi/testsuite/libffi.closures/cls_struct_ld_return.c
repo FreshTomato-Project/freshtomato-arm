@@ -3,10 +3,7 @@
    Limitations:	none.
    PR:		none.  */
 
-/* { dg-do run { xfail mips64*-*-* x86_64-*-linux-android* } } */
-/* XFAIL: mips N64 mishandles long-double struct returns (libffi issue
-   #1071).  x86_64 Android mishandles the long-double struct return where
-   x86_64-linux-gnu does not (libffi issue #1076).  */
+/* { dg-do run } */
 /* { dg-options -mlong-double-128 { target ppc64_longdouble128 } } */
 
 #include "ffitest.h"

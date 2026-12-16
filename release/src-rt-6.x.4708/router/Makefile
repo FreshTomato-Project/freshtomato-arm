@@ -4280,9 +4280,9 @@ libffi: libffi/stamp-h1
 
 libffi-install:
 ifeq ($(TCONFIG_IRQBALANCE),y)
-	install -D $(TOP)/libffi/.libs/libffi.so.8.5.1 $(INSTALLDIR)/libffi/usr/lib/libffi.so.8.5.1
-	$(STRIP) $(INSTALLDIR)/libffi/usr/lib/libffi.so.8.5.1
-	cd $(INSTALLDIR)/libffi/usr/lib && ln -sf libffi.so.8.5.1 libffi.so.8 && ln -sf libffi.so.8.5.1 libffi.so
+	install -D $(TOP)/libffi/.libs/libffi.so.8.5.3 $(INSTALLDIR)/libffi/usr/lib/libffi.so.8.5.3
+	$(STRIP) $(INSTALLDIR)/libffi/usr/lib/libffi.so.8.5.3
+	cd $(INSTALLDIR)/libffi/usr/lib && ln -sf libffi.so.8.5.3 libffi.so.8 && ln -sf libffi.so.8.5.3 libffi.so
 endif
 	@true
 

@@ -62,6 +62,9 @@
 #ifdef HAVE_STDIO_H
 #include <stdio.h>
 #endif
+#ifdef HAVE_STDINT_H
+#include <stdint.h>
+#endif
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
 #endif
@@ -139,8 +142,8 @@ u64 synced_lsn;
 u64 latest_lsn;
 u64 restart_lsn;
 u64 offset_mask; /* block number in an lsn */
-unsigned long firstblk; /* first block to dump (option -r) */
-unsigned long lastblk;  /* last block to dump (option -r) */
+u32 firstblk; /* first block to dump (option -r) */
+u32 lastblk;  /* last block to dump (option -r) */
 u64 firstlcn; /* first block to dump (option -c) */
 u64 lastlcn;  /* last block to dump (option -c) */
 BOOL optb; /* show the log backward */
@@ -183,7 +186,7 @@ static const le16 I30[4] = {
  *		Byte address of a log block
  */
 
-static s64 loclogblk(CONTEXT *ctx, unsigned int blk)
+static s64 loclogblk(CONTEXT *ctx, u32 blk)
 {
 	s64 loc;
 	LCN lcn;
@@ -236,7 +239,8 @@ static int replaceusa(struct BUFFER *buffer, unsigned int lth)
 					buf[j*NTFSBLKLTH - 2] = buf[xusa + 2*j];
 					buf[j*NTFSBLKLTH - 1] = buf[xusa + 2*j + 1];
 				} else {
-					printf("* Update sequence number %d does not match\n",j);
+					printf("* Update sequence number %u "
+						"does not match\n", j);
 					err = TRUE;
 				}
 		}
@@ -279,7 +283,7 @@ struct ATTR *getattrentry(unsigned int key, unsigned int lth)
 			struct ATTR *tmp;
 
 			tmp = (struct ATTR*)realloc(pa,
-					sizeof(struct ATTR) + lth);
+					sizeof(struct ATTR) + 1 + lth);
 			if (tmp) {
 				pa = tmp;
 				attrtable[low] = pa;
@@ -289,12 +293,12 @@ struct ATTR *getattrentry(unsigned int key, unsigned int lth)
 		mid = low + 1;
 		if (!low && attrcount && (attrtable[0]->key > key))
 			mid = 0;
-		pa = (struct ATTR*)malloc(sizeof(struct ATTR) + lth);
+		pa = (struct ATTR*)malloc(sizeof(struct ATTR) + 1 + lth);
 		if (pa) {
 			if (attrcount++) {
 				old = attrtable;
 				attrtable = (struct ATTR**)realloc(attrtable,
-					attrcount*sizeof(struct ATTR*));
+					attrcount * sizeof(struct ATTR*) + 1);
 				if (attrtable) {
 					high = attrcount;
 					while (--high > mid)
@@ -306,6 +310,10 @@ struct ATTR *getattrentry(unsigned int key, unsigned int lth)
 			} else {
 				attrtable = (struct ATTR**)
 						malloc(sizeof(struct ATTR*));
+				if (!attrtable) {
+					free(pa);
+					return NULL;
+				}
 				attrtable[0] = pa;
 			}
 			pa->key = key;
@@ -354,6 +362,9 @@ static const struct BUFFER *read_buffer(CONTEXT *ctx, unsigned int num)
 	if (!buffer) {
 		buffer = (struct BUFFER*)
 			malloc(sizeof(struct BUFFER) + blocksz);
+		if (!buffer) {
+			return NULL;
+		}
 		buffer->size = blocksz;
 		buffer->rnum = num + 1; /* forced to being read */
 		buffer->safe = FALSE;
@@ -385,7 +396,7 @@ static const struct BUFFER *read_buffer(CONTEXT *ctx, unsigned int num)
 			buffer->safe = !replaceusa(buffer, blocksz);
 		} else {
 			buffer->safe = FALSE;
-			fprintf(stderr,"** Could not read block %d\n", rnum);
+			fprintf(stderr,"** Could not read block %u\n", rnum);
 		}
 	}
 	return (buffer && buffer->safe ? buffer : (const struct BUFFER*)NULL);
@@ -467,13 +478,18 @@ static void showdate(const char *text, le64 lestamp)
 			mon = days/31 + 1;
 			days -= 31*(mon - 1) - 1;
 		}
-if (mon > 12)
-{
-printf("** Bad day stamp %lld days %lu mon %d year %u\n",
-(long long)stamp,(unsigned long)days,mon,year);
-}
-		printf("%s %02u %3s %4u\n",text,
-			(unsigned int)days,months[mon-1],(unsigned int)year);
+
+		if (mon > 12) {
+			printf("** Bad day stamp %lld days %lu mon %d year "
+				"%u\n",
+				(long long) stamp, (unsigned long) days, mon,
+				year);
+		}
+		else {
+			printf("%s %02u %3s %4u\n",
+				text, (unsigned int) days, months[mon - 1],
+				(unsigned int) year);
+		}
 	}
 }
 
@@ -685,9 +701,9 @@ static const char *attrname(unsigned int key)
 	return (p);
 }
 
-int fixnamelen(const char *name, int len)
+u32 fixnamelen(const char *name, u32 len)
 {
-	int i;
+	u32 i;
 
 	i = 0;
 	while ((i < len) && (name[i] || name[i + 1]))
@@ -938,7 +954,7 @@ static u16 searchlikely(const struct BUFFER *buf)
 {
 	const LOG_RECORD *logr;
 	const char *data;
-	u16 k;
+	u32 k;
 
 	if (opts)
 		printf("** Error : searchlikely() used for syncing\n");
@@ -949,12 +965,13 @@ static u16 searchlikely(const struct BUFFER *buf)
 		do {
 			k += 8;
 			logr = (const LOG_RECORD*)&data[k];
-		} while ((k <= (blocksz - LOG_RECORD_HEAD_SZ))
-		    && !likelyop(logr));
-		if (k > (blocksz - LOG_RECORD_HEAD_SZ))
+		} while (k <= (65536 - 8) &&
+			(k <= (blocksz - LOG_RECORD_HEAD_SZ)) &&
+			!likelyop(logr));
+		if ((k > (65536 - 8)) || k > (blocksz - LOG_RECORD_HEAD_SZ))
 			k = 0;
 	}
-	return (k);
+	return (u16) k;
 }
 
 /*
@@ -1105,7 +1122,7 @@ static const struct BUFFER *findprevious(CONTEXT *ctx, const struct BUFFER *buf)
 	const struct BUFFER *savebuf;
 	const RECORD_PAGE_HEADER *rph;
 	int skipped;
-	int prevblk;
+	s64 prevblk;
 	BOOL prevmiddle;
 	BOOL error;
 	u16 endoff;
@@ -1132,6 +1149,16 @@ static const struct BUFFER *findprevious(CONTEXT *ctx, const struct BUFFER *buf)
 						rph->copy.last_lsn)
 						    & offset_mask)
 							>> (blockbits - 3);
+
+				if (prevblk < 0 || prevblk > UINT_MAX) {
+					printf("** Invalid prevblk value: "
+						"%lld (0x%llx)\n",
+						(long long) prevblk,
+						(long long) prevblk);
+					error = TRUE;
+					break;
+				}
+
 				/*
 				 * If an initial block leads to block 4, it
 				 * can mean the last block or no previous
@@ -1147,7 +1174,7 @@ static const struct BUFFER *findprevious(CONTEXT *ctx, const struct BUFFER *buf)
 			prevbuf = (struct BUFFER*)NULL;
 			error = TRUE; /* not a real error */
 		} else {
-			prevbuf = read_buffer(ctx, prevblk);
+			prevbuf = read_buffer(ctx, (unsigned int) prevblk);
 			if (prevbuf) {
 				rph = &prevbuf->block.record;
 				prevmiddle = !(rph->flags
@@ -1159,8 +1186,8 @@ static const struct BUFFER *findprevious(CONTEXT *ctx, const struct BUFFER *buf)
 				}
 			} else {
 				error = TRUE;
-				printf("** Could not read block %d\n",
-								(int)prevblk);
+				printf("** Could not read block %lld\n",
+					(long long) prevblk);
 			}
 		}
 	} while (prevmiddle && !error);
@@ -1267,10 +1294,10 @@ static int refresh_attributes(const struct ACTION_RECORD *firstaction)
 					len = getle16(buf, i + 2);
 					key = getle16(buf, i);
 					if (len > 510) {
-						printf("** Error : bad"
-							" attribute name"
-							" length %d\n",
-							len);
+						printf("** Error : bad "
+							"attribute name length "
+							"%lu\n",
+							(unsigned long) len);
 						key = 0;
 					}
 					if (key) { /* Apparently, may have to stop before reaching the end */
@@ -1316,7 +1343,7 @@ static void fixup(CONTEXT *ctx, const LOG_RECORD *logr, const char *buf,
 	le64 inode;
 	le64 size;
 	int lth;
-	int len;
+	u32 len;
 
 	attr = le16_to_cpu(logr->target_attribute);
 	offs = le16_to_cpu(logr->attribute_offset);
@@ -1328,10 +1355,10 @@ static void fixup(CONTEXT *ctx, const LOG_RECORD *logr, const char *buf,
 		length = le16_to_cpu(logr->undo_length);
 	}
 	if (redo)
-		printf("redo fixup %dR %s attr 0x%x offs 0x%x\n",
+		printf("redo fixup %uR %s attr 0x%x offs 0x%x\n",
 			actionnum, actionname(action), attr, offs);
 	else
-		printf("undo fixup %dU %s attr 0x%x offs 0x%x\n",
+		printf("undo fixup %uU %s attr 0x%x offs 0x%x\n",
 			actionnum, actionname(action), attr, offs);
 	switch (action) {
 	case InitializeFileRecordSegment : /* 2 */
@@ -1834,8 +1861,8 @@ static void fixup(CONTEXT *ctx, const LOG_RECORD *logr, const char *buf,
 				l = le16_to_cpu(*(const le16*)&buf[i+2]);
 				key = le16_to_cpu(*(const le16*)&buf[i]);
 				if (l > 510) {
-					printf("** Error : bad attribute name"
-							" length %d\n",l);
+					printf("** Error : bad attribute name "
+						"length %u\n", l);
 					key = 0;
 				}
 		 /* Apparently, may have to stop before reaching the end */
@@ -1923,7 +1950,7 @@ static void detaillogr(CONTEXT *ctx, const LOG_RECORD *logr)
 		for (i=0; i<le16_to_cpu(logr->lcns_to_follow)
 						&& (i<SHOWLISTS); i++) {
 			lcn = sle64_to_cpu(logr->lcn_list[i]);
-			printf("  (%d offs 0x%x) lcn    %016llx",i,
+			printf("  (%u offs 0x%x) lcn    %016llx", i,
 				(int)(8*i + sizeof(LOG_RECORD) - 8),
 				(long long)lcn);
 			lcn &= 0xffffffffffffULL;
@@ -2001,24 +2028,26 @@ static void detaillogr(CONTEXT *ctx, const LOG_RECORD *logr)
 
 		printf("redo 0x%x (%u) undo 0x%x (%u) extra 0x%x (%d)\n",
 			redo,
-			(int)(((le16_to_cpu(logr->redo_length) - 1) | 7) + 1),
+			(unsigned int)
+			(((le16_to_cpu(logr->redo_length) - 1) | 7) + 1),
 			undo,
-			(int)(((le16_to_cpu(logr->undo_length) - 1) | 7) + 1),
+			(unsigned int)
+			(((le16_to_cpu(logr->undo_length) - 1) | 7) + 1),
 			extra,
-			(int)(end > extra ? end - extra : 0));
+			(int) (end > extra ? end - extra : 0));
 
 		if (logr->redo_length && (get_redo_offset(logr) != redo))
 			printf("** Unexpected redo offset 0x%x %u (%u)\n",
-				get_redo_offset(logr),(int)redo,
-				(int)le16_to_cpu(logr->lcns_to_follow));
+				get_redo_offset(logr), redo,
+				le16_to_cpu(logr->lcns_to_follow));
 		if (logr->undo_length && (get_undo_offset(logr) != undo))
 			printf("** Unexpected undo offset 0x%x %u (%u)\n",
-				get_undo_offset(logr),(int)undo,
-				(int)le16_to_cpu(logr->lcns_to_follow));
+				get_undo_offset(logr), undo,
+				le16_to_cpu(logr->lcns_to_follow));
 		if (get_extra_offset(logr) != extra)
 			printf("** Unexpected extra offset 0x%x %u (%u)\n",
-				get_extra_offset(logr),(int)extra,
-				(int)le16_to_cpu(logr->lcns_to_follow));
+				get_extra_offset(logr), extra,
+				le16_to_cpu(logr->lcns_to_follow));
 
 		if (extra <= end)
 		{
@@ -2211,13 +2240,13 @@ BOOL within_lcn_range(const LOG_RECORD *logr)
 
 static void showlogr(CONTEXT *ctx, int k, const LOG_RECORD *logr)
 {
-	s32 diff;
+	s64 diff;
 
 	if (optv && (!optc || within_lcn_range(logr))) {
 		diff = sle64_to_cpu(logr->this_lsn) - synced_lsn;
-		printf("this_lsn               %016llx (synced%s%ld) %s\n",
+		printf("this_lsn               %016llx (synced%s%lld) %s\n",
 			(long long)sle64_to_cpu(logr->this_lsn),
-			(diff < 0 ? "" : "+"),(long)diff,
+			(diff < 0 ? "" : "+"), (long long)diff,
 			commitment(diff + synced_lsn));
 		printf("client_previous_lsn    %016llx\n",
 			(long long)sle64_to_cpu(logr->client_previous_lsn));
@@ -2237,8 +2266,8 @@ static void showlogr(CONTEXT *ctx, int k, const LOG_RECORD *logr)
 			(int)le16_to_cpu(logr->log_record_flags));
 		printf("reserved1              %04x %04x %04x\n",
 			(int)le16_to_cpu(logr->reserved_or_alignment[0]),
-		(int)le16_to_cpu(logr->reserved_or_alignment[1]),
-		(int)le16_to_cpu(logr->reserved_or_alignment[2]));
+			(int)le16_to_cpu(logr->reserved_or_alignment[1]),
+			(int)le16_to_cpu(logr->reserved_or_alignment[2]));
 		detaillogr(ctx, logr);
 	}
 	if (optt) {
@@ -2440,7 +2469,7 @@ static TRISTATE enqueue_action(CONTEXT *ctx, const LOG_RECORD *logr,
 
 static void showheadrcrd(u32 blk, const RECORD_PAGE_HEADER *rph)
 {
-	s32 diff;
+	s64 diff;
 
 	if (optv) {
 		printf("magic              %08lx\n",
@@ -2455,9 +2484,9 @@ static void showheadrcrd(u32 blk, const RECORD_PAGE_HEADER *rph)
 		else {
 			diff = sle64_to_cpu(rph->copy.last_lsn) - synced_lsn;
 			printf("last_lsn           %016llx"
-				" (synced%s%ld)\n",
+				" (synced%s%lld)\n",
 				(long long)sle64_to_cpu(rph->copy.last_lsn),
-				(diff < 0 ? "" : "+"),(long)diff);
+				(diff < 0 ? "" : "+"), (long long)diff);
 		}
 		printf("flags              %08lx\n",
 			(long)le32_to_cpu(rph->flags));
@@ -2472,9 +2501,9 @@ static void showheadrcrd(u32 blk, const RECORD_PAGE_HEADER *rph)
 			(int)le16_to_cpu(rph->reserved[1]),
 			(int)le16_to_cpu(rph->reserved[2]));
 		diff = sle64_to_cpu(rph->last_end_lsn) - synced_lsn;
-		printf("last_end_lsn       %016llx (synced%s%ld)\n",
+		printf("last_end_lsn       %016llx (synced%s%lld)\n",
 			(long long)sle64_to_cpu(rph->last_end_lsn),
-			(diff < 0 ? "" : "+"),(long)diff);
+			(diff < 0 ? "" : "+"), (long long)diff);
 		printf("usn                %04x\n",
 			(int)getle16(rph,le16_to_cpu(rph->usa_ofs)));
 		printf("\n");
@@ -2530,6 +2559,9 @@ static u16 overlapshow(CONTEXT *ctx, u16 k, u32 blk, const struct BUFFER *buf,
 		if ((space >= LOG_RECORD_HEAD_SZ)
 		    && (size > space)) {
 			fullrec = (char*)malloc(size);
+			if (!fullrec) {
+				return 0;
+			}
 			if (size <= (space + nextspace)) {
 				/* Overlap on two blocks */
 				memcpy(fullrec,&data[k],space);
@@ -2539,13 +2571,16 @@ static u16 overlapshow(CONTEXT *ctx, u16 k, u32 blk, const struct BUFFER *buf,
 				likely = likelyop((LOG_RECORD*)fullrec);
 				actionnum++;
 				if (optv) {
-					printf("\nOverlapping record %u at 0x%x"
-						" size %d (next at 0x%x)\n",
-						(int)actionnum,(int)k,
-						(int)size, (int)(k + size));
-					printf("Overlap marked for block %ld"
-						" space %d likely %d\n",
-						(long)blk,(int)space,likely);
+					printf("\nOverlapping record %u at "
+						"0x%x size %lu (next at "
+						"0x%lx)\n",
+						actionnum, k,
+						(unsigned long) size,
+						(unsigned long) (k + size));
+					printf("Overlap marked for block %lu "
+						"space %lu likely %d\n",
+						(unsigned long) blk,
+						(unsigned long) space, likely);
 				}
 				if (likely)
 					showlogr(ctx, k,
@@ -2571,8 +2606,9 @@ static u16 overlapshow(CONTEXT *ctx, u16 k, u32 blk, const struct BUFFER *buf,
 			 * the real maximum.
 			 */
 				if (optv)
-					printf("More than two blocks required"
-						" (size %lu)\n",(long)size);
+					printf("More than two blocks required "
+						"(size %lu)\n",
+						(unsigned long) size);
 				memcpy(fullrec,&data[k],space);
 
 				skip = (size - space - 1)/nextspace;
@@ -2607,9 +2643,11 @@ static u16 overlapshow(CONTEXT *ctx, u16 k, u32 blk, const struct BUFFER *buf,
 				actionnum++;
 				if (optv) {
 					printf("\nBig overlapping record %u at "
-						"0x%x size %u (next at 0x%x)\n",
-						(int)actionnum,(int)k,(int)size,
-						(int)(k + size));
+						"0x%x size %lu (next at "
+						"0x%x)\n",
+						actionnum, k,
+						(unsigned long) size,
+						(int) (k + size));
 					printf("Overlap marked for block %ld"
 						" space %d likely %d\n",
 						(long)blk,(int)space,likely);
@@ -2628,13 +2666,16 @@ static u16 overlapshow(CONTEXT *ctx, u16 k, u32 blk, const struct BUFFER *buf,
 				if (next == blkheadsz)
 					skip++;
 				if (optv)
-					printf("Next record expected in"
-						" block %lu index 0x%x\n",
-						(long)(blk + skip + 1),next);
+					printf("Next record expected in block "
+						"%lu index 0x%lx\n",
+						(unsigned long)
+						(blk + skip + 1),
+						(unsigned long) next);
 					/* Quick check, with no consequences */
 				if (firstrecord(skip,buf,buf) != next)
-					printf("** Error next != firstrecord"
-						" after block %d\n",blk);
+					printf("** Error next != firstrecord "
+						"after block %lu\n",
+						(unsigned long) blk);
 				k += size - blocksz + blkheadsz;
 			}
 			if (!likely)
@@ -2872,7 +2913,7 @@ static void showrest(const RESTART_PAGE_HEADER *rest)
 			(long)le32_to_cpu(rest->magic));
 }
 
-static BOOL dorest(CONTEXT *ctx, unsigned long blk,
+static BOOL dorest(CONTEXT *ctx, u32 blk,
 			const RESTART_PAGE_HEADER *rph, BOOL initial)
 {
 	const RESTART_AREA *resa;
@@ -3008,7 +3049,7 @@ static const struct BUFFER *read_restart(CONTEXT *ctx)
 	} else {
 		/* Reduced mode : rely on first restart page */
 		blockbits = BLOCKBITS;	/* Until the correct value is read */
-		blocksz = 1L << blockbits;
+		blocksz = ((u32)1) << blockbits;
 		buf = read_buffer(ctx,0);
 	}
 	if (buf) {
@@ -3194,8 +3235,14 @@ static int locatelogfile(CONTEXT *ctx)
 	if (log_ni) {
 		log_na = ntfs_attr_open(log_ni, AT_DATA, AT_UNNAMED, 0);
 		if (log_na) {
-			logfilesz = log_na->data_size;
-			err = 0;
+			if (log_na->data_size >= 0 &&
+					log_na->data_size <= UINT32_MAX) {
+				logfilesz = (u32)log_na->data_size;
+				err = 0;
+			}
+			else {
+				errno = EINVAL;
+			}
 		}
 	}
 	return (err);
@@ -3222,6 +3269,15 @@ static BOOL getlogfiledata(CONTEXT *ctx, const char *boot)
 	ok = FALSE;
 	fseek(ctx->file,0L,2);
 	size = ftell(ctx->file);
+	if (size < 0 || size > UINT32_MAX) {
+		if (size < 0) {
+			printf("** Error getting file size.\n");
+		}
+		else {
+			printf("** Too large file.\n");
+		}
+		goto out;
+	}
 	rph = (const RESTART_PAGE_HEADER*)boot;
 	off = le16_to_cpu(rph->restart_area_offset);
 	/*
@@ -3256,7 +3312,7 @@ static BOOL getlogfiledata(CONTEXT *ctx, const char *boot)
 		clusterbits++;
 	printf("* Assuming cluster size %ld\n",(long)clustersz);
 	logfilelcn = 0;
-	logfilesz = size;
+	logfilesz = (u32)size;
 	if (optv)
 		printf("Log file size %lld bytes, cluster size %ld\n",
 			(long long)size, (long)clustersz);
@@ -3283,9 +3339,16 @@ static BOOL getvolumedata(CONTEXT *ctx, char *boot)
 	ok = FALSE;
 	rest = (const RESTART_AREA*)NULL;
 	if (ctx->vol) {
+		s64 mftcnt64;
+
 		getboot(boot);
 		mftlcn = ctx->vol->mft_lcn;
-		mftcnt = ctx->vol->mft_na->data_size/mftrecsz;
+		mftcnt64 = ctx->vol->mft_na->data_size / mftrecsz;
+		if (mftcnt64 < 0 || mftcnt64 > UINT32_MAX) {
+			fprintf(stderr,"** Too large MFT data attribute\n");
+			goto out;
+		}
+		mftcnt = (u32)mftcnt64;
 		if (!locatelogfile(ctx))
 			ok = TRUE;
 		else {
@@ -3329,7 +3392,7 @@ static BOOL open_volume(CONTEXT *ctx, const char *device_name)
 		long long force_align;
 	} boot;
 	BOOL ok;
-	int got;
+	size_t got;
 
 	ok =FALSE;
 		/*
@@ -3415,6 +3478,9 @@ static TRISTATE backoverlap(CONTEXT *ctx, int blk,
 	    && (size > space)
 	    && (size < MAXRECSIZE)) {
 		fullrec = (char*)malloc(size);
+		if (!fullrec) {
+			return T_ERR;
+		}
 		memcpy(fullrec,&data[k],space);
 		if (size <= (space + nextspace))
 			memcpy(&fullrec[space], nextdata + blkheadsz,
@@ -3721,7 +3787,7 @@ static int walkback(CONTEXT *ctx, const struct BUFFER *buf, u32 blk,
 						buf, prevbuf, nextbuf);
 		} else {
 			fprintf(stderr,"** Could not read block %lu\n",
-								(long)prevblk);
+				(unsigned long) prevblk);
 			state = T_ERR;
 		}
 	}
@@ -3776,10 +3842,17 @@ static const struct BUFFER *find_latest_block(CONTEXT *ctx, u32 baseblk,
 	curblk = baseblk;
 	do {
 		if (curblk < BASEBLKS) {
+			s64 curblk64;
 			prevbuf = basebuf;
 			prevlsn = basebuf->block.record.last_end_lsn;
 			prevblk = baseblk;
-			curblk = le64_to_cpu(offset) >> blockbits;
+			curblk64 = le64_to_cpu(offset) >> blockbits;
+			if ((u64)curblk64 > UINT32_MAX) {
+				printf("** Oversized block number: %lld\n",
+					(long long)curblk64);
+				return NULL;
+			}
+			curblk = (u32)curblk64;
 		} else {
 			if (optv)
 				printf("block %d is more recent than block %d\n",
@@ -3816,14 +3889,15 @@ static const struct BUFFER *find_latest_block(CONTEXT *ctx, u32 baseblk,
 static int block_sequence(CONTEXT *ctx)
 {
 	const struct BUFFER *buf;
-	int blk;
-	int k;
-	int target_blk;
-	int latest_blk;
+	unsigned int blk;
+	unsigned int k;
+	unsigned int target_blk;
+	unsigned int latest_blk;
 	s64 final_lsn;
 	s64 last_lsn;
 	s64 last_lsn12;
 	s64 last_lsn1, last_lsn2;
+	s64 blk64;
 
 	final_lsn = 0;
 	for (blk=RSTBLKS; 2*blk<(RSTBLKS+BASEBLKS2); blk++) {
@@ -3865,8 +3939,16 @@ static int block_sequence(CONTEXT *ctx)
 		last_lsn = 0;
 		target_blk = 0;
 		if (last_lsn12) {
-			target_blk = (last_lsn12 & offset_mask)
-							>> (blockbits - 3);
+			const s64 target_blk_64 =
+				(last_lsn12 & offset_mask) >> (blockbits - 3);
+			if(target_blk_64 < 0 || target_blk_64 > UINT_MAX) {
+				printf("** Target block overflow: %lld "
+					"(0x%llx)\n",
+					(long long) target_blk_64,
+					(long long) target_blk_64);
+				return 0;
+			}
+			target_blk = (unsigned int) target_blk_64;
 			buf = read_buffer(ctx, target_blk);
 			if (buf && (buf->block.record.magic == magic_RCRD)) {
 				last_lsn = le64_to_cpu(
@@ -3889,9 +3971,16 @@ static int block_sequence(CONTEXT *ctx)
 					(int)redirect[k],(int)k);
 	}
 	latest_lsn = final_lsn;
-	blk = (final_lsn & offset_mask) >> (blockbits - 3);
+	blk64 = (final_lsn & offset_mask) >> (blockbits - 3);
+	if (blk64 < 0 || blk64 > UINT_MAX) {
+		printf("** Block overflow: %lld (0x%llx)\n",
+			(long long) blk64, (long long) blk64);
+		return 0;
+	}
+	blk = (unsigned int) blk64;
 	if (optv > 1)
-		printf("final lsn %llx in blk %d\n",(long long)final_lsn,blk);
+		printf("final lsn %llx in blk %u\n",
+			(long long) final_lsn, blk);
 	return (blk);
 }
 
@@ -3976,7 +4065,7 @@ static int walk(CONTEXT *ctx)
 						(int)nextblk,(int)pos);
 					pos -= (blocksz - blkheadsz);
 					nextblk++;
-					}
+				}
 				if ((blocksz - pos) < LOG_RECORD_HEAD_SZ) {
 					pos = 0;
 					nextblk++;
@@ -3992,8 +4081,11 @@ static int walk(CONTEXT *ctx)
 				}
 				break;
 			}
-		} else {
-			fprintf(stderr,"* Could not read block %d\n",nextblk);
+		}
+
+		if (!nextbuf) {
+			fprintf(stderr,"* Could not read block %lu\n",
+				(unsigned long) nextblk);
 			if (ctx->vol) {
 			/* In full mode, ignore errors on restart blocks */
 				if (blk >= RSTBLKS) {
@@ -4201,7 +4293,7 @@ static BOOL getoptions(int argc, char *argv[])
 {
 	int c;
 	int xcount;
-	u32 xval;
+	unsigned long xval;
 	char *endptr;
 	BOOL err;
 	static const char *sopt = "-bc:hifknp:r:stu:vVx:";
@@ -4279,39 +4371,58 @@ static BOOL getoptions(int argc, char *argv[])
 		case 'n':
 			optn = TRUE;
 			break;
-		case 'p':
-			playcount = strtoull(optarg, &endptr, 0);
-			if (*endptr) {
+		case 'p': {
+			unsigned long value;
+
+			value = strtoul(optarg, &endptr, 0);
+			if (*endptr || value > UINT_MAX) {
 				fprintf(stderr,"Bad play count\n");
 				err = TRUE;
-			} else
+			} else {
+				playcount = (unsigned int)value;
 				optp = TRUE;
+			}
 			break;
-		case 'r' :
-			firstblk = strtoull(optarg, &endptr, 0);
-			lastblk = firstblk;
+		}
+		case 'r' : {
+			unsigned long value1;
+			unsigned long value2;
+
+			value1 = strtoul(optarg, &endptr, 0);
+			value2 = value1;
 			if (*endptr == '-')
-				lastblk = strtoull(++endptr, &endptr, 0);
-			if (*endptr || (lastblk < firstblk)) {
+				value2 = strtoul(++endptr, &endptr, 0);
+			if (*endptr || (value1 > UINT32_MAX) ||
+					(value2 > UINT32_MAX) ||
+					(value2 < value1)) {
 				fprintf(stderr,"Bad log block range\n");
 				err = TRUE;
-			} else
+			} else {
+				firstblk = (u32)value1;
+				lastblk = (u32)value2;
 				optr = TRUE;
+			}
 			break;
+		}
 		case 's':
 			opts++;
 			break;
 		case 't':
 			optt = TRUE;
 			break;
-		case 'u':
-			playcount = strtoull(optarg, &endptr, 0);
-			if (*endptr) {
+		case 'u': {
+			unsigned long value;
+
+			value = strtoul(optarg, &endptr, 0);
+			if (*endptr || value > UINT_MAX) {
 				fprintf(stderr,"Bad undo count\n");
 				err = TRUE;
-			} else
+			} else {
+				playcount = (unsigned int)value;
 				optu = TRUE;
+			}
 			break;
+		}
 		case 'v':
 			optv++;
 			break;
@@ -4324,17 +4435,19 @@ static BOOL getoptions(int argc, char *argv[])
 				 * they should be skipped under normal rules.
 				 */
 			xcount = 0;
-			xval = strtoull(optarg, &endptr, 0);
+			xval = strtoul(optarg, &endptr, 0);
 			while ((*endptr == ',')
+			    && xval <= INT_MAX
 			    && (xcount < (MAXEXCEPTION - 1))) {
-				optx[xcount++] = xval;
-				xval = strtoull(++endptr, &endptr, 0);
+				optx[xcount++] = (int)xval;
+				xval = strtoul(++endptr, &endptr, 0);
 			}
-			if (*endptr || (xcount >= MAXEXCEPTION)) {
+			if (*endptr || xval > INT_MAX ||
+					(xcount >= MAXEXCEPTION)) {
 				fprintf(stderr,"Bad exception list\n");
 				err = TRUE;
 			} else {
-				optx[xcount++] = xval;
+				optx[xcount++] = (int)xval;
 				optx[xcount] = 0;
 			}
 			break;

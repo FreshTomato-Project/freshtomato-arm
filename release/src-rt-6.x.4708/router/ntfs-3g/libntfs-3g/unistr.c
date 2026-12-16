@@ -672,14 +672,13 @@ static int ntfs_utf16_to_utf8(const ntfschar *ins, const int ins_len,
 		}
 		else {
 			ntfs_log_error("Failed to normalize NTFS string to UTF-8 NFD: %s\n", *outs);
-			ntfs_log_error("  new_outs=0x%p\n", new_outs);
 			ntfs_log_error("  new_outs_len=%d\n", new_outs_len);
 		}
 	}
 #endif /* ENABLE_NFCONV */
 #endif /* defined(__APPLE__) || defined(__DARWIN__) */
 	
-	ret = t - *outs;
+	ret = (int)(t - *outs);
 out:
 	return ret;
 fail:
@@ -705,15 +704,14 @@ static int utf8_to_utf16_size(const char *s)
 	while ((byte = *((const unsigned char *)s++))) {
 		if (++count >= PATH_MAX) 
 			goto fail;
-		if (byte >= 0xc0) {
+		if (byte >= 0xC0) {
 			if (byte >= 0xF5) {
 				errno = EILSEQ;
 				goto out;
 			}
 			if (!*s) 
 				break;
-			if (byte >= 0xC0) 
-				s++;
+			s++;
 			if (!*s) 
 				break;
 			if (byte >= 0xE0) 
@@ -727,7 +725,7 @@ static int utf8_to_utf16_size(const char *s)
 			}
 		}
 	}
-	ret = count;
+	ret = (int)count;
 out:
 	return ret;
 fail:
@@ -867,7 +865,7 @@ static int ntfs_utf8_to_utf16(const char *ins, ntfschar **outs)
 		t += m;
 	}
 	
-	ret = --outpos - *outs;
+	ret = (int)(--outpos - *outs);
 fail:
 #if defined(__APPLE__) || defined(__DARWIN__)
 #ifdef ENABLE_NFCONV
@@ -911,7 +909,7 @@ int ntfs_ucstombs(const ntfschar *ins, const int ins_len, char **outs,
 #ifdef MB_CUR_MAX
 	wchar_t wc;
 	int i, o;
-	int cnt = 0;
+	size_t cnt = 0;
 #ifdef HAVE_MBSINIT
 	mbstate_t mbstate;
 #endif
@@ -931,7 +929,14 @@ int ntfs_ucstombs(const ntfschar *ins, const int ins_len, char **outs,
 		return ntfs_utf16_to_utf8(ins, ins_len, outs, outs_len);
 #ifdef MB_CUR_MAX
 	if (!mbs) {
-		mbs_len = (ins_len + 1) * MB_CUR_MAX;
+		const size_t mbs_size = (ins_len + 1) * MB_CUR_MAX;
+
+		if (mbs_size > INT_MAX) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+
+		mbs_len = (int)mbs_size;
 		mbs = ntfs_malloc(mbs_len);
 		if (!mbs)
 			return -1;
@@ -967,10 +972,10 @@ int ntfs_ucstombs(const ntfschar *ins, const int ins_len, char **outs,
 #else
 		cnt = wctomb(mbs + o, wc);
 #endif
-		if (cnt == -1)
+		if (cnt == (size_t)-1)
 			goto err_out;
 		if (cnt <= 0) {
-			ntfs_log_debug("Eeek. cnt <= 0, cnt = %i\n", cnt);
+			ntfs_log_debug("Eeek. cnt <= 0, cnt = %zu\n", cnt);
 			errno = EINVAL;
 			goto err_out;
 		}
@@ -1028,9 +1033,14 @@ int ntfs_mbstoucs(const char *ins, ntfschar **outs)
 {
 #ifdef MB_CUR_MAX
 	ntfschar *ucs;
+	size_t ins_size;
 	const char *s;
+	size_t ins_len;
+	size_t ucs_len;
+	size_t i;
+	size_t o;
+	size_t cnt;
 	wchar_t wc;
-	int i, o, cnt, ins_len, ucs_len, ins_size;
 #ifdef HAVE_MBSINIT
 	mbstate_t mbstate;
 #endif
@@ -1064,8 +1074,8 @@ int ntfs_mbstoucs(const char *ins, ntfschar **outs)
 	/* Eeek!!! DJGPP has broken mbstowcs() implementation!!! */
 	ins_len = strlen(ins);
 #endif
-	if (ins_len == -1)
-		return ins_len;
+	if (ins_len == (size_t)-1)
+		return -1;
 #ifdef HAVE_MBSINIT
 	if ((s != ins) || !mbsinit(&mbstate)) {
 #else
@@ -1104,10 +1114,10 @@ int ntfs_mbstoucs(const char *ins, ntfschar **outs)
 #endif
 		if (!cnt)
 			break;
-		if (cnt == -1)
+		if (cnt == (size_t)-1)
 			goto err_out;
-		if (cnt < -1) {
-			ntfs_log_trace("Eeek. cnt = %i\n", cnt);
+		if ((ssize_t)cnt < -1) {
+			ntfs_log_trace("Eeek. cnt = %zu\n", cnt);
 			errno = EINVAL;
 			goto err_out;
 		}
@@ -1128,10 +1138,14 @@ int ntfs_mbstoucs(const char *ins, ntfschar **outs)
 		goto err_out;
 	}
 #endif
+	if (o > INT_MAX) {
+		errno = ENAMETOOLONG;
+		goto err_out;
+	}
 	/* Now write the NULL character. */
 	ucs[o] = const_cpu_to_le16(L'\0');
 	*outs = ucs;
-	return o;
+	return (int)o;
 err_out:
 	free(ucs);
 #else /* MB_CUR_MAX */
@@ -1150,7 +1164,7 @@ err_out:
 char *ntfs_uppercase_mbs(const char *low,
 			const ntfschar *upcase, u32 upcase_size)
 {
-	int size;
+	size_t size;
 	char *upp;
 	u32 wc;
 	int n;
@@ -1684,7 +1698,7 @@ int ntfs_macosx_normalize_utf8(const char *utf8_string, char **target,
 	CFRange rangeToProcess;
 	CFIndex requiredBufferLength;
 	char *result = NULL;
-	int resultLength = -1;
+	CFIndex resultLength = -1;
 	
 	/* Convert the UTF-8 string to a CFString. */
 	cfSourceString = CFStringCreateWithCString(kCFAllocatorDefault,
@@ -1716,6 +1730,10 @@ int ntfs_macosx_normalize_utf8(const char *utf8_string, char **target,
 		&requiredBufferLength) > 0)
 	{
 		resultLength = sizeof(char) * (requiredBufferLength + 1);
+		if(resultLength > INT_MAX) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
 		result = ntfs_calloc(resultLength);
 
 		if (result != NULL) {
@@ -1732,8 +1750,9 @@ int ntfs_macosx_normalize_utf8(const char *utf8_string, char **target,
 			}
 		}
 		else {
-			ntfs_log_error("Could not perform a ntfs_calloc of %d "
-				"bytes for char *result.\n", resultLength);
+			ntfs_log_error("Could not perform a ntfs_calloc of "
+				"%lld bytes for char *result.\n",
+				(long long)resultLength);
 		}
 	}
 	else {
@@ -1745,7 +1764,7 @@ int ntfs_macosx_normalize_utf8(const char *utf8_string, char **target,
 
 	if (result != NULL) {
 	 	*target = result;
-		return resultLength - 1;
+		return (int)(resultLength - 1);
 	}
 	else {
 		return -1;

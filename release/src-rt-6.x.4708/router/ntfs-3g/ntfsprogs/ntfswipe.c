@@ -227,9 +227,10 @@ static int parse_list(char *list, int **result)
 	memset(mem, 0xFF, (count+1) * sizeof(int));
 
 	for (ptr = list, i = 0; i < count; i++) {
+		long value;
 
 		end = NULL;
-		mem[i] = strtol(ptr, &end, 0);
+		value = strtol(ptr, &end, 0);
 
 		if (!end || (end == ptr) || ((*end != ',') && (*end != 0))) {
 			ntfs_log_error("Invalid list '%s'\n", list);
@@ -237,12 +238,13 @@ static int parse_list(char *list, int **result)
 			return 0;
 		}
 
-		if ((mem[i] < 0) || (mem[i] > 255)) {
+		if ((value < 0) || (value > 255)) {
 			ntfs_log_error("Bytes must be in range 0-255.\n");
 			free(mem);
 			return 0;
 		}
 
+		mem[i] = (int)value;
 		ptr = end + 1;
 	}
 
@@ -334,10 +336,17 @@ static int parse_options(int argc, char *argv[])
 			break;
 		case 'c':
 			if (opts.count == 1) {
+				long value;
+
 				end = NULL;
-				opts.count = strtol(optarg, &end, 0);
-				if (end && *end)
+				value = strtol(optarg, &end, 0);
+				if (end && *end) {
 					err++;
+				} else if (value < INT_MIN || value > INT_MAX) {
+					err++;
+				} else {
+					opts.count = (int)value;
+				}
 			} else {
 				err++;
 			}
@@ -564,9 +573,13 @@ static s64 wipe_unused_fast(ntfs_volume *vol, int byte, enum action act)
 	}
 
 	for (i = 0; i < vol->nr_clusters; i+=64) {
-		blksize = vol->nr_clusters - i;
-		if (blksize > 64)
+		const s64 remaining_clusters = vol->nr_clusters - i;
+		if (remaining_clusters > 64) {
 			blksize = 64;
+		}
+		else {
+			blksize = (unsigned int)remaining_clusters;
+		}
 	   /* if all clusters in this block are used, ignore the block */
 		result = 0;
 		for (j = 0; j < blksize; j++) {
@@ -583,8 +596,9 @@ static s64 wipe_unused_fast(ntfs_volume *vol, int byte, enum action act)
 		 * ignore the block
 		 */
 		if (ntfs_pread(vol->dev, vol->cluster_size * i,
-					vol->cluster_size * blksize, big_buffer)
-				!= vol->cluster_size * blksize) {
+					vol->cluster_size * (s64)blksize,
+					big_buffer)
+				!= vol->cluster_size * (s64)blksize) {
 			ntfs_log_error("Read failed at cluster %lld\n",
 					(long long)i);
 			goto free;
@@ -622,8 +636,8 @@ static s64 wipe_unused_fast(ntfs_volume *vol, int byte, enum action act)
 
 		if ((act == act_wipe)
 			&& (ntfs_pwrite(vol->dev, vol->cluster_size * i,
-				vol->cluster_size * blksize, big_buffer)
-					!= vol->cluster_size * blksize)) {
+				vol->cluster_size * (s64)blksize, big_buffer)
+					!= vol->cluster_size * (s64)blksize)) {
 			ntfs_log_error("Write failed at cluster %lld\n",
 					(long long)i);
 			goto free;
@@ -2199,7 +2213,7 @@ int main(int argc, char *argv[])
 		npasses = opts.count;
 	}
 #ifdef HAVE_TIME_H
-	srandom(time(NULL));
+	srandom((unsigned int)time(NULL));
 #else
 	/* use a pointer as a pseudorandom value */
 	srandom((int)vol + npasses);

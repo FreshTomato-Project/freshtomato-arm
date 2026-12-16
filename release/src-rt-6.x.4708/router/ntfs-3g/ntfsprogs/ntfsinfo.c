@@ -863,7 +863,7 @@ static void ntfs_dump_attr_list(ATTR_RECORD *attr, ntfs_volume *vol)
 				(long long)sle64_to_cpu(entry->lowest_vcn),
 				(unsigned long long)
 				sle64_to_cpu(entry->lowest_vcn));
-		printf("\t\tMFT reference:\t%lld (0x%llx)\n",
+		printf("\t\tMFT reference:\t%llu (0x%llx)\n",
 				(unsigned long long)
 				MREF_LE(entry->mft_reference),
 				(unsigned long long)
@@ -936,7 +936,7 @@ static void ntfs_dump_filename(const char *indent,
 			(long long)sle64_to_cpu(file_name_attr->data_size),
 			(unsigned long long)
 			sle64_to_cpu(file_name_attr->data_size));
-	printf("%sFilename Length:\t %d (0x%x)\n", indent,
+	printf("%sFilename Length:\t %u (0x%x)\n", indent,
 			(unsigned)file_name_attr->file_name_length,
 			(unsigned)file_name_attr->file_name_length);
 	ntfs_dump_flags(indent, AT_FILE_NAME, file_name_attr->file_attributes);
@@ -947,12 +947,12 @@ static void ntfs_dump_filename(const char *indent,
 				(long)le32_to_cpu(tag),
 				reparse_type_name(tag));
 	} else if (file_name_attr->reparse_point_tag) {
-		printf("%sEA Length:\t\t %d (0x%x)\n", indent, (unsigned)
+		printf("%sEA Length:\t\t %u (0x%x)\n", indent, (unsigned)
 				le16_to_cpu(file_name_attr->packed_ea_size),
 				(unsigned)
 				le16_to_cpu(file_name_attr->packed_ea_size));
 		if (file_name_attr->reserved)
-			printf("%sReserved:\t\t %d (0x%x)\n", indent,
+			printf("%sReserved:\t\t %u (0x%x)\n", indent,
 					(unsigned)
 					le16_to_cpu(file_name_attr->reserved),
 					(unsigned)
@@ -1146,7 +1146,7 @@ static void ntfs_dump_security_descriptor(SECURITY_DESCRIPTOR_ATTR *sec_desc,
 			printf("defaulted");
 		}
 		printf("\n");
-		ntfs_dump_acl(indent ? "\t\t\t" : "\t\t",
+		ntfs_dump_acl(*indent ? "\t\t\t" : "\t\t",
 			      (ACL *)((char *)sec_desc +
 				      le32_to_cpu(sec_desc->sacl)));
 	} else {
@@ -1159,7 +1159,7 @@ static void ntfs_dump_security_descriptor(SECURITY_DESCRIPTOR_ATTR *sec_desc,
 			printf("defaulted");
 		}
 		printf("\n");
-		ntfs_dump_acl(indent ? "\t\t\t" : "\t\t",
+		ntfs_dump_acl(*indent ? "\t\t\t" : "\t\t",
 			      (ACL *)((char *)sec_desc +
 				      le32_to_cpu(sec_desc->dacl)));
 	} else {
@@ -1336,8 +1336,13 @@ static void ntfs_dump_sds_records(ntfs_attr *na, ntfs_index_context *xsii)
 			offs = le64_to_cpu(sii_data.offset);
 			size = le32_to_cpu(sii_data.length);
 			if (size > max_size) {
-				sd = (SECURITY_DESCRIPTOR_HEADER*)
+				SECURITY_DESCRIPTOR_HEADER *new_sd;
+				new_sd = (SECURITY_DESCRIPTOR_HEADER*)
 						realloc(sd, size);
+				if (!new_sd && sd) {
+					free(sd);
+				}
+				sd = new_sd;
 				max_size = size;
 			}
 			if (sd) {
@@ -1460,7 +1465,7 @@ static void ntfs_dump_attribute_header(ntfs_attr_search_ctx *ctx,
 {
 	ATTR_RECORD *a = ctx->attr;
 
-	printf("Dumping attribute %s (0x%x) from mft record %lld (0x%llx)\n",
+	printf("Dumping attribute %s (0x%x) from mft record %llu (0x%llx)\n",
 			get_attribute_type_name(a->type),
 			(unsigned)le32_to_cpu(a->type),
 			(unsigned long long)ctx->ntfs_ino->mft_no,
@@ -1527,20 +1532,20 @@ static void ntfs_dump_attribute_header(ntfs_attr_search_ctx *ctx,
 	/* TODO: dump the 5 reserved bytes here in verbose mode */
 
 	if (!a->lowest_vcn) {
-		printf("\tData size:\t\t %llu (0x%llx)\n",
+		printf("\tData size:\t\t %lld (0x%llx)\n",
 				(long long)sle64_to_cpu(a->data_size),
 				(unsigned long long)sle64_to_cpu(a->data_size));
-		printf("\tAllocated size:\t\t %llu (0x%llx)\n",
+		printf("\tAllocated size:\t\t %lld (0x%llx)\n",
 				(long long)sle64_to_cpu(a->allocated_size),
 				(unsigned long long)
 				sle64_to_cpu(a->allocated_size));
-		printf("\tInitialized size:\t %llu (0x%llx)\n",
+		printf("\tInitialized size:\t %lld (0x%llx)\n",
 				(long long)sle64_to_cpu(a->initialized_size),
 				(unsigned long long)
 				sle64_to_cpu(a->initialized_size));
 		if (a->compression_unit || a->flags & ATTR_IS_COMPRESSED ||
 				a->flags & ATTR_IS_SPARSE)
-			printf("\tCompressed size:\t %llu (0x%llx)\n",
+			printf("\tCompressed size:\t %lld (0x%llx)\n",
 					(signed long long)
 					sle64_to_cpu(a->compressed_size),
 					(signed long long)
@@ -2020,12 +2025,19 @@ static void ntfs_dump_usa_lsn(const char *indent, MFT_RECORD *mrec)
 
 
 static s32 ntfs_dump_index_block(INDEX_BLOCK *ib, INDEX_ATTR_TYPE type,
-		u32 ib_size)
+		u32 ib_size, u64 inum)
 {
 	INDEX_ENTRY *entry;
 
 	if (ntfs_mst_post_read_fixup((NTFS_RECORD*)ib, ib_size)) {
 		ntfs_log_perror("Damaged INDX record");
+		return -1;
+	}
+		/* the entries have to end within the block */
+	if ((((u64)le32_to_cpu(ib->index.index_length)
+			+ offsetof(INDEX_BLOCK, index)) > ib_size)
+			|| ntfs_ie_stream_inconsistent(&ib->index, inum)) {
+		ntfs_log_error("Corrupt INDX record\n");
 		return -1;
 	}
 	ntfs_log_verbose("\tDumping index block:\n");
@@ -2109,7 +2121,7 @@ static void ntfs_dump_attr_index_allocation(ATTR_RECORD *attr, ntfs_inode *ni)
 			}
 
 			entries = ntfs_dump_index_block(allocation, type,
-						index_block_size);
+						index_block_size, ni->mft_no);
 	       		if (entries != -1) {
 				total_entries += entries;
 				total_indx_blocks++;
@@ -2280,23 +2292,24 @@ static void ntfs_dump_attr_ea(ATTR_RECORD *attr, ntfs_volume *vol)
 						(unsigned)ea->flags);
 		} else
 			printf("NONE\n");
-		printf("\tName length:\t %d (0x%x)\n",
+		printf("\tName length:\t %u (0x%x)\n",
 				(unsigned)ea->name_length,
 				(unsigned)ea->name_length);
-		printf("\tValue length:\t %d (0x%x)\n",
+		printf("\tValue length:\t %u (0x%x)\n",
 				(unsigned)le16_to_cpu(ea->value_length),
 				(unsigned)le16_to_cpu(ea->value_length));
 			/* Name expected to be null terminated ? */
-		printf("\tName:\t\t '%s'\n", ea->name);
+		printf("\tName:\t\t '%s'\n", ea->name_and_value);
 		printf("\tValue:\t\t ");
 		if (ea->name_length == 11 &&
 				!strncmp((const char*)"SETFILEBITS",
-				(const char*)ea->name, 11)) {
-			pval = (const le32*)(ea->value + ea->name_length + 1);
+				(const char*)ea->name_and_value, 11)) {
+			pval = (const le32*)(ea->name_and_value +
+				ea->name_length + 1);
 			printf("0%lo\n", (unsigned long)le32_to_cpu(*pval));
 		} else {
 			/* No alignment for value */
-			pvalue = ea->value + ea->name_length + 1;
+			pvalue = ea->name_and_value + ea->name_length + 1;
 			/* Hex show a maximum of 32 bytes */
 			cnt = le16_to_cpu(ea->value_length);
 			printf(cnt ? "0x" : "(NONE)");
@@ -2331,7 +2344,7 @@ static void ntfs_dump_attr_property_set(ATTR_RECORD *attr __attribute__((unused)
 	/* TODO */
 }
 
-static void ntfs_hex_dump(void *buf,unsigned int length);
+static void ntfs_hex_dump(void *buf, s64 length);
 
 /**
  * ntfs_dump_attr_logged_utility_stream()
@@ -2357,39 +2370,39 @@ static void ntfs_dump_attr_logged_utility_stream(ATTR_RECORD *attr,
 /**
  * ntfs_hex_dump
  */
-static void ntfs_hex_dump(void *buf,unsigned int length)
+static void ntfs_hex_dump(void *buf, s64 length)
 {
-	unsigned int i=0;
-	while (i<length) {
-		unsigned int j;
+	s64 i = 0;
+	while (i < length) {
+		s64 j;
 
 		/* line start */
-		printf("\t%04X  ",i);
+		printf("\t%04llX  ", (long long)i);
 
 		/* hex content */
-		for (j=i;(j<length) && (j<i+16);j++) {
+		for (j = i; (j < length) && (j < i + 16); j++) {
 			unsigned char c = *((char *)buf + j);
-			printf("%02hhX ",c);
+			printf("%02hhX ", c);
 		}
 
 		/* realign */
-		for (;j<i+16;j++) {
+		for (; j < i + 16; j++) {
 			printf("   ");
 		}
 
 		/* char content */
-		for (j=i;(j<length) && (j<i+16);j++) {
+		for (j = i; (j < length) && (j < i + 16); j++) {
 			unsigned char c = *((char *)buf + j);
 			/* display unprintable chars as '.' */
-			if ((c<32) || (c>126)) {
+			if ((c < 32) || (c > 126)) {
 				c = '.';
 			}
-			printf("%c",c);
+			printf("%c", c);
 		}
 
 		/* end line */
 		printf("\n");
-		i=j;
+		i = j;
 	}
 }
 
@@ -2419,7 +2432,7 @@ static void ntfs_dump_inode_general_info(ntfs_inode *inode)
 	le16 inode_flags  = mrec->flags;
 
 	printf("Dumping Inode %llu (0x%llx)\n",
-			(long long)inode->mft_no,
+			(unsigned long long)inode->mft_no,
 			(unsigned long long)inode->mft_no);
 
 	ntfs_dump_usa_lsn("", mrec);

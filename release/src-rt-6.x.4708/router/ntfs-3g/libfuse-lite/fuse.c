@@ -1359,6 +1359,7 @@ static void fuse_lib_lookup(fuse_req_t req, fuse_ino_t parent,
         free(path);
     }
     pthread_rwlock_unlock(&f->tree_lock);
+    /* cppcheck-suppress [uninitvar] */
     reply_entry(req, &e, err);
 }
 
@@ -1583,6 +1584,7 @@ static void fuse_lib_mknod(fuse_req_t req, fuse_ino_t parent, const char *name,
         free(path);
     }
     pthread_rwlock_unlock(&f->tree_lock);
+    /* cppcheck-suppress [uninitvar] */
     reply_entry(req, &e, err);
 }
 
@@ -1609,6 +1611,7 @@ static void fuse_lib_mkdir(fuse_req_t req, fuse_ino_t parent, const char *name,
         free(path);
     }
     pthread_rwlock_unlock(&f->tree_lock);
+    /* cppcheck-suppress [uninitvar] */
     reply_entry(req, &e, err);
 }
 
@@ -1688,6 +1691,7 @@ static void fuse_lib_symlink(fuse_req_t req, const char *linkname,
         free(path);
     }
     pthread_rwlock_unlock(&f->tree_lock);
+    /* cppcheck-suppress [uninitvar] */
     reply_entry(req, &e, err);
 }
 
@@ -1755,6 +1759,7 @@ static void fuse_lib_link(fuse_req_t req, fuse_ino_t ino, fuse_ino_t newparent,
         free(oldpath);
     }
     pthread_rwlock_unlock(&f->tree_lock);
+    /* cppcheck-suppress [uninitvar] */
     reply_entry(req, &e, err);
 }
 
@@ -1960,7 +1965,7 @@ static void fuse_lib_read(fuse_req_t req, fuse_ino_t ino, size_t size,
     if (res >= 0) {
         if (f->conf.debug)
             fprintf(stderr, "   READ[%llu] %u bytes\n",
-                    (unsigned long long)fi->fh, res);
+                    (unsigned long long)fi->fh, (unsigned int)res);
         if ((size_t) res > size)
             fprintf(stderr, "fuse: read too many bytes");
         fuse_reply_buf(req, buf, res);
@@ -1998,7 +2003,7 @@ static void fuse_lib_write(fuse_req_t req, fuse_ino_t ino, const char *buf,
         if (f->conf.debug)
             fprintf(stderr, "   WRITE%s[%llu] %u bytes\n",
                     fi->writepage ? "PAGE" : "", (unsigned long long) fi->fh,
-                    res);
+                    (unsigned int)res);
         if ((size_t) res > size)
             fprintf(stderr, "fuse: wrote too many bytes");
         fuse_reply_write(req, res);

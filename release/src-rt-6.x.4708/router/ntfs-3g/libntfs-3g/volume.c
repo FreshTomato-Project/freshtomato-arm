@@ -62,6 +62,7 @@
 #include "compat.h"
 #include "volume.h"
 #include "attrib.h"
+#include "attrlist.h"
 #include "mft.h"
 #include "bootsect.h"
 #include "device.h"
@@ -302,7 +303,7 @@ static int ntfs_mft_load(ntfs_volume *vol)
 			       (long long)l);
 		goto io_error_exit;
 	}
-	vol->mft_ni->attr_list_size = l;
+	vol->mft_ni->attr_list_size = (u32)l;
 	vol->mft_ni->attr_list = ntfs_malloc(l);
 	if (!vol->mft_ni->attr_list)
 		goto error_exit;
@@ -318,6 +319,10 @@ static int ntfs_mft_load(ntfs_volume *vol)
 				"%u or < %d).\n", (long long)l,
 				vol->mft_ni->attr_list_size,
 				(int)offsetof(ATTR_LIST_ENTRY, name));
+		goto io_error_exit;
+	}
+	if (ntfs_attrlist_inconsistent(vol->mft_ni)) {
+		ntfs_log_error("$MFT has corrupt attribute list.\n");
 		goto io_error_exit;
 	}
 
@@ -509,7 +514,7 @@ ntfs_volume *ntfs_volume_startup(struct ntfs_device *dev,
 
 	if (!dev || !dev->d_ops || !dev->d_name) {
 		errno = EINVAL;
-		ntfs_log_perror("%s: dev = %p", __FUNCTION__, dev);
+		ntfs_log_perror("%s", __FUNCTION__);
 		return NULL;
 	}
 
@@ -797,8 +802,9 @@ int ntfs_volume_check_hiberfile(ntfs_volume *vol, int verbose)
 {
 	ntfs_inode *ni;
 	ntfs_attr *na = NULL;
-	int bytes_read, err;
+	s64 bytes_read;
 	char *buf = NULL;
+	int err;
 
 	ni = ntfs_hiberfile_open(vol);
 	if (!ni) {
@@ -987,7 +993,11 @@ ntfs_volume *ntfs_device_mount(struct ntfs_device *dev, ntfs_mount_flags flags)
 			ntfs_log_perror("Failed to read $MFTMirr");
 			goto error_exit;
 		}
-		vol->mftmirr_size = l;
+		/* Note: Cast to int is safe since we supplied an int to
+		 * 'ntfs_mst_attr_pread' for the parameter 'bk_cnt' and the
+		 * function will never return a higher value than 'bk_cnt', only
+		 * a lower one (if fewer records than requested were read). */
+		vol->mftmirr_size = (int)l;
 	}
 	for (i = 0; (i < l) && (i < FILE_first_user); ++i)
 		if (ntfs_mft_record_check(vol, FILE_MFT + i,
@@ -1098,7 +1108,8 @@ ntfs_volume *ntfs_device_mount(struct ntfs_device *dev, ntfs_mount_flags flags)
 		goto bad_upcase;
 	}
 	if (vol->upcase_len != na->data_size >> 1) {
-		vol->upcase_len = na->data_size >> 1;
+		/* Note: u32 cast is safe (0x2 <= na->data_size < 0x20002). */
+		vol->upcase_len = ((u32)na->data_size) >> 1;
 		/* Throw away default table. */
 		free(vol->upcase);
 		vol->upcase = ntfs_malloc(na->data_size);
@@ -1255,7 +1266,7 @@ ntfs_volume *ntfs_device_mount(struct ntfs_device *dev, ntfs_mount_flags flags)
 		errno = EINVAL;
 		goto error_exit;
 	}
-	vol->attrdef_len = na->data_size;
+	vol->attrdef_len = (int)na->data_size;
 	vol->attrdef = ntfs_malloc(na->data_size);
 	if (!vol->attrdef)
 		goto error_exit;

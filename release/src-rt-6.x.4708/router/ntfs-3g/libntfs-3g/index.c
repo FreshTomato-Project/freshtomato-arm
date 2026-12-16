@@ -815,7 +815,7 @@ int ntfs_index_lookup(const void *key, const int key_len, ntfs_index_context *ic
 	
 	if (!key || key_len <= 0) {
 		errno = EINVAL;
-		ntfs_log_perror("key: %p  key_len: %d", key, key_len);
+		ntfs_log_perror("key_len: %d", key_len);
 		return -1;
 	}
 
@@ -1034,7 +1034,7 @@ static int ntfs_ibm_modify(ntfs_index_context *icx, VCN vcn, int set)
 {
 	u8 byte;
 	s64 pos = ntfs_ibm_vcn_to_pos(icx, vcn);
-	u32 bpos = pos / 8;
+	s64 bpos = pos / 8;
 	u32 bit = 1 << (pos % 8);
 	ntfs_attr *na;
 	int ret = STATUS_ERROR;
@@ -1131,7 +1131,7 @@ static INDEX_BLOCK *ntfs_ir_to_ib(INDEX_ROOT *ir, VCN ib_vcn)
 	INDEX_BLOCK *ib;
 	INDEX_ENTRY *ie_last;
 	char *ies_start, *ies_end;
-	int i;
+	u32 i;
 	
 	ntfs_log_trace("Entering\n");
 
@@ -1147,7 +1147,7 @@ static INDEX_BLOCK *ntfs_ir_to_ib(INDEX_ROOT *ir, VCN ib_vcn)
 	 * Copy all entries, including the termination entry
 	 * as well, which can never have any data.
 	 */
-	i = (char *)ie_last - ies_start + le16_to_cpu(ie_last->length);
+	i = (u32)((char *)ie_last - ies_start + le16_to_cpu(ie_last->length));
 
 	if (offsetof(INDEX_BLOCK, index) + le32_to_cpu(ib->index.entries_offset)
 			+ i > ib_size)
@@ -1192,9 +1192,11 @@ static void ntfs_ir_nill(INDEX_ROOT *ir)
 static int ntfs_ib_copy_tail(ntfs_index_context *icx, INDEX_BLOCK *src,
 			     INDEX_ENTRY *median, VCN new_vcn)
 {
+	int ret;
 	u8 *ies_end;
 	INDEX_ENTRY *ie_head;		/* first entry after the median */
-	int tail_size, dst_capacity, ret;
+	u32 tail_size;
+	int dst_capacity;
 	INDEX_BLOCK *dst;
 	
 	ntfs_log_trace("Entering\n");
@@ -1207,7 +1209,7 @@ static int ntfs_ib_copy_tail(ntfs_index_context *icx, INDEX_BLOCK *src,
 	ie_head = ntfs_ie_get_next(median);
 	
 	ies_end = (u8 *)ntfs_ie_get_end(&src->index);
-	tail_size = ies_end - (u8 *)ie_head;
+	tail_size = (u32)(ies_end - (u8 *)ie_head);
 	dst_capacity = (int)(le32_to_cpu(dst->index.allocated_size)
 			     - le32_to_cpu(dst->index.entries_offset));
 
@@ -1502,7 +1504,7 @@ static VCN ntfs_icx_parent_vcn(ntfs_index_context *icx)
 	return icx->parent_vcn[icx->pindex];
 }
 
-static VCN ntfs_icx_parent_pos(ntfs_index_context *icx)
+static int ntfs_icx_parent_pos(ntfs_index_context *icx)
 {
 	return icx->parent_pos[icx->pindex];
 }
@@ -2177,8 +2179,14 @@ static INDEX_ENTRY *ntfs_index_walk_up(INDEX_ENTRY *ie,
 				/* a new search context is to be allocated */
 				if (ictx->actx)
 					free(ictx->actx);
+				/* Cppcheck warning suppressed as it's not the
+				 * pointer itself that is passed to
+				 * 'ntfs_ir_lookup' but a pointer to the output
+				 * field where the newly allocated context will
+				 * be stored. This is a false positive. */
 				ictx->ir = ntfs_ir_lookup(ictx->ni,
 					ictx->name, ictx->name_len,
+				/* cppcheck-suppress [premium-useAfterFree] */
 					&ictx->actx);
 				if (ictx->ir)
 					entry = ntfs_ie_get_by_pos(

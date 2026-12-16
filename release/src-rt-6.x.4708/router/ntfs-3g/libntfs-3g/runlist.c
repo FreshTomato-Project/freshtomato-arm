@@ -706,6 +706,7 @@ critical_error:
 	/* Critical error! We cannot afford to fail here. */
 	ntfs_log_perror("libntfs: Critical error");
 	ntfs_log_debug("Forcing segmentation fault!\n");
+	/* cppcheck-suppress [nullPointer] */
 	marker_vcn = ((runlist*)NULL)->lcn;
 	return drl;
 }
@@ -794,8 +795,8 @@ static runlist_element *ntfs_mapping_pairs_decompress_i(const ntfs_volume *vol,
 				   runlist_elements. */
 	u8 b;			/* Current byte offset in buf. */
 
-	ntfs_log_trace("Entering for attr 0x%x.\n",
-			(unsigned)le32_to_cpu(attr->type));
+	ntfs_log_trace("Entering for attr 0x%lx.\n",
+		(unsigned long) (attr ? le32_to_cpu(attr->type) : 0));
 	/* Make sure attr exists and is non-resident. */
 	if (!attr || !attr->non_resident ||
 			sle64_to_cpu(attr->lowest_vcn) < (VCN)0) {
@@ -869,7 +870,7 @@ static runlist_element *ntfs_mapping_pairs_decompress_i(const ntfs_volume *vol,
 		 * Assume a negative length to indicate data corruption and
 		 * hence clean-up and return NULL.
 		 */
-		if (deltaxcn < 0) {
+		if ((deltaxcn < 0) || (deltaxcn > INT64_MAX - vcn)) {
 			ntfs_log_debug("Invalid length in mapping pairs array.\n");
 			goto err_out;
 		}
@@ -1009,6 +1010,13 @@ mpa_err:
 	if (old_rl)
 		return old_rl;
 	err = errno;
+	/* Cppcheck reports a false positive here and doesn't understand that
+	 * 'old_rl' is guaranteed to be non-NULL if we entered the 'else' block
+	 * of the 'free' call. Therefore we will have returned before reaching
+	 * the second 'free' call. Granted, this isn't a trivial analysis for a
+	 * human brain either but I expect more from a machine!
+	 * We should probably restructure this though... */
+	/* cppcheck-suppress [premium-useAfterFree] */
 	free(rl);
 	ntfs_log_debug("Failed to merge runlists.\n");
 	errno = err;
@@ -1118,8 +1126,7 @@ s64 ntfs_rl_pread(const ntfs_volume *vol, const runlist_element *rl,
 
 	if (!vol || !rl || pos < 0 || count < 0) {
 		errno = EINVAL;
-		ntfs_log_perror("Failed to read runlist [vol: %p rl: %p "
-				"pos: %lld count: %lld]", vol, rl,
+		ntfs_log_perror("Failed to read runlist [pos: %lld count: %lld]",
 				(long long)pos, (long long)count);
 		return -1;
 	}
@@ -1207,8 +1214,7 @@ s64 ntfs_rl_pwrite(const ntfs_volume *vol, const runlist_element *rl,
 
 	if (!vol || !rl || pos < 0 || count < 0) {
 		errno = EINVAL;
-		ntfs_log_perror("Failed to write runlist [vol: %p rl: %p "
-				"pos: %lld count: %lld]", vol, rl,
+		ntfs_log_perror("Failed to write runlist [pos: %lld count: %lld]",
 				(long long)pos, (long long)count);
 		goto errno_set;
 	}
@@ -1646,10 +1652,9 @@ int ntfs_rl_truncate(runlist **arl, const VCN start_vcn)
 	if (!arl || !*arl) {
 		errno = EINVAL;
 		if (!arl)
-			ntfs_log_perror("rl_truncate error: arl: %p", arl);
+			ntfs_log_perror("rl_truncate error: no runlist pointer");
 		else
-			ntfs_log_perror("rl_truncate error:"
-				" arl: %p *arl: %p", arl, *arl);
+			ntfs_log_perror("rl_truncate error: no runlist");
 		return -1;
 	}
 	
@@ -1819,10 +1824,12 @@ static void test_rl_dump_runlist(const runlist_element *rl)
 			if (ind > -LCN_ENOENT - 1)
 				ind = 3;
 			printf("%8lld %8s %8lld\n",
-				rl->vcn, lcn_str[ind], rl->length);
+				(long long) rl->vcn, lcn_str[ind],
+				(long long) rl->length);
 		} else
 			printf("%8lld %8lld %8lld\n",
-				rl->vcn, rl->lcn, rl->length);
+				(long long) rl->vcn, (long long) rl->lcn,
+				(long long) rl->length);
 		if (!rl->length)
 			break;
 	}
@@ -1870,6 +1877,7 @@ static runlist_element * test_rl_runlists_merge(runlist_element *drl, runlist_el
 static int test_rl_read_buffer(const char *file, u8 *buf, int bufsize)
 {
 	FILE *fptr;
+	int ret = 1;
 
 	fptr = fopen(file, "r");
 	if (!fptr) {
@@ -1879,11 +1887,11 @@ static int test_rl_read_buffer(const char *file, u8 *buf, int bufsize)
 
 	if (fread(buf, bufsize, 1, fptr) == 99) {
 		printf("read %s\n", file);
-		return 0;
+		ret = 0;
 	}
 
 	fclose(fptr);
-	return 1;
+	return ret;
 }
 
 /**

@@ -324,7 +324,7 @@ static int resize_nonres_attr(MFT_RECORD *m, ATTR_RECORD *a, const u32 new_size)
 
 	old_size  = le32_to_cpu(a->length);
 	file_size = le32_to_cpu(m->bytes_in_use);
-	this_attr = p2n(a)-p2n(m);
+	this_attr = (int)(p2n(a)-p2n(m));
 	next_attr = this_attr + le32_to_cpu(a->length);
 	tail_size = file_size - next_attr;
 	ptr = (u8*) m;
@@ -389,8 +389,8 @@ static runlist * find_unused(ntfs_volume *vol, s64 size, u64 loc
 {
 	const int bufsize = 8192;
 	u8 *buffer;
-	int clus;
-	int i;
+	s64 clus;
+	s64 i;
 	int curr = 0;
 	int count = 0;
 	s64 start = 0;
@@ -410,7 +410,8 @@ static runlist * find_unused(ntfs_volume *vol, s64 size, u64 loc
 	//ntfs_log_info("clus = %d\n", clus);
 
 	for (i = 0; i < clus; i++) {
-		int bytes_read, j;
+		s64 bytes_read;
+		int j;
 
 		bytes_read = ntfs_attr_pread(vol->lcnbmp_na, i*bufsize,
 				bufsize, buffer);
@@ -584,7 +585,7 @@ static int data_copy(ntfs_volume *vol, runlist_element *from, runlist_element *t
 	}
 
 	free(buffer);
-	return res;
+	return (u32)res;
 }
 
 /**

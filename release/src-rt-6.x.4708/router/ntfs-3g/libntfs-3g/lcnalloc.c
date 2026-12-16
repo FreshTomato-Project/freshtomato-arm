@@ -150,7 +150,8 @@ static s64 max_empty_bit_range(unsigned char *buf, int size)
 				if (bit) {
 					if (run > max_range) {
 						max_range = run;
-						start_pos = (s64)i * 8 + (j - run);
+						start_pos =
+							(s64)i * 8 + (j - run);
 					}
 					run = 0;
 				} else 
@@ -344,7 +345,7 @@ runlist *ntfs_cluster_alloc(ntfs_volume *vol, VCN start_vcn, s64 count,
 					break;
 				}
 			} else {
-				lcn = max_empty_bit_range(buf, br);
+				lcn = max_empty_bit_range(buf, (int)br);
 				if (lcn < 0)
 					break;
 				has_guess = 1;
@@ -664,11 +665,11 @@ out:
  * On success return the number of deallocated clusters (not counting sparse
  * clusters) and on error return -1 with errno set to the error code.
  */
-int ntfs_cluster_free(ntfs_volume *vol, ntfs_attr *na, VCN start_vcn, s64 count)
+s64 ntfs_cluster_free(ntfs_volume *vol, ntfs_attr *na, VCN start_vcn, s64 count)
 {
 	runlist *rl;
 	s64 delta, to_free, nr_freed = 0;
-	int ret = -1;
+	s64 ret = -1;
 
 	if (!vol || !vol->lcnbmp_na || !na || start_vcn < 0 ||
 			(count < 0 && count != -1)) {
@@ -679,7 +680,8 @@ int ntfs_cluster_free(ntfs_volume *vol, ntfs_attr *na, VCN start_vcn, s64 count)
 	
 	ntfs_log_enter("Entering for inode 0x%llx, attr 0x%x, count 0x%llx, "
 		       "vcn 0x%llx.\n", (unsigned long long)na->ni->mft_no,
-		       le32_to_cpu(na->type), (long long)count, (long long)start_vcn);
+		       le32_to_cpu(na->type), (long long)count,
+		       (long long)start_vcn);
 
 	rl = ntfs_attr_find_vcn(na, start_vcn);
 	if (!rl) {

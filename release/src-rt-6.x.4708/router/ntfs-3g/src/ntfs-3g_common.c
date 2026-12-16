@@ -71,7 +71,11 @@ const int nf_ns_trusted_prefix_len = sizeof(nf_ns_trusted_prefix) - 1;
 
 static const char nf_ns_alt_xattr_efsinfo[] = "user.ntfs.efsinfo";
 
+#if FUSE_VERSION >= 30
+static const char def_opts[] = "allow_other,";
+#else
 static const char def_opts[] = "allow_other,nonempty,";
+#endif
 
 	/*
 	 *	 Table of recognized options
@@ -303,7 +307,7 @@ char *parse_mount_options(ntfs_fuse_context_t *ctx,
 	int permissions = 0;
 	int acl = 0;
 	int want_permissions = 0;
-	int intarg;
+	unsigned int intarg = 0;
 	const struct DEFOPTION *poptl;
 
 	ctx->secure_flags = 0;
@@ -339,7 +343,7 @@ char *parse_mount_options(ntfs_fuse_context_t *ctx,
 					intarg = 0;
 				else
 					if (!val
-					    || sscanf(val, "%i", &intarg) != 1)
+					    || sscanf(val, "%u", &intarg) != 1)
 					{
 						ntfs_log_error("'%s' option "
 						     "needs a decimal value\n",
@@ -613,12 +617,14 @@ char *parse_mount_options(ntfs_fuse_context_t *ctx,
 			&& ntfs_strappend(&ret, "default_permissions,"))
 		goto err_exit;
 			/* The atime options exclude each other */
+#if FUSE_VERSION < 30
 	if (ctx->atime == ATIME_RELATIVE && ntfs_strappend(&ret, "relatime,"))
 		goto err_exit;
 	else if (ctx->atime == ATIME_ENABLED && ntfs_strappend(&ret, "atime,"))
 		goto err_exit;
 	else if (ctx->atime == ATIME_DISABLED && ntfs_strappend(&ret, "noatime,"))
 		goto err_exit;
+#endif
 	
 	if (ntfs_strappend(&ret, "fsname="))
 		goto err_exit;

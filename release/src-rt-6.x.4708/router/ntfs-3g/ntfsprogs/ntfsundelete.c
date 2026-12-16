@@ -72,6 +72,9 @@
 #ifdef HAVE_REGEX_H
 #include <regex.h>
 #endif
+#ifdef HAVE_STDINT_H
+#include <stdint.h>
+#endif
 
 #if !defined(REG_NOERROR) || (REG_NOERROR != 0)
 #define REG_NOERROR 0
@@ -118,7 +121,7 @@ typedef struct
 static short	with_regex;			/* Flag  Regular expression available */
 static short	avoid_duplicate_printing;	/* Flag  No duplicate printing of file infos */
 static range	*ranges;			/* Array containing all Inode-Ranges for undelete */
-static long	nr_entries;			/* Number of range entries */
+static size_t	nr_entries;			/* Number of range entries */
 
 #ifdef HAVE_WINDOWS_H
 /*
@@ -230,7 +233,7 @@ static int regcomp(regex_t *re, const char *pattern, int flags)
 	ntfschar *rp;
 	ntfschar *p;
 	unsigned int c;
-	int lth;
+	int lth = 0;
 	int i;
 
 	pre = (regex_t)malloc(sizeof(struct REGEX)
@@ -276,11 +279,12 @@ static void regfree(regex_t *re)
  *
  * Parses the optarg after parameter -u for valid ranges
  *
- * Return: Number of correct inode specifications or -1 for error
+ * Return: 0 on success or -1 on error
  */
 static int parse_inode_arg(void)
 {
-	int p;
+	size_t p;
+	unsigned long arg;
 	u32 range_begin;
 	u32 range_end;
 	u32 range_temp;
@@ -311,14 +315,18 @@ static int parse_inode_arg(void)
 	/* loop */
 	while ((opt_arg_end1 != opt_arg_end2) && (p > 0)) {
 		/* Try to get inode */
-		inode = strtoul(opt_arg_ptr, &opt_arg_end1, 0);
+		arg = strtoul(opt_arg_ptr, &opt_arg_end1, 0);
 		p--;
 
 		/* invalid char at begin */
-		if ((opt_arg_ptr == opt_arg_end1) || (opt_arg_ptr == opt_arg_end2)) {
+		if ((opt_arg_ptr == opt_arg_end1) ||
+				(opt_arg_ptr == opt_arg_end2) ||
+				(arg > UINT32_MAX)) {
 			ntfs_log_error("ERROR: Invalid Number: %s\n", opt_arg_ptr);
 			return (-1);
 		}
+
+		inode = (u32)arg;
 
 		/* RANGE - Check for range */
 		if (opt_arg_end1[0] == '-') {
@@ -332,11 +340,15 @@ static int parse_inode_arg(void)
 			range_begin = inode;
 
 			/* get count */
-			range_end = strtoul(opt_arg_end1, &opt_arg_temp, 0);
-			if (opt_arg_temp == opt_arg_end1) {
+			arg = strtoul(opt_arg_end1, &opt_arg_temp, 0);
+			if ((opt_arg_temp == opt_arg_end1) ||
+					(arg > UINT32_MAX))
+			{
 				ntfs_log_error("ERROR: Invalid Number: %s\n", opt_arg_temp);
 				return (-1);
 			}
+
+			range_end = (u32)arg;
 
 			/* check for correct values */
 			if (range_begin > range_end) {
@@ -374,7 +386,7 @@ static int parse_inode_arg(void)
 			nr_entries++;
 		}
 	}
-	return (nr_entries);
+	return (0);
 }
 
 /**
@@ -458,9 +470,10 @@ static void usage(void)
 static int transform(const char *pattern, char **regex)
 {
 	char *result;
-	int length, i;
+	size_t length;
+	size_t i;
 #ifdef HAVE_REGEX_H
-	int j;
+	size_t j;
 #endif
 
 	if (!pattern || !regex)
@@ -736,10 +749,18 @@ static int parse_options(int argc, char *argv[])
 			break;
 		case 'p':
 			if (opts.percent == -1) {
+				long value;
+
 				end = NULL;
-				opts.percent = strtol(optarg, &end, 0);
-				if (end && ((*end != '%') && (*end != 0)))
+				value = strtol(optarg, &end, 0);
+				if (end && ((*end != '%') && (*end != 0))) {
 					err++;
+				} else {
+					opts.percent =
+						(value < INT_MIN) ? INT_MIN :
+						((value > INT_MAX) ? INT_MAX :
+						(int)value);
+				}
 			} else {
 				err++;
 			}
@@ -1075,7 +1096,7 @@ static struct filename *rescue_name(MFT_RECORD *mft, ntfs_attr_search_ctx *ctx)
 {
 	ATTR_RECORD *rec;
 	struct filename *name;
-	int off_name;
+	ssize_t off_name;
 	int length;
 	int type;
 
@@ -1090,7 +1111,7 @@ static struct filename *rescue_name(MFT_RECORD *mft, ntfs_attr_search_ctx *ctx)
 		 * of the MFT record, then make extra checks.
 		 */
 		off_name = (long)rec - (long)mft + 0x58;
-		if ((off_name >= (int)le32_to_cpu(mft->bytes_in_use))
+		if ((off_name >= (ssize_t)le32_to_cpu(mft->bytes_in_use))
 		    && ((off_name + 4)
 				 <= (int)le32_to_cpu(mft->bytes_allocated))) {
 			length = *((char*)mft + off_name);
@@ -1789,7 +1810,7 @@ static int name_match(regex_t *re, struct ufile *file)
  * Return:  -1  Error, something went wrong
  *	     0  Success, all the data was written
  */
-static unsigned int write_data(int fd, const char *buffer,
+static ssize_t write_data(int fd, const char *buffer,
 	unsigned int bufsize)
 {
 	ssize_t result1, result2;
@@ -1837,12 +1858,12 @@ static unsigned int write_data(int fd, const char *buffer,
  *
  * Return:  n  Length of the allocated name
  */
-static int create_pathname(const char *dir, const char *name,
-	const char *stream, char *buffer, int bufsize)
+static size_t create_pathname(const char *dir, const char *name,
+	const char *stream, char *buffer, size_t bufsize)
 {
 	struct stat st;
 	int s;
-	int len;
+	size_t len;
 	int suffix;
 
 	if (!name)
@@ -1969,7 +1990,8 @@ static int undelete_file(ntfs_volume *vol, long long inode)
 	char *buffer = NULL;
 	unsigned int bufsize;
 	struct ufile *file;
-	int i, j;
+	int i;
+	long long j;
 	long long start, end;
 	runlist_element *rl;
 	struct ntfs_list_head *item;
@@ -2053,7 +2075,8 @@ static int undelete_file(ntfs_volume *vol, long long inode)
 			}
 
 			ntfs_log_verbose("File has resident data.\n");
-			if (write_data(fd, d->data, d->size_data) < d->size_data) {
+			if (write_data(fd, d->data, (u32)d->size_data) <
+					d->size_data) {
 				ntfs_log_perror("Write failed");
 				close(fd);
 				goto free;
@@ -2434,7 +2457,7 @@ free:
 static int handle_undelete(ntfs_volume *vol)
 {
 	int result = 1;
-	int i;
+	size_t i;
 	unsigned long long	inode;
 
 	/* Check whether (an) inode(s) was specified or at least a regex! */

@@ -270,26 +270,28 @@ unsigned int ntfs_attr_size(const char *attr)
 
 	phead = (const SECURITY_DESCRIPTOR_RELATIVE*)attr;
 		/*
-		 * First check group, which is the last field in all descriptors
-		 * we build, and in most descriptors built by Windows
+		 * The size is the end of the part which ends last. Every
+		 * part has to be examined : the order of the parts in the
+		 * descriptor is not fixed, and a part may be located inside
+		 * another one, such as an owner SID inside the DACL.
 		 */
 	attrsz = sizeof(SECURITY_DESCRIPTOR_RELATIVE);
 	offgroup = le32_to_cpu(phead->group);
-	if (offgroup >= attrsz) {
+	if (offgroup >= sizeof(SECURITY_DESCRIPTOR_RELATIVE)) {
 			/* find end of GSID */
 		psid = (const SID*)&attr[offgroup];
 		endsid = offgroup + ntfs_sid_size(psid);
 		if (endsid > attrsz) attrsz = endsid;
 	}
 	offowner = le32_to_cpu(phead->owner);
-	if (offowner >= attrsz) {
+	if (offowner >= sizeof(SECURITY_DESCRIPTOR_RELATIVE)) {
 			/* find end of USID */
 		psid = (const SID*)&attr[offowner];
 		endsid = offowner + ntfs_sid_size(psid);
-		attrsz = endsid;
+		if (endsid > attrsz) attrsz = endsid;
 	}
 	offsacl = le32_to_cpu(phead->sacl);
-	if (offsacl >= attrsz) {
+	if (offsacl >= sizeof(SECURITY_DESCRIPTOR_RELATIVE)) {
 			/* find end of SACL */
 		psacl = (const ACL*)&attr[offsacl];
 		endacl = offsacl + le16_to_cpu(psacl->size);
@@ -300,7 +302,7 @@ unsigned int ntfs_attr_size(const char *attr)
 
 		/* find end of DACL */
 	offdacl = le32_to_cpu(phead->dacl);
-	if (offdacl >= attrsz) {
+	if (offdacl >= sizeof(SECURITY_DESCRIPTOR_RELATIVE)) {
 		pdacl = (const ACL*)&attr[offdacl];
 		endacl = offdacl + le16_to_cpu(pdacl->size);
 		if (endacl > attrsz)
@@ -547,8 +549,13 @@ static BOOL valid_acl(const ACL *pacl, unsigned int end)
 	unsigned int acesz;
 	unsigned int nace;
 	unsigned int wantsz;
+	unsigned int aclsz;
 	BOOL ok;
 
+	aclsz = le16_to_cpu(pacl->size);
+	if ((aclsz < sizeof(ACL)) || (aclsz > end))
+		return (FALSE);
+	end = aclsz;
 	ok = TRUE;
 	acecnt = le16_to_cpu(pacl->ace_count);
 	offace = sizeof(ACL);
@@ -651,6 +658,54 @@ static BOOL sid_at_standard_offset(const ACCESS_ALLOWED_ACE *pace)
 }
 
 /*
+ *		Check whether the parts of a security descriptor overlap
+ *
+ *	The owner and group SIDs and the ACLs have to use separate bytes.
+ *	Code which builds a new descriptor from the parts of an existing
+ *	one copies each part and sizes its buffer from the extent of the
+ *	existing descriptor so a part sharing bytes with another one
+ *	would be copied twice into a buffer counting it once.
+ *
+ */
+
+static BOOL descr_parts_overlap(const char *securattr)
+{
+	const SECURITY_DESCRIPTOR_RELATIVE *phead;
+	unsigned int start[4];
+	unsigned int end[4];
+	unsigned int off;
+	int cnt;
+	int i;
+	int j;
+
+	phead = (const SECURITY_DESCRIPTOR_RELATIVE*)securattr;
+	cnt = 0;
+	off = le32_to_cpu(phead->owner);
+	start[cnt] = off;
+	end[cnt++] = off + ntfs_sid_size((const SID*)&securattr[off]);
+	off = le32_to_cpu(phead->group);
+	start[cnt] = off;
+	end[cnt++] = off + ntfs_sid_size((const SID*)&securattr[off]);
+	off = le32_to_cpu(phead->dacl);
+	if (off) {
+		start[cnt] = off;
+		end[cnt++] = off
+			+ le16_to_cpu(((const ACL*)&securattr[off])->size);
+	}
+	off = le32_to_cpu(phead->sacl);
+	if (off) {
+		start[cnt] = off;
+		end[cnt++] = off
+			+ le16_to_cpu(((const ACL*)&securattr[off])->size);
+	}
+	for (i=0; i<cnt; i++)
+		for (j=i+1; j<cnt; j++)
+			if ((start[i] < end[j]) && (start[j] < end[i]))
+				return (TRUE);
+	return (FALSE);
+}
+
+/*
  *		Do sanity checks on security descriptors read from storage
  *	basically, we make sure that every field holds within
  *	allocated storage
@@ -715,13 +770,6 @@ BOOL ntfs_valid_descr(const char *securattr, unsigned int attrsz)
 			 * Check that the owner and group SIDs, and the ACLs,
 			 * end within the allocated storage.
 			 *
-			 * ntfs_attr_size() cannot be relied on for this. It
-			 * only takes a field into account when the field lies
-			 * beyond the ones examined before it, so a field at a
-			 * lower offset is left out of the size it returns. The
-			 * owner SID is the usual case, as it is placed before
-			 * the group SID in most descriptors.
-			 *
 			 * The SID sizes are known sane here because
 			 * ntfs_valid_sid() has just bounded the sub authority
 			 * count, and the ACL sizes are readable because the
@@ -735,6 +783,8 @@ BOOL ntfs_valid_descr(const char *securattr, unsigned int attrsz)
 				|| ((offdacl + le16_to_cpu(pdacl->size)) <= attrsz))
 		&& (!offsacl
 				|| ((offsacl + le16_to_cpu(psacl->size)) <= attrsz))
+			/* the parts must not share bytes */
+		&& !descr_parts_overlap(securattr)
 			/*
 			 * if there is an ACL, as indicated by offdacl,
 			 * require SE_DACL_PRESENT
@@ -806,11 +856,11 @@ int ntfs_inherit_acl_extra_size(const ACL *acl,
 	usid_is_group_sid = ntfs_same_sid(usid, groupsid);
 	off = sizeof(ACL);
 	for (nace = 0; nace < oldcnt; nace++) {
-		if (off + 8 > acl_size)
+		if (off + sizeof(ACE_HEADER) > acl_size)
 			break;
 		ace = (const ACCESS_ALLOWED_ACE*)((const char*)acl + off);
 		acesz = le16_to_cpu(ace->size);
-		if (acesz < 8 || acesz > acl_size - off)
+		if (acesz < sizeof(ACE_HEADER) || acesz > acl_size - off)
 			break;
 		switch (ace->type) {
 		case ACCESS_ALLOWED_ACE_TYPE :
@@ -1842,8 +1892,6 @@ static BOOL build_user_denials(ACL *pacl,
 					if (!(pset->mask & POSIX_PERM_R))
 						denials |= FILE_READ;
 				}
-				if (rootuser)
-					grants &= ~ROOT_OWNER_UNMARK;
 				pdace->type = ACCESS_DENIED_ACE_TYPE;
 				pdace->flags = flags;
 				pdace->size = cpu_to_le16(sidsz + 8);
@@ -4377,7 +4425,7 @@ static SID *encodesid(const char *sidstr)
 	int cnt;
 	BIGSID bigsid;
 	SID *bsid;
-	u32 auth;
+	unsigned long auth;
 	const char *p;
 
 	sid = (SID*) NULL;
@@ -4386,14 +4434,20 @@ static SID *encodesid(const char *sidstr)
 		bsid->revision = SID_REVISION;
 		p = &sidstr[4];
 		auth = atoul(p);
+		if(auth > UINT32_MAX) {
+			goto out;
+		}
 		bsid->identifier_authority.high_part = const_cpu_to_be16(0);
-		bsid->identifier_authority.low_part = cpu_to_be32(auth);
+		bsid->identifier_authority.low_part = cpu_to_be32((u32)auth);
 		cnt = 0;
 		p = strchr(p, '-');
 		while (p && (cnt < 8)) {
 			p++;
 			auth = atoul(p);
-			bsid->sub_authority[cnt] = cpu_to_le32(auth);
+			if(auth > UINT32_MAX) {
+				goto out;
+			}
+			bsid->sub_authority[cnt] = cpu_to_le32((u32)auth);
 			p = strchr(p, '-');
 			cnt++;
 		}
@@ -4405,6 +4459,7 @@ static SID *encodesid(const char *sidstr)
 				memcpy(sid, bsid, 4 * cnt + 8);
 		}
 	}
+out:
 	return (sid);
 }
 

@@ -65,6 +65,9 @@
 #ifdef HAVE_LIMITS_H
 #include <limits.h>
 #endif
+#ifdef HAVE_STDINT_H
+#include <stdint.h>
+#endif
 #ifdef HAVE_LIBGEN_H
 #include <libgen.h>
 #endif
@@ -183,8 +186,8 @@ struct UPCASEINFO {
 static u8		  *g_buf		  = NULL;
 static int		   g_mft_bitmap_byte_size = 0;
 static u8		  *g_mft_bitmap		  = NULL;
-static int		   g_lcn_bitmap_byte_size = 0;
-static int		   g_dynamic_buf_size	  = 0;
+static s64		   g_lcn_bitmap_byte_size = 0;
+static long		   g_dynamic_buf_size	  = 0;
 static u8		  *g_dynamic_buf	  = NULL;
 static struct UPCASEINFO  *g_upcaseinfo		  = NULL;
 static runlist		  *g_rl_mft		  = NULL;
@@ -484,8 +487,8 @@ static void bitmap_build(u8 *buf, LCN lcn, s64 length)
 {
 	struct BITMAP_ALLOCATION *p;
 	LCN first, last;
-	int j; /* byte number */
-	int bn; /* bit number */
+	s64 j; /* byte number */
+	s64 bn; /* bit number */
 
 	for (j=0; (8*j)<length; j++)
 		buf[j] = 0;
@@ -2024,6 +2027,7 @@ static int add_attr_file_name(MFT_RECORD *m, const leMFT_REF parent_dir,
 	ntfs_attr_search_ctx *ctx;
 	STANDARD_INFORMATION *si;
 	FILE_NAME_ATTR *fn;
+	size_t file_name_length;
 	int i, fn_size;
 	ntfschar *uname;
 
@@ -2043,7 +2047,14 @@ static int add_attr_file_name(MFT_RECORD *m, const leMFT_REF parent_dir,
 	}
 	si = (STANDARD_INFORMATION*)((char*)ctx->attr +
 			le16_to_cpu(ctx->attr->value_offset));
-	i = (strlen(file_name) + 1) * sizeof(ntfschar);
+	file_name_length = strlen(file_name);
+	if(file_name_length > INT_MAX / sizeof(ntfschar) - 1 -
+			sizeof(FILE_NAME_ATTR)) {
+		ntfs_attr_put_search_ctx(ctx);
+		return -ENOMEM;
+	}
+
+	i = (int)((file_name_length + 1) * sizeof(ntfschar));
 	fn_size = sizeof(FILE_NAME_ATTR) + i;
 	fn = ntfs_malloc(fn_size);
 	if (!fn) {
@@ -2143,7 +2154,7 @@ static int add_attr_sd(MFT_RECORD *m, const u8 *sd, const s64 sd_len)
 		err = insert_resident_attr_in_mft_record(m,
 				AT_SECURITY_DESCRIPTOR, NULL, 0,
 				CASE_SENSITIVE, const_cpu_to_le16(0), 0, sd,
-				sd_len);
+				(u32)sd_len);
 	if (err < 0)
 		ntfs_log_error("add_attr_sd failed: %s\n", strerror(-err));
 	return err;
@@ -2179,7 +2190,7 @@ static int add_attr_data(MFT_RECORD *m, const char *name, const u32 name_len,
 				WRITE_STANDARD);
 	else
 		err = insert_resident_attr_in_mft_record(m, AT_DATA, name,
-				name_len, ic, flags, 0, val, val_len);
+				name_len, ic, flags, 0, val, (u32)val_len);
 
 	if (err < 0)
 		ntfs_log_error("add_attr_data failed: %s\n", strerror(-err));
@@ -2223,7 +2234,7 @@ static int add_attr_data_positioned(MFT_RECORD *m, const char *name,
  * Return 0 on success or -errno on error.
  */
 static int add_attr_vol_name(MFT_RECORD *m, const char *vol_name,
-		const int vol_name_len __attribute__((unused)))
+		const size_t vol_name_len __attribute__((unused)))
 {
 	ntfschar *uname = NULL;
 	int uname_len = 0;
@@ -2524,7 +2535,7 @@ static int upgrade_to_large_index(MFT_RECORD *m, const char *name,
 		re = (INDEX_ENTRY*)((char*)re + le16_to_cpu(re->length));
 	}
 	/* Copy all the entries including the termination entry. */
-	i = (char*)re - re_start + le16_to_cpu(re->length);
+	i = (int)((char*)re - re_start) + le16_to_cpu(re->length);
 	memcpy((char*)&ia_val->index +
 			le32_to_cpu(ia_val->index.entries_offset), re_start, i);
 	/* Finish setting up index allocation. */
@@ -3173,12 +3184,19 @@ static int create_hardlink_res(MFT_RECORD *m_parent, const leMFT_REF ref_parent,
 		const FILE_NAME_TYPE_FLAGS file_name_type)
 {
 	FILE_NAME_ATTR *fn;
+	size_t file_name_length;
 	int i, fn_size, idx_size;
 	INDEX_ENTRY *idx_entry_new;
 	ntfschar *uname;
 
 	/* Create the file_name attribute. */
-	i = (strlen(file_name) + 1) * sizeof(ntfschar);
+	file_name_length = strlen(file_name);
+	if (file_name_length > INT_MAX / sizeof(ntfschar) - 1 -
+			sizeof(FILE_NAME_ATTR)) {
+		return -ENAMETOOLONG;
+	}
+
+	i = (int)((file_name_length + 1) * sizeof(ntfschar));
 	fn_size = sizeof(FILE_NAME_ATTR) + i;
 	fn = ntfs_malloc(fn_size);
 	if (!fn)
@@ -3289,11 +3307,19 @@ static int create_hardlink(INDEX_BLOCK *idx, const leMFT_REF ref_parent,
 		const FILE_NAME_TYPE_FLAGS file_name_type)
 {
 	FILE_NAME_ATTR *fn;
+	size_t file_name_length;
 	int i, fn_size;
 	ntfschar *uname;
 
 	/* Create the file_name attribute. */
-	i = (strlen(file_name) + 1) * sizeof(ntfschar);
+	file_name_length = strlen(file_name);
+	if (file_name_length > INT_MAX / sizeof(ntfschar) - 1 -
+			sizeof(FILE_NAME_ATTR))
+	{
+		return -ENAMETOOLONG;
+	}
+
+	i = (int)((file_name_length + 1) * sizeof(ntfschar));
 	fn_size = sizeof(FILE_NAME_ATTR) + i;
 	fn = ntfs_malloc(fn_size);
 	if (!fn)
@@ -3561,18 +3587,17 @@ done:
  */
 static long mkntfs_get_page_size(void)
 {
-	long page_size;
 #ifdef _SC_PAGESIZE
+	long page_size;
 	page_size = sysconf(_SC_PAGESIZE);
-	if (page_size < 0)
-#endif
-	{
-		ntfs_log_warning("Failed to determine system page size.  "
-				"Assuming safe default of 4096 bytes.\n");
-		return 4096;
+	if (page_size > 0) {
+		ntfs_log_debug("System page size is %li bytes.\n", page_size);
+		return page_size;
 	}
-	ntfs_log_debug("System page size is %li bytes.\n", page_size);
-	return page_size;
+#endif
+	ntfs_log_warning("Failed to determine system page size.  Assuming safe "
+			"default of 4096 bytes.\n");
+	return 4096;
 }
 
 /**
@@ -3609,7 +3634,7 @@ static BOOL mkntfs_override_vol_params(ntfs_volume *vol)
 	}
 	ntfs_log_debug("sector size = %ld bytes\n", opts.sector_size);
 	/* Now set the device block size to the sector size. */
-	if (ntfs_device_block_size_set(vol->dev, opts.sector_size))
+	if (ntfs_device_block_size_set(vol->dev, (int)opts.sector_size))
 		ntfs_log_debug("Failed to set the device block size to the "
 				"sector size.  This may cause problems when "
 				"creating the backup boot sector and also may "
@@ -3618,7 +3643,7 @@ static BOOL mkntfs_override_vol_params(ntfs_volume *vol)
 	/* If user didn't specify the number of sectors, determine it now. */
 	if (opts.num_sectors < 0) {
 		opts.num_sectors = ntfs_device_size_get(vol->dev,
-				opts.sector_size);
+				(int)opts.sector_size);
 		if (opts.num_sectors <= 0) {
 			ntfs_log_error("Couldn't determine the size of %s.  "
 				"Please specify the number of sectors "
@@ -3728,7 +3753,7 @@ static BOOL mkntfs_override_vol_params(ntfs_volume *vol)
 		vol->cluster_size = 4096;
 		/* For small volumes on devices with large sector sizes. */
 		if (vol->cluster_size < (u32)opts.sector_size)
-			vol->cluster_size = opts.sector_size;
+			vol->cluster_size = (u32)opts.sector_size;
 		/*
 		 * For huge volumes, grow the cluster size until the number of
 		 * clusters fits into 32 bits or the cluster size exceeds the
@@ -3760,8 +3785,8 @@ static BOOL mkntfs_override_vol_params(ntfs_volume *vol)
 		/* Before Windows 10 Creators, the limit was 128 */
 	if (vol->cluster_size > 4096 * (u32)opts.sector_size) {
 		ntfs_log_error("The cluster size is invalid.  It cannot be "
-				"more that 4096 times the size of the sector "
-				"size.\n");
+				"larger than 4096 times the size of a "
+				"sector.\n");
 		return FALSE;
 	}
 	if (vol->cluster_size > NTFS_MAX_CLUSTER_SIZE) {
@@ -3832,7 +3857,7 @@ static BOOL mkntfs_override_vol_params(ntfs_volume *vol)
 	 */
 	vol->mft_record_size = 1024;
 	if (vol->mft_record_size < (u32)opts.sector_size)
-		vol->mft_record_size = opts.sector_size;
+		vol->mft_record_size = (u32)opts.sector_size;
 	if (vol->mft_record_size > (unsigned long)page_size)
 		ntfs_log_warning("Mft record size (%u bytes) exceeds system "
 				"page size (%li bytes).  You will not be able "
@@ -3850,7 +3875,7 @@ static BOOL mkntfs_override_vol_params(ntfs_volume *vol)
 	 */
 	vol->indx_record_size = 4096;
 	if (vol->indx_record_size < (u32)opts.sector_size)
-		vol->indx_record_size = opts.sector_size;
+		vol->indx_record_size = (u32)opts.sector_size;
 	if (vol->indx_record_size > (unsigned long)page_size)
 		ntfs_log_warning("Index record size (%u bytes) exceeds system "
 				"page size (%li bytes).  You will not be able "
@@ -3885,8 +3910,9 @@ static BOOL mkntfs_initialize_bitmaps(void)
 	g_lcn_bitmap_byte_size = (g_lcn_bitmap_byte_size + 7) & ~7;
 	i = (g_lcn_bitmap_byte_size + g_vol->cluster_size - 1) &
 			~(g_vol->cluster_size - 1);
-	ntfs_log_debug("g_lcn_bitmap_byte_size = %i, allocated = %llu\n",
-			g_lcn_bitmap_byte_size, (unsigned long long)i);
+	ntfs_log_debug("g_lcn_bitmap_byte_size = %lld, allocated = %llu\n",
+			(long long)g_lcn_bitmap_byte_size,
+			(unsigned long long)i);
 	g_dynamic_buf_size = mkntfs_get_page_size();
 	g_dynamic_buf = (u8*)ntfs_calloc(g_dynamic_buf_size);
 	if (!g_dynamic_buf)
@@ -3896,7 +3922,7 @@ static BOOL mkntfs_initialize_bitmaps(void)
 	 * must be set. This region also encompasses the backup boot sector.
 	 */
 	if (!bitmap_allocate(g_vol->nr_clusters,
-		    ((s64)g_lcn_bitmap_byte_size << 3) - g_vol->nr_clusters))
+		    (g_lcn_bitmap_byte_size << 3) - g_vol->nr_clusters))
 		return (FALSE);
 	/*
 	 * Mft size is 27 (NTFS 3.0+) mft records or one cluster, whichever is
@@ -4210,7 +4236,7 @@ static BOOL mkntfs_fill_device_with_zeroes(void)
 	}
 	ntfs_log_progress("\b\b\b\b100%%");
 	position = (volume_size & (g_vol->cluster_size - 1)) /
-			opts.sector_size;
+			(u32)opts.sector_size;
 	for (i = 0; (unsigned long)i < position; i++) {
 		bw = mkntfs_write(g_vol->dev, g_buf, opts.sector_size);
 		if (bw != opts.sector_size) {
@@ -4358,7 +4384,7 @@ static int create_backup_boot_sector(u8 *buff)
 	 */
 	size = 512;
 	if (size < opts.sector_size)
-		size = opts.sector_size;
+		size = (int)opts.sector_size;
 	if (g_vol->dev->d_ops->seek(g_vol->dev, (opts.num_sectors + 1) *
 			opts.sector_size - size, SEEK_SET) == (off_t)-1) {
 		ntfs_log_perror("Seek failed");
@@ -4655,7 +4681,7 @@ static BOOL mkntfs_create_root_structures(void)
 	 * in the boot sector section and that it has the NTFS OEM id/magic
 	 * already inserted, so no need to worry about these things.
 	 */
-	bs->bpb.bytes_per_sector = cpu_to_le16(opts.sector_size);
+	bs->bpb.bytes_per_sector = cpu_to_le16((u16)opts.sector_size);
 	sectors_per_cluster = g_vol->cluster_size / opts.sector_size;
 	if (sectors_per_cluster > 128)
 		bs->bpb.sectors_per_cluster = 257 - ffs(sectors_per_cluster);
@@ -4989,7 +5015,7 @@ static int mkntfs_redirect(struct mkntfs_options *opts2)
 		goto done;
 	}
 	/* Initialize the random number generator with the current time. */
-	srandom(sle64_to_cpu(mkntfs_time())/10000000);
+	srandom((unsigned int)(sle64_to_cpu(mkntfs_time()) / 10000000));
 	/* Allocate and initialize ntfs_volume structure g_vol. */
 	g_vol = ntfs_volume_alloc();
 	if (!g_vol) {
@@ -5007,8 +5033,14 @@ static int mkntfs_redirect(struct mkntfs_options *opts2)
 			goto done;
 		}
 	}
-	if (opts.cluster_size >= 0)
-		g_vol->cluster_size = opts.cluster_size;
+	if (opts.cluster_size > UINT32_MAX) {
+		ntfs_log_error("The cluster size is invalid.  It cannot be "
+				"above the range of a 32-bit number.\n");
+		goto done;
+	}
+	if (opts.cluster_size >= 0) {
+		g_vol->cluster_size = (u32)opts.cluster_size;
+	}
 	/* Length is in unicode characters. */
 	g_vol->upcase_len = ntfs_upcase_build_default(&g_vol->upcase);
 	/* Since Windows 8, there is a $Info stream in $UpCase */

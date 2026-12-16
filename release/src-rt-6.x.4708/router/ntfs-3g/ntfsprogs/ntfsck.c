@@ -194,19 +194,20 @@ static int assert_u32_less(u32 val1, u32 val2, const char *name)
 static BOOL verify_boot_sector(struct ntfs_device *dev, ntfs_volume *rawvol)
 {
 	u8 buf[512];
-	NTFS_BOOT_SECTOR *ntfs_boot = (NTFS_BOOT_SECTOR *)&buf;
+	NTFS_BOOT_SECTOR *ntfs_boot = (NTFS_BOOT_SECTOR *)buf;
 	//u32 bytes_per_cluster;
 
 	current_mft_record = 9;
 
-	if (ntfs_pread(dev, 0, sizeof(buf), buf) != sizeof(buf)) {
+	if (ntfs_pread(dev, 0, sizeof(buf), ntfs_boot) != sizeof(buf)) {
 		check_failed("Failed to read boot sector.\n");
 		return 1;
 	}
 
-	if ((buf[0]!=0xeb) ||
-			((buf[1]!=0x52) && (buf[1]!=0x5b)) ||
-			(buf[2]!=0x90)) {
+	if ((ntfs_boot->jump[0]!=0xeb) ||
+			((ntfs_boot->jump[1]!=0x52) &&
+			(ntfs_boot->jump[1]!=0x5b)) ||
+			(ntfs_boot->jump[2]!=0x90)) {
 		check_failed("Boot sector: Bad jump.\n");
 	}
 	if (ntfs_boot->oem_id != magicNTFS) {
@@ -226,7 +227,7 @@ static BOOL verify_boot_sector(struct ntfs_device *dev, ntfs_volume *rawvol)
 
 	// Initialize some values into rawvol. We will need those later.
 	rawvol->dev = dev;
-	ntfs_boot_sector_parse(rawvol, (NTFS_BOOT_SECTOR *)buf);
+	ntfs_boot_sector_parse(rawvol, ntfs_boot);
 
 	return 0;
 }
@@ -351,7 +352,7 @@ static VCN get_last_vcn(runlist *rl)
 	return res;
 }
 
-static u32 mft_bitmap_records;
+static s64 mft_bitmap_records;
 static u8 *mft_bitmap_buf;
 
 /**
@@ -362,7 +363,7 @@ static u8 *mft_bitmap_buf;
 static int mft_bitmap_load(ntfs_volume *rawvol)
 {
 	VCN vcn;
-	u32 mft_bitmap_length;
+	s64 mft_bitmap_length;
 
 	vcn = get_last_vcn(mft_bitmap_rl);
 	if (vcn<=LCN_EINVAL) {
@@ -372,12 +373,16 @@ static int mft_bitmap_load(ntfs_volume *rawvol)
 	}
 
 	mft_bitmap_length = vcn * rawvol->cluster_size;
+	if (mft_bitmap_length > SIZE_MAX) {
+		mft_bitmap_buf = NULL;
+		goto error;
+	}
 	mft_bitmap_records = 8 * mft_bitmap_length * rawvol->cluster_size /
 		rawvol->mft_record_size;
 
 	//printf("sizes: %d, %d.\n", mft_bitmap_length, mft_bitmap_records);
 
-	mft_bitmap_buf = (u8*)ntfs_malloc(mft_bitmap_length);
+	mft_bitmap_buf = (u8*)ntfs_malloc((size_t)mft_bitmap_length);
 	if (!mft_bitmap_buf)
 		goto error;
 	if (ntfs_rl_pread(rawvol, mft_bitmap_rl, 0, mft_bitmap_length,
@@ -792,7 +797,7 @@ static int reset_dirty(ntfs_volume *vol)
 {
 	le16 flags;
 
-	if (!(vol->flags | VOLUME_IS_DIRTY))
+	if (!(vol->flags & VOLUME_IS_DIRTY))
 		return 0;
 
 	ntfs_log_verbose("Resetting dirty flag.\n");

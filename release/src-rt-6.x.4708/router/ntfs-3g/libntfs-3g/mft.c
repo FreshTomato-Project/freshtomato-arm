@@ -89,8 +89,8 @@ int ntfs_mft_records_read(const ntfs_volume *vol, const MFT_REF mref,
 	
 	if (!vol || !vol->mft_na || !b || count < 0) {
 		errno = EINVAL;
-		ntfs_log_perror("%s: b=%p  count=%lld  mft=%llu", __FUNCTION__,
-			b, (long long)count, (unsigned long long)MREF(mref));
+		ntfs_log_perror("%s: count=%lld  mft=%llu", __FUNCTION__,
+			(long long)count, (unsigned long long)MREF(mref));
 		return -1;
 	}
 	m = MREF(mref);
@@ -144,10 +144,11 @@ int ntfs_mft_records_read(const ntfs_volume *vol, const MFT_REF mref,
 int ntfs_mft_records_write(const ntfs_volume *vol, const MFT_REF mref,
 		const s64 count, MFT_RECORD *b)
 {
+	s64 cnt = 0;
 	s64 bw;
 	VCN m;
 	void *bmirr = NULL;
-	int cnt = 0, res = 0;
+	int res = 0;
 
 	if (!vol || !vol->mft_na || vol->mftmirr_size <= 0 || !b || count < 0) {
 		errno = EINVAL;
@@ -268,6 +269,13 @@ int ntfs_mft_record_check(const ntfs_volume *vol, const MFT_REF mref,
 			       (unsigned long long)MREF(mref));
 		goto err_out;
 	}
+	if ((le16_to_cpu(m->usa_ofs) < sizeof(MFT_RECORD_OLD))
+	    || (le16_to_cpu(m->attrs_offset) < le16_to_cpu(m->usa_ofs)
+			+ (u32)le16_to_cpu(m->usa_count) * sizeof(le16))) {
+		ntfs_log_error("Record %llu overlaps its header\n",
+			       (unsigned long long)MREF(mref));
+		goto err_out;
+	}
 
 	a = (ATTR_RECORD *)((char *)m + le16_to_cpu(m->attrs_offset));
 	if (p2n(a) < p2n(m) || (char *)a > (char *)m + vol->mft_record_size) {
@@ -352,7 +360,7 @@ int ntfs_file_record_read(const ntfs_volume *vol, const MFT_REF mref,
 
 	if (!vol || !mrec) {
 		errno = EINVAL;
-		ntfs_log_perror("%s: mrec=%p", __FUNCTION__, mrec);
+		ntfs_log_perror("%s", __FUNCTION__);
 		return -1;
 	}
 	
@@ -405,7 +413,7 @@ int ntfs_mft_record_layout(const ntfs_volume *vol, const MFT_REF mref,
 
 	if (!vol || !mrec) {
 		errno = EINVAL;
-		ntfs_log_perror("%s: mrec=%p", __FUNCTION__, mrec);
+		ntfs_log_perror("%s", __FUNCTION__);
 		return -1;
 	}
 	/* Aligned to 2-byte boundary. */
@@ -545,14 +553,14 @@ static int ntfs_is_mft(ntfs_inode *ni)
  * error code.  An error code of ENOSPC means that there are no free mft
  * records in the currently initialized mft bitmap.
  */
-static int ntfs_mft_bitmap_find_free_rec(ntfs_volume *vol, ntfs_inode *base_ni)
+static s64 ntfs_mft_bitmap_find_free_rec(ntfs_volume *vol, ntfs_inode *base_ni)
 {
+	s64 size;
 	s64 pass_end, ll, data_pos, pass_start, ofs, bit;
+	s64 ret = -1;
 	ntfs_attr *mftbmp_na;
 	u8 *buf, *byte;
-	unsigned int size;
 	u8 pass, b;
-	int ret = -1;
 
 	ntfs_log_enter("Entering\n");
 	
@@ -595,10 +603,10 @@ static int ntfs_mft_bitmap_find_free_rec(ntfs_volume *vol, ntfs_inode *base_ni)
 			"pass_end 0x%llx, data_pos 0x%llx.\n", pass,
 			(long long)pass_start, (long long)pass_end,
 			(long long)data_pos);
-#ifdef DEBUG
+
 	byte = NULL;
 	b = 0;
-#endif
+
 	/* Loop until a free mft record is found. */
 	for (; pass <= 2; size = PAGE_SIZE) {
 		/* Cap size to pass_end. */
@@ -618,9 +626,10 @@ static int ntfs_mft_bitmap_find_free_rec(ntfs_volume *vol, ntfs_inode *base_ni)
 			size = ll << 3;
 			bit = data_pos & 7;
 			data_pos &= ~7ull;
-			ntfs_log_debug("Before inner for loop: size 0x%x, "
+			ntfs_log_debug("Before inner for loop: size 0x%llx, "
 					"data_pos 0x%llx, bit 0x%llx, "
-					"*byte 0x%hhx, b %u.\n", size,
+					"*byte 0x%hhx, b %u.\n",
+					(long long)size,
 					(long long)data_pos, (long long)bit,
 					(u8) (byte ? *byte : -1), b);
 			for (; bit < size && data_pos + bit < pass_end;
@@ -638,16 +647,17 @@ static int ntfs_mft_bitmap_find_free_rec(ntfs_volume *vol, ntfs_inode *base_ni)
 					continue;
 				
 				/* Note: ffz() result must be zero based. */
-				b = ntfs_ffz((unsigned long)*byte);
+				b = ntfs_ffz((unsigned int)*byte);
 				if (b < 8 && b >= (bit & 7)) {
 					free(buf);
 					ret = data_pos + (bit & ~7ull) + b;
 					goto leave;
 				}
 			}
-			ntfs_log_debug("After inner for loop: size 0x%x, "
+			ntfs_log_debug("After inner for loop: size 0x%llx, "
 					"data_pos 0x%llx, bit 0x%llx, "
-					"*byte 0x%hhx, b %u.\n", size,
+					"*byte 0x%hhx, b %u.\n",
+					(long long)size,
 					(long long)data_pos, (long long)bit,
 					(u8) (byte ? *byte : -1), b);
 			data_pos += size;
@@ -1601,12 +1611,9 @@ found_free_rec:
 	ni->creation_time = ni->last_data_change_time =
 			ni->last_mft_change_time =
 			ni->last_access_time = ntfs_current_time();
-	/* Update the default mft allocation position if it was used. */
-	if (!base_ni)
-		vol->mft_data_pos = bit + 1;
 	/* Return the opened, allocated inode of the allocated mft record. */
 	ntfs_log_error("allocated %sinode %lld\n",
-			base_ni ? "extent " : "", (long long)bit);
+			"extent ", (long long)bit);
 out:
 	ntfs_log_leave("\n");	
 	return ni;
@@ -1972,7 +1979,8 @@ int ntfs_mft_record_free(ntfs_volume *vol, ntfs_inode *ni)
 	u16 seq_no;
 	le16 old_seq_no;
 
-	ntfs_log_trace("Entering for inode 0x%llx.\n", (long long) ni->mft_no);
+	ntfs_log_trace("Entering for inode 0x%llx.\n",
+		(long long) (ni ? ni->mft_no : 0));
 
 	if (!vol || !vol->mftbmp_na || !ni) {
 		errno = EINVAL;

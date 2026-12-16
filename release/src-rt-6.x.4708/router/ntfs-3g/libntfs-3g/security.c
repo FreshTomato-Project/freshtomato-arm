@@ -287,10 +287,12 @@ int ntfs_sid_to_mbs_size(const SID *sid)
  */
 char *ntfs_sid_to_mbs(const SID *sid, char *sid_str, size_t sid_str_size)
 {
-	u64 u;
-	le32 leauth;
+	size_t cnt;
 	char *s;
-	int i, j, cnt;
+	u64 u;
+	int i;
+	int j;
+	le32 leauth;
 
 	/*
 	 * No need to check @sid if !@sid_str since ntfs_sid_to_mbs_size() will
@@ -302,9 +304,11 @@ char *ntfs_sid_to_mbs(const SID *sid, char *sid_str, size_t sid_str_size)
 	}
 	/* Allocate string if not provided. */
 	if (!sid_str) {
-		cnt = ntfs_sid_to_mbs_size(sid);
-		if (cnt < 0)
+		const int mbs_size = ntfs_sid_to_mbs_size(sid);
+		if (mbs_size < 0) {
 			return NULL;
+		}
+		cnt = (size_t)mbs_size;
 		s = (char*)ntfs_malloc(cnt);
 		if (!s)
 			return s;
@@ -366,7 +370,7 @@ void ntfs_generate_guid(GUID *guid)
 	u8 *p = (u8 *)guid;
 
 	/* this is called at most once from mkntfs */
-	srandom(time((time_t*)NULL) ^ (getpid() << 16));
+	srandom((unsigned int)(time((time_t*)NULL) ^ (getpid() << 16)));
 	for (i = 0; i < sizeof(GUID); i++) {
 		p[i] = (u8)(random() & 0xFF);
 		if (i == 7)
@@ -475,8 +479,8 @@ static int entersecurity_stuff(ntfs_volume *vol, off_t offs)
  */
 
 static int entersecurity_data(ntfs_volume *vol,
-			const SECURITY_DESCRIPTOR_RELATIVE *attr, s64 attrsz,
-			le32 hash, le32 keyid, off_t offs, int gap)
+			const SECURITY_DESCRIPTOR_RELATIVE *attr, int attrsz,
+			le32 hash, le32 keyid, off_t offs, unsigned int gap)
 {
 	int res;
 	int written1;
@@ -618,7 +622,7 @@ static int entersecurity_indexes(ntfs_volume *vol, s64 attrsz,
  */
 
 static le32 entersecurityattr(ntfs_volume *vol,
-			const SECURITY_DESCRIPTOR_RELATIVE *attr, s64 attrsz,
+			const SECURITY_DESCRIPTOR_RELATIVE *attr, int attrsz,
 			le32 hash)
 {
 	union {
@@ -632,7 +636,7 @@ static le32 entersecurityattr(ntfs_volume *vol,
 	le32 keyid;
 	u32 newkey;
 	off_t offs;
-	int gap;
+	unsigned int gap;
 	int size;
 	BOOL found;
 	struct SII *psii;
@@ -770,7 +774,7 @@ static le32 entersecurityattr(ntfs_volume *vol,
 	 */
 
 	if (securid) {
-		gap = (-size) & (ALIGN_SDS_ENTRY - 1);
+		gap = (unsigned int) ((-size) & (ALIGN_SDS_ENTRY - 1));
 		offs += gap + size;
 		if ((offs + attrsz + sizeof(SECURITY_DESCRIPTOR_HEADER) - 1)
 	 	   & ALIGN_SDS_BLOCK) {
@@ -817,7 +821,7 @@ static le32 entersecurityattr(ntfs_volume *vol,
  */
 
 static le32 setsecurityattr(ntfs_volume *vol,
-			const SECURITY_DESCRIPTOR_RELATIVE *attr, s64 attrsz)
+			const SECURITY_DESCRIPTOR_RELATIVE *attr, int attrsz)
 {
 	struct SDH *psdh;	/* this is an image of index (le) */
 	union {
@@ -841,7 +845,7 @@ static le32 setsecurityattr(ntfs_volume *vol,
 	le32 hash;
 	int olderrno;
 
-	hash = ntfs_security_hash(attr,attrsz);
+	hash = ntfs_security_hash(attr, attrsz);
 	oldattr = (char*)NULL;
 	securid = const_cpu_to_le32(0);
 	res = 0;
@@ -880,6 +884,17 @@ static le32 setsecurityattr(ntfs_volume *vol,
 						 - sizeof(SECURITY_DESCRIPTOR_HEADER);
 				else size = 0;
 			   /* if hash is not the same, the key is not present */
+				if (psdh && (size > 0)
+				   && (psdh->keyhash == hash)
+				   && (size != (size_t)attrsz)) {
+					/*
+					 * same hash, but a descriptor of another
+					 * size cannot be the same.  Consider this as a
+					 * collision try next one.
+					 */
+					entry = ntfs_index_next(entry,xsdh);
+					collision = TRUE;
+				} else
 				if (psdh && (size > 0)
 				   && (psdh->keyhash == hash)) {
 					   /* if hash is the same */
@@ -1008,7 +1023,7 @@ static int update_secur_descr(ntfs_volume *vol,
 
 		securid = setsecurityattr(vol,
 			(const SECURITY_DESCRIPTOR_RELATIVE*)newattr,
-			(s64)newattrsz);
+			newattrsz);
 		if (securid) {
 			na = ntfs_attr_open(ni, AT_STANDARD_INFORMATION,
 				AT_UNNAMED, 0);
@@ -1084,7 +1099,7 @@ static int upgrade_secur_desc(ntfs_volume *vol,
 		attrsz = ntfs_attr_size(attr);
 		securid = setsecurityattr(vol,
 			(const SECURITY_DESCRIPTOR_RELATIVE*)attr,
-			(s64)attrsz);
+			attrsz);
 		if (securid) {
 			na = ntfs_attr_open(ni, AT_STANDARD_INFORMATION,
 				AT_UNNAMED, 0);
@@ -1261,7 +1276,7 @@ static BOOL groupmember(struct SECURITY_CONTEXT *scx, uid_t uid, gid_t gid)
 	char c;
 	int matched;
 	BOOL ismember;
-	int got;
+	ssize_t got;
 	char *p;
 	gid_t grp;
 	pid_t tid;
@@ -1564,20 +1579,23 @@ static void resize_cache(struct SECURITY_CONTEXT *scx,
 /*
  *	Enter uid, gid and mode into cache, if possible
  *
- *	returns the updated or created cache entry,
- *	or NULL if not possible (typically if there is no
- *		security id associated)
+ *      Returns 0 on success and non-0 on error. If successful, then the
+ *      updated or created cache entry is placed in in *out_permissions,
+ *      may be NULL if not possible (typically if there is no security
+ *      id associated)
  */
 
-#if POSIXACLS
-static struct CACHED_PERMISSIONS *enter_cache(struct SECURITY_CONTEXT *scx,
+__attribute__ ((warn_unused_result))
+static int enter_cache(struct SECURITY_CONTEXT *scx,
 		ntfs_inode *ni, uid_t uid, gid_t gid,
-		struct POSIX_SECURITY *pxdesc)
+#if POSIXACLS
+		struct POSIX_SECURITY *pxdesc,
 #else
-static struct CACHED_PERMISSIONS *enter_cache(struct SECURITY_CONTEXT *scx,
-		ntfs_inode *ni, uid_t uid, gid_t gid, mode_t mode)
+		mode_t mode,
 #endif
+		struct CACHED_PERMISSIONS **out_permissions)
 {
+	int res = 0;
 	struct CACHED_PERMISSIONS *cacheentry;
 	struct CACHED_PERMISSIONS *cacheblock;
 	struct PERMISSIONS_CACHE *pcache;
@@ -1620,6 +1638,7 @@ static struct CACHED_PERMISSIONS *enter_cache(struct SECURITY_CONTEXT *scx,
 				} else {
 					cacheentry->valid = 0;
 					cacheentry = (struct CACHED_PERMISSIONS*)NULL;
+					goto out;
 				}
 				cacheentry->mode = pxdesc->mode & 07777;
 			} else
@@ -1646,6 +1665,10 @@ static struct CACHED_PERMISSIONS *enter_cache(struct SECURITY_CONTEXT *scx,
 				cacheblock = (struct CACHED_PERMISSIONS*)
 					malloc(sizeof(struct CACHED_PERMISSIONS)
 						<< CACHE_PERMISSIONS_BITS);
+				if (!cacheblock) {
+					res = -1;
+					goto out;
+				}
 				pcache->cachetable[index1] = cacheblock;
 				for (i=0; i<(1 << CACHE_PERMISSIONS_BITS); i++)
 					cacheblock[i].valid = 0;
@@ -1664,6 +1687,7 @@ static struct CACHED_PERMISSIONS *enter_cache(struct SECURITY_CONTEXT *scx,
 						} else {
 							cacheentry->valid = 0;
 							cacheentry = (struct CACHED_PERMISSIONS*)NULL;
+							goto out;
 						}
 						cacheentry->mode = pxdesc->mode & 07777;
 					} else
@@ -1720,7 +1744,12 @@ static struct CACHED_PERMISSIONS *enter_cache(struct SECURITY_CONTEXT *scx,
 		}
 #endif
 	}
-	return (cacheentry);
+out:
+	if (!res && out_permissions) {
+		*out_permissions = (cacheentry);
+	}
+
+	return res;
 }
 
 /*
@@ -1803,8 +1832,8 @@ static char *retrievesecurityattr(ntfs_volume *vol, SII_INDEX_KEY id)
 		le64 all;
 	} realign;
 	int found;
+	int rdsize;
 	size_t size;
-	size_t rdsize;
 	s64 offs;
 	ntfs_inode *ni;
 	ntfs_index_context *xsii;
@@ -1891,7 +1920,9 @@ static char *getsecurityattr(ntfs_volume *vol, ntfs_inode *ni)
 		readallsz = 0;
 		securattr = ntfs_attr_readall(ni, AT_SECURITY_DESCRIPTOR,
 				AT_UNNAMED, 0, &readallsz);
-		if (securattr && !ntfs_valid_descr(securattr, readallsz)) {
+		if (securattr && ((readallsz < 0 || readallsz > UINT_MAX) ||
+			!ntfs_valid_descr(securattr, (unsigned)readallsz)))
+		{
 			ntfs_log_error("Bad security descriptor for inode %lld\n",
 				(long long)ni->mft_no);
 			free(securattr);
@@ -2141,11 +2172,18 @@ static int ntfs_get_perm(struct SECURITY_CONTEXT *scx,
 				}
 				if (test_nino_flag(ni, v3_Extensions)
 				    && (perm >= 0)) {
-					enter_cache(scx, ni, uid,
-							gid, pxdesc);
+					if (enter_cache(scx, ni, uid,
+							gid, pxdesc, NULL))
+					{
+						perm = -1;
+					}
 				}
 				if (pxdesc) {
-					perm = access_check_posix(scx,pxdesc,request,uid,gid);
+					if (perm >= 0) {
+						perm = access_check_posix(scx,
+							pxdesc, request, uid,
+							gid);
+					}
 					free(pxdesc);
 				}
 				free(securattr);
@@ -2233,8 +2271,17 @@ int ntfs_get_posix_acl(struct SECURITY_CONTEXT *scx, ntfs_inode *ni,
 #endif
 					gid = ntfs_find_group(scx->mapping[MAPGROUPS],gsid);
 					if (pxdesc->tagsset & POSIX_ACL_EXTENSIONS)
-					enter_cache(scx, ni, uid,
-							gid, pxdesc);
+						if (enter_cache(scx, ni, uid,
+							gid, pxdesc, NULL))
+						{
+							if (!cached) {
+								free(pxdesc);
+							}
+
+							pxdesc = (struct
+								POSIX_SECURITY*)
+								NULL;
+						}
 				}
 				free(securattr);
 			} else
@@ -2365,8 +2412,11 @@ static int ntfs_get_perm(struct SECURITY_CONTEXT *scx,
 				}
 				if (test_nino_flag(ni, v3_Extensions)
 				    && (perm >= 0)) {
-					enter_cache(scx, ni, uid,
-							gid, perm);
+					if (enter_cache(scx, ni, uid,
+							gid, perm, NULL))
+					{
+						perm = -1;
+					}
 				}
 				free(securattr);
 			} else {
@@ -2528,13 +2578,19 @@ int ntfs_get_owner_mode(struct SECURITY_CONTEXT *scx,
 					stbuf->st_gid = ntfs_find_group(scx->mapping[MAPGROUPS],gsid);
 					stbuf->st_mode =
 					    (stbuf->st_mode & ~07777) + perm;
+					if (enter_cache(scx, ni, stbuf->st_uid,
+						stbuf->st_gid,
 #if POSIXACLS
-					enter_cache(scx, ni, stbuf->st_uid,
-						stbuf->st_gid, pxdesc);
-					free(pxdesc);
+						pxdesc,
 #else
-					enter_cache(scx, ni, stbuf->st_uid,
-						stbuf->st_gid, perm);
+						perm,
+#endif
+						NULL))
+					{
+						perm = -1;
+					}
+#if POSIXACLS
+					free(pxdesc);
 #endif
 				}
 				free(securattr);
@@ -2617,11 +2673,14 @@ static struct POSIX_SECURITY *inherit_posix(struct SECURITY_CONTEXT *scx,
 					 * if there is a securid
 					 */
 				}
-				if (test_nino_flag(dir_ni, v3_Extensions)) {
-					enter_cache(scx, dir_ni, uid,
-							gid, pxdesc);
+				if (test_nino_flag(dir_ni, v3_Extensions) &&
+					enter_cache(scx, dir_ni, uid, gid,
+						pxdesc, NULL))
+				{
+					/* Error entering permissions into
+					 * cache. Just return NULL. */
 				}
-				if (scx->vol->secure_flags
+				else if (scx->vol->secure_flags
 							& (1 << SECURITY_ACL))
 					pydesc = ntfs_build_inherited_posix(
 						pxdesc, mode,
@@ -3091,11 +3150,20 @@ int ntfs_set_posix_acl(struct SECURITY_CONTEXT *scx, ntfs_inode *ni,
 	struct POSIX_SECURITY *oldpxdesc;
 	struct POSIX_SECURITY *newpxdesc;
 
+	if (size > (INT_MAX * (u64) sizeof(struct POSIX_ACE)) +
+		sizeof(struct POSIX_ACL))
+	{
+		/* 'size' can't be represented as an int without truncation. */
+		errno = ERANGE;
+		return -1;
+	}
+
 	/* get the current pxsec, either from cache or from old attribute  */
 	res = -1;
 	deflt = !strcmp(name,"system.posix_acl_default");
 	if (size)
-		count = (size - sizeof(struct POSIX_ACL)) / sizeof(struct POSIX_ACE);
+		count = (int) ((size - sizeof(struct POSIX_ACL)) /
+			sizeof(struct POSIX_ACE));
 	else
 		count = 0;
 	isdir = (ni->mrec->flags & MFT_RECORD_IS_DIRECTORY) != const_cpu_to_le16(0);
@@ -3195,9 +3263,9 @@ int ntfs_set_ntfs_acl(struct SECURITY_CONTEXT *scx, ntfs_inode *ni,
 	int res;
 
 	res = -1;
-	if ((size > 0)
+	if ((size > 0) && (size <= UINT_MAX)
 	   && !(flags & XATTR_CREATE)
-	   && ntfs_valid_descr(value,size)
+	   && ntfs_valid_descr(value, (unsigned)size)
 	   && (ntfs_attr_size(value) == size)) {
 			/* need copying in order to write */
 		attr = (char*)ntfs_malloc(size);
@@ -4303,7 +4371,8 @@ static int ntfs_default_mapping(struct SECURITY_CONTEXT *scx)
  *		Basic read from a user mapping file on another volume
  */
 
-static int basicread(void *fileid, char *buf, size_t size, off_t offs __attribute__((unused)))
+static ssize_t basicread(void *fileid, char *buf, size_t size,
+		off_t offs __attribute__((unused)))
 {
 	return (read(*(int*)fileid, buf, size));
 }
@@ -4313,7 +4382,7 @@ static int basicread(void *fileid, char *buf, size_t size, off_t offs __attribut
  *		Read from a user mapping file on current NTFS partition
  */
 
-static int localread(void *fileid, char *buf, size_t size, off_t offs)
+static ssize_t localread(void *fileid, char *buf, size_t size, off_t offs)
 {
 	return (ntfs_attr_data_read((ntfs_inode*)fileid,
 			AT_UNNAMED, 0, buf, size, offs));
@@ -4386,7 +4455,8 @@ int ntfs_build_mapping(struct SECURITY_CONTEXT *scx, const char *usermap_path,
 			scx->mapping[MAPUSERS] = usermapping;
 			scx->mapping[MAPGROUPS] = groupmapping;
 		} else
-			ntfs_log_error("There were no valid user or no valid group\n");
+			ntfs_log_error("No valid user or group mappings "
+				"found.\n");
 		/* now we can free the memory copy of input text */
 		/* and rely on internal representation */
 		while (firstitem) {

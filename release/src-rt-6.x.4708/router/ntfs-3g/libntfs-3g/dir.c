@@ -140,7 +140,7 @@ static int inode_cache_compare(const struct CACHED_GENERIC *cached,
 static int inode_cache_inv_compare(const struct CACHED_GENERIC *cached,
 			const struct CACHED_GENERIC *wanted)
 {
-	int len;
+	size_t len;
 	BOOL different;
 	const struct CACHED_INODE *w;
 	const struct CACHED_INODE *c;
@@ -206,8 +206,8 @@ static int lookup_cache_inv_compare(const struct CACHED_GENERIC *cached,
 int ntfs_dir_lookup_hash(const struct CACHED_GENERIC *cached)
 {
 	const unsigned char *name;
-	int count;
-	unsigned int val;
+	size_t count;
+	size_t val;
 
 	name = (const unsigned char*)cached->variable;
 	count = cached->varsize;
@@ -252,7 +252,7 @@ u64 ntfs_inode_lookup_by_name(ntfs_inode *dir_ni,
 	VCN vcn;
 	u64 mref = 0;
 	s64 br;
-	ntfs_volume *vol = dir_ni->vol;
+	ntfs_volume *vol;
 	ntfs_attr_search_ctx *ctx;
 	INDEX_ROOT *ir;
 	INDEX_ENTRY *ie;
@@ -270,6 +270,8 @@ u64 ntfs_inode_lookup_by_name(ntfs_inode *dir_ni,
 		errno = EINVAL;
 		return -1;
 	}
+
+	vol = dir_ni->vol;
 
 	ctx = ntfs_attr_get_search_ctx(dir_ni, NULL);
 	if (!ctx)
@@ -681,8 +683,9 @@ ntfs_inode *ntfs_pathname_to_inode(ntfs_volume *vol, ntfs_inode *parent,
 
 	p = ascii;
 	/* Remove leading /'s. */
-	while (p && *p && *p == PATH_SEP)
+	while (*p == PATH_SEP) {
 		p++;
+	}
 #if CACHE_INODE_SIZE
 	fullname = p;
 	if (p[0] && (p[strlen(p)-1] == PATH_SEP))
@@ -1300,7 +1303,7 @@ skip_index_root:
 		goto dir_err_out;
 	}
 
-	bmp_buf_size = min(bmp_na->data_size - (bmp_pos >> 3), 4096);
+	bmp_buf_size = (int)min(bmp_na->data_size - (bmp_pos >> 3), 4096);
 	bmp = ntfs_malloc(bmp_buf_size);
 	if (!bmp)
 		goto err_out;
@@ -1328,7 +1331,8 @@ find_next_index_buffer:
 		/* Read next chunk from the index bitmap. */
 		bmp_buf_pos = 0;
 		if ((bmp_pos >> 3) + bmp_buf_size > bmp_na->data_size)
-			bmp_buf_size = bmp_na->data_size - (bmp_pos >> 3);
+			bmp_buf_size =
+				(int)(bmp_na->data_size - (bmp_pos >> 3));
 		br = ntfs_attr_pread(bmp_na, bmp_pos >> 3, bmp_buf_size, bmp);
 		if (br != bmp_buf_size) {
 			if (br != -1)
@@ -1830,8 +1834,8 @@ ntfs_inode *ntfs_create_symlink(ntfs_inode *dir_ni, le32 securid,
 		int target_len)
 {
 	if (!target || !target_len) {
-		ntfs_log_error("%s: Invalid argument (%p, %d)\n", __FUNCTION__,
-			       target, target_len);
+		ntfs_log_error("%s: Invalid argument (%d)\n", __FUNCTION__,
+			       target_len);
 		return NULL;
 	}
 	return __ntfs_create(dir_ni, securid, name, name_len, S_IFLNK, 0,
@@ -2337,7 +2341,7 @@ ntfs_inode *ntfs_dir_parent_inode(ntfs_inode *ni)
 
 static int get_dos_name(ntfs_inode *ni, u64 dnum, ntfschar *dosname)
 {
-	size_t outsize = 0;
+	int outsize = 0;
 	int namecount = 0;
 	FILE_NAME_ATTR *fn;
 	ntfs_attr_search_ctx *ctx;
@@ -2389,7 +2393,7 @@ static int get_dos_name(ntfs_inode *ni, u64 dnum, ntfschar *dosname)
 
 static int get_long_name(ntfs_inode *ni, u64 dnum, ntfschar *longname)
 {
-	size_t outsize = 0;
+	int outsize = 0;
 	int namecount = 0;
 	FILE_NAME_ATTR *fn;
 	ntfs_attr_search_ctx *ctx;
@@ -2426,22 +2430,23 @@ static int get_long_name(ntfs_inode *ni, u64 dnum, ntfschar *longname)
 		/* if not found search for POSIX names */
 	if (!outsize) {
 		ntfs_attr_reinit_search_ctx(ctx);
-	while (!ntfs_attr_lookup(AT_FILE_NAME, AT_UNNAMED, 0, CASE_SENSITIVE,
-			0, NULL, 0, ctx)) {
-		/* We know this will always be resident. */
-		fn = (FILE_NAME_ATTR*)((u8*)ctx->attr +
-				le16_to_cpu(ctx->attr->value_offset));
+		while (!ntfs_attr_lookup(AT_FILE_NAME, AT_UNNAMED, 0,
+				CASE_SENSITIVE, 0, NULL, 0, ctx)) {
+			/* We know this will always be resident. */
+			fn = (FILE_NAME_ATTR*)((u8*)ctx->attr +
+					le16_to_cpu(ctx->attr->value_offset));
 
-		if ((fn->file_name_type == FILE_NAME_POSIX)
-		    && (MREF_LE(fn->parent_directory) == dnum)) {
+			if ((fn->file_name_type == FILE_NAME_POSIX)
+			    && (MREF_LE(fn->parent_directory) == dnum)) {
 				/*
 				 * Found a POSIX name for the entry
 				 * copy name
 				 */
-			outsize = fn->file_name_length;
-			memcpy(longname,fn->file_name,outsize*sizeof(ntfschar));
+				outsize = fn->file_name_length;
+				memcpy(longname, fn->file_name,
+					outsize * sizeof(ntfschar));
+			}
 		}
-	}
 	}
 	ntfs_attr_put_search_ctx(ctx);
 	return (outsize);
@@ -2530,7 +2535,10 @@ static int set_namespace(ntfs_inode *ni, ntfs_inode *dir_ni,
 			icx = ntfs_index_ctx_get(dir_ni, NTFS_INDEX_I30, 4);
 			if (icx) {
 				lkup = ntfs_index_lookup((char*)fn, len, icx);
-				if (!lkup && icx->data && icx->data_len) {
+					/* the key has to be a full file name */
+				if (!lkup && icx->data
+				    && (icx->data_len >= (int)offsetof(
+						FILE_NAME_ATTR, file_name))) {
 					fnx = (FILE_NAME_ATTR*)icx->data;
 					ret = fn->file_name_type;
 					fn->file_name_type = nametype;

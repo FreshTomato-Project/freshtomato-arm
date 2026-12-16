@@ -74,6 +74,7 @@
 /* #include "version.h" */
 #include "logging.h"
 #include "misc.h"
+#include "support.h"
 
 const char *ntfs_bugs = "Developers' email address: " NTFS_DEV_LIST "\n";
 const char *ntfs_gpl = "This program is free software, released under the GNU "
@@ -405,7 +406,7 @@ int utils_parse_size(const char *value, s64 *size, BOOL scale)
 int utils_parse_range(const char *string, s64 *start, s64 *finish, BOOL scale)
 {
 	s64 a, b;
-	char *middle;
+	const char *middle;
 
 	if (!string || !start || !finish) {
 		errno = EINVAL;
@@ -975,6 +976,9 @@ struct mft_search_ctx * mft_get_search_ctx(ntfs_volume *vol)
 	}
 
 	ctx = (struct mft_search_ctx*)calloc(1, sizeof *ctx);
+	if (!ctx) {
+		return NULL;
+	}
 
 	ctx->mft_num = -1;
 	ctx->vol = vol;

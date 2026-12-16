@@ -1,7 +1,7 @@
 %global bpf_supported_arches aarch64 x86_64 ppc64le riscv64 s390x
 Summary: An alternate POSIX capabilities library
 Name: libcap-ng
-Version: 0.9.6
+Version: 1.0
 Release: 1%{?dist}
 License: LGPL-2.0-or-later
 URL: https://github.com/stevegrubb/libcap-ng
@@ -131,5 +131,5 @@ make check
 %endif
 
 %changelog
-* Wed Sep 09 2026 Steve Grubb <sgrubb@redhat.com> 0.9.6-1
+* Tue Dec 01 2026 Steve Grubb <sgrubb@redhat.com> 1.0-1
 - New upstream release

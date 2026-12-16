@@ -26,6 +26,7 @@
 #define TEST_ACCESS_NR		1008
 #define TEST_CAPSET_NR		1009
 #define TEST_ID_NR		1010
+#define TEST_COMPAT_CAPSET_NR	185
 #define TEST_ERESTARTSYS	512
 
 static const char *const id_calls[] = {
@@ -116,15 +117,23 @@ char *json_escape(const char *input)
  * @target: caller-owned startup or operational reason to replace.
  * @syscall_nr: synthetic syscall number.
  *
- * Returns no value; replaces the reason with allocated text or NULL.
+ * Returns 0, or -1 with *target NULL when reason_alloc_fails is set or the
+ * allocation really fails.
  */
-void update_reason_to(char **target, int syscall_nr)
+static int reason_alloc_fails;
+
+int update_reason_to(char **target, int syscall_nr)
 {
 	const char *name = syscall_name_from_nr(syscall_nr);
 
 	free(*target);
-	if (asprintf(target, "Used by %s", name ? name : "unknown") < 0)
+	*target = NULL;
+	if (reason_alloc_fails ||
+	    asprintf(target, "Used by %s", name ? name : "unknown") < 0) {
 		*target = NULL;
+		return -1;
+	}
+	return 0;
 }
 
 int cap_required_union(const struct cap_check *check)
@@ -163,6 +172,7 @@ static void emit_check(int cap, int syscall_nr, int result)
 		.result = result,
 		.syscall_nr = syscall_nr,
 		.event_type = CAP_EVENT_CHECK,
+		.targ_ns_inum = 100,
 	};
 
 	if (handle_cap_event(NULL, &event, sizeof(event)) != 0)
@@ -193,17 +203,37 @@ static void emit_capset(__s64 result, __u64 effective, __u64 permitted,
 		.capset_permitted = permitted,
 		.capset_inheritable = inheritable,
 		.event_type = CAP_EVENT_CAPSET,
+		.targ_ns_inum = 100,
 	};
 
 	if (handle_cap_event(NULL, &event, sizeof(event)) != 0)
 		fail("capset event was rejected");
 }
 
+/* Emit an authenticated successful capset from the initial process. */
+static void emit_initial_capset(int syscall_nr)
+{
+	struct cap_event event = {
+		.pid = 1234,
+		.syscall_nr = syscall_nr,
+		.event_type = CAP_EVENT_CAPSET,
+		.targ_ns_inum = 100,
+	};
+
+	if (handle_cap_event(NULL, &event, sizeof(event)) != 0)
+		fail("initial capset event was rejected");
+}
+
 static void setup_events(void)
 {
 	int i;
 
+	free_cap_checks();
 	memset(&state, 0, sizeof(state));
+	state.baseline_user_ns_inum = 100;
+	state.observation.exec_confirmed = true;
+	state.observation.target_exited = true;
+	state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
 	state.app.exe = "/usr/bin/outcome-target";
 	state.app.pid = 1234;
 	state.app.prog_type = ELF;
@@ -505,21 +535,29 @@ static void test_optional_setpcap(void)
 		.result = 1,
 		.syscall_nr = TEST_CAPSET_NR,
 		.event_type = CAP_EVENT_CHECK,
+		.targ_ns_inum = 100,
 		.capset_inh_optional = 1,
 	};
 	struct cap_check *check;
 	char *output;
 
+	free_cap_checks();
 	memset(&state, 0, sizeof(state));
+	state.baseline_user_ns_inum = 100;
 	state.app.exe = "/usr/bin/capset-target";
+	state.observation.exec_confirmed = true;
+	state.observation.target_exited = true;
+	state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
 	state.app.pid = event.pid;
-	state.app.capset_nr = TEST_CAPSET_NR;
 	state.baseline_user_ns_inum = 100;
 	check = &state.app.checks[CAP_SETPCAP];
 
 	handle_cap_event(NULL, &event, sizeof(event));
-	if (!state.capset_observed || cap_total_checks(check) != 0)
-		fail("Optional SETPCAP check polluted accounting or lost phase");
+	if (state.capset_observed || cap_total_checks(check) != 0)
+		fail("Unproven capset check polluted accounting or changed phase");
+	emit_initial_capset(TEST_COMPAT_CAPSET_NR);
+	if (!state.capset_observed)
+		fail("Authenticated compat capset did not change phase");
 
 	/* The same optional probe from a child is harmless, even if denied. */
 	event.pid++;
@@ -539,9 +577,7 @@ static void test_optional_setpcap(void)
 		fail("Non-optional SETPCAP use was suppressed");
 
 	/* Optional use must not erase an explicit successful capset request. */
-	free(check->reason);
-	free(check->op_reason);
-	memset(check, 0, sizeof(*check));
+	free_cap_check(check);
 	state.foreign_target_ns_observed = false;
 	emit_capset(0, 1ULL << CAP_SETPCAP, 1ULL << CAP_SETPCAP, 0);
 	if (!cap_is_capset_only(CAP_SETPCAP))
@@ -561,7 +597,9 @@ static void test_event_reasons(void)
 {
 	struct cap_check *check = &state.app.checks[CAP_CHOWN];
 
+	free_cap_checks();
 	memset(&state, 0, sizeof(state));
+	state.baseline_user_ns_inum = 100;
 	state.app.pid = 1234;
 	emit_check(CAP_CHOWN, TEST_OPENAT_NR, 1);
 	state.capset_observed = true;
@@ -569,8 +607,73 @@ static void test_event_reasons(void)
 	if (!check->reason || strcmp(check->reason, "Used by openat") ||
 	    !check->op_reason || strcmp(check->op_reason, "Used by ioctl"))
 		fail("Startup and operational reasons were not kept separate");
-	free(check->reason);
-	free(check->op_reason);
+	free_cap_check(check);
+}
+
+/* Start a complete observation so only the event under test can taint it. */
+static void reset_complete_observation(void)
+{
+	free_cap_checks();
+	memset(&state, 0, sizeof(state));
+	state.baseline_user_ns_inum = 100;
+	state.app.pid = 1234;
+	state.observation.exec_confirmed = true;
+	state.observation.target_exited = true;
+	state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
+}
+
+/*
+ * test_unknown_capability - capabilities newer than the build are not lost.
+ *
+ * Returns no value; fails if a check or capset bit above CAP_LAST_CAP
+ * leaves the collection reported as complete.
+ */
+static void test_unknown_capability(void)
+{
+#if CAP_LAST_CAP < 63
+	reset_complete_observation();
+	emit_check(CAP_LAST_CAP, TEST_OPENAT_NR, 1);
+	if (audit_collection_reason() ||
+	    state.app.checks[CAP_LAST_CAP].granted != 1)
+		fail("Highest known capability was not recorded normally");
+	emit_check(CAP_LAST_CAP + 1, TEST_OPENAT_NR, 1);
+	if (!audit_collection_reason() ||
+	    strcmp(audit_collection_reason(), "observations_lost"))
+		fail("Unknown capability check left collection complete");
+
+	reset_complete_observation();
+	emit_capset(0, 0, 1ULL << (CAP_LAST_CAP + 1), 0);
+	if (!audit_collection_reason() ||
+	    strcmp(audit_collection_reason(), "observations_lost"))
+		fail("Unknown capset bit left collection complete");
+	if (state.app.capset.successful_calls != 1)
+		fail("capset with an unknown bit was not otherwise recorded");
+#endif
+}
+
+/*
+ * test_lost_reason - a reason that cannot be recorded is lost evidence.
+ *
+ * Returns no value; fails if an allocation failure while recording a
+ * capability's reason leaves the collection reported as complete.
+ */
+static void test_lost_reason(void)
+{
+	reset_complete_observation();
+	emit_check(CAP_CHOWN, TEST_OPENAT_NR, 1);
+	if (audit_collection_reason())
+		fail("Recorded reason made the collection incomplete");
+
+	reset_complete_observation();
+	reason_alloc_fails = 1;
+	emit_check(CAP_CHOWN, TEST_OPENAT_NR, 1);
+	reason_alloc_fails = 0;
+	if (state.app.checks[CAP_CHOWN].granted != 1 ||
+	    state.app.checks[CAP_CHOWN].reason)
+		fail("Lost reason changed the recorded check");
+	if (!audit_collection_reason() ||
+	    strcmp(audit_collection_reason(), "observations_lost"))
+		fail("Lost reason left collection complete");
 }
 
 /* Emit the completion of a keepcaps prctl on a selected target thread. */
@@ -590,21 +693,17 @@ static void emit_keepcaps(__u32 tid, int enabled, __s64 ret)
 /* Free diagnostic storage so repeated synthetic runs also test ownership. */
 static void reset_keepcaps_test(void)
 {
-	int cap;
-
 	if (state.keepcaps_windows)
 		fail("Test leaked a keepcaps window");
-	for (cap = 0; cap <= CAP_LAST_CAP; cap++) {
-		free(state.app.checks[cap].reason);
-		free(state.app.checks[cap].op_reason);
-		free(state.app.checks[cap].denied_syscalls);
-		free(state.app.checks[cap].outcomes);
-	}
+	free_cap_checks();
 	memset(&state, 0, sizeof(state));
+	state.baseline_user_ns_inum = 100;
 	state.app.pid = 1234;
 	state.app.exe = "/usr/bin/keepcaps-target";
+	state.observation.exec_confirmed = true;
+	state.observation.target_exited = true;
+	state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
 	state.app.prog_type = ELF;
-	state.app.capset_nr = TEST_CAPSET_NR;
 }
 
 /* Model capng_change_id's temporary set, ID changes, then final capset. */
@@ -614,6 +713,7 @@ static void test_keepcaps_transition(void)
 		.pid = 1234,
 		.syscall_nr = TEST_CAPSET_NR,
 		.event_type = CAP_EVENT_CAPSET,
+		.targ_ns_inum = 100,
 		.capset_permitted = (1ULL << CAP_SETGID) |
 			(1ULL << CAP_SETUID) | (1ULL << CAP_NET_BIND_SERVICE),
 	};
@@ -715,13 +815,14 @@ static void test_keepcaps_scope(void)
 		.syscall_nr = TEST_ID_NR,
 		.result = 1,
 		.event_type = CAP_EVENT_CHECK,
+		.targ_ns_inum = 100,
 	};
 	size_t i;
 
 	reset_keepcaps_test();
 	/* The ordinary capset-only case must keep genuine operational use. */
 	emit_check(CAP_SETUID, TEST_ID_NR, 1);
-	emit_check(CAP_SETPCAP, TEST_CAPSET_NR, 1);
+	emit_initial_capset(TEST_CAPSET_NR);
 	emit_check(CAP_SETUID, TEST_ID_NR, 1);
 	if (state.app.checks[CAP_SETUID].granted != 1 ||
 	    state.app.checks[CAP_SETUID].op_granted != 1)
@@ -808,6 +909,61 @@ static void test_keepcaps_incomplete(void)
 	reset_keepcaps_test();
 }
 
+static struct cap_event display_event;
+
+static void emit_display_event(void)
+{
+	handle_cap_event(NULL, &display_event, sizeof(display_event));
+}
+
+static void test_report_scope(void)
+{
+	const char *scopes[] = { "baseline", "foreign", "unknown" };
+	int kind, scope;
+	char *output;
+
+	for (kind = 0; kind < 2; kind++) {
+		for (scope = 0; scope < 3; scope++) {
+			free_cap_checks();
+			memset(&state, 0, sizeof(state));
+			state.app.exe = "/tmp/scope-target";
+			state.baseline_user_ns_inum = 100;
+			state.observation.exec_confirmed = true;
+			state.observation.target_exited = true;
+			state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
+			display_event = (struct cap_event) {
+				.event_type = kind ? CAP_EVENT_CAPSET : CAP_EVENT_CHECK,
+				.capability = CAP_NET_BIND_SERVICE,
+				.result = 1,
+				.capset_inheritable = 1ULL << CAP_NET_BIND_SERVICE,
+				.targ_ns_inum = scope == 0 ? 100 : scope == 1 ? 200 : 0,
+			};
+			emit_display_event();
+			if (strcmp(audit_namespace_scope(), scopes[scope]) ||
+			    !!audit_recommendation_reason() != (scope != 0))
+				fail("Report eligibility lost namespace scope");
+			output = capture_output(output_json, STDOUT_FILENO);
+			expect_text(output, scopes[scope]);
+			expect_text(output, scope ? "\"recommendations_eligible\": false" :
+				    "\"recommendations_eligible\": true");
+			free(output);
+			output = capture_output(output_yaml, STDOUT_FILENO);
+			expect_text(output, scopes[scope]);
+			expect_text(output, scope ? "recommendations_eligible: false" :
+				    "recommendations_eligible: true");
+			free(output);
+		}
+	}
+	state.verbose = 1;
+	display_event.event_type = CAP_EVENT_CHECK;
+	memcpy(display_event.comm, "x\n\033[2J", 7);
+	output = capture_output(emit_display_event, STDERR_FILENO);
+	expect_text(output, "comm=x\\x0A\\x1B[2J");
+	if (strstr(output, "comm=x\n"))
+		fail("Verbose task name injected a console line");
+	free(output);
+}
+
 int main(void)
 {
 	test_keepcaps_transition();
@@ -816,6 +972,8 @@ int main(void)
 	test_capset_without_setpcap();
 	test_event_reasons();
 	test_optional_setpcap();
+	test_unknown_capability();
+	test_lost_reason();
 	if (classify_syscall_outcome(0) != SYSCALL_OUTCOME_SUCCESS ||
 	    classify_syscall_outcome(-EPERM) != SYSCALL_OUTCOME_PERMISSION ||
 	    classify_syscall_outcome(-EACCES) != SYSCALL_OUTCOME_PERMISSION ||
@@ -843,6 +1001,7 @@ int main(void)
 		fail("capset payloads were not filtered or classified correctly");
 	test_human_output();
 	test_structured_output();
+	test_report_scope();
 
 	puts("cap-audit syscall outcome tests passed");
 	return 0;

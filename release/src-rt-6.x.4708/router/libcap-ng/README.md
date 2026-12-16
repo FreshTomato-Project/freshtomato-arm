@@ -43,21 +43,24 @@ capabilities, and retain capabilities across a uid change.
 1) Drop all capabilities
    ```c
    capng_clear(CAPNG_SELECT_BOTH);
-   capng_apply(CAPNG_SELECT_BOTH);
+   if (capng_apply(CAPNG_SELECT_BOTH))
+       error();
    ```
 
 2) Keep one capability
    ```c
    capng_clear(CAPNG_SELECT_BOTH);
-   capng_update(CAPNG_ADD, CAPNG_EFFECTIVE|CAPNG_PERMITTED, CAP_CHOWN);
-   capng_apply(CAPNG_SELECT_BOTH);
+   if (capng_update(CAPNG_ADD, CAPNG_EFFECTIVE|CAPNG_PERMITTED, CAP_CHOWN) ||
+       capng_apply(CAPNG_SELECT_BOTH))
+       error();
    ```
 
 3) Keep several capabilities
    ```c
    capng_clear(CAPNG_SELECT_BOTH);
-   capng_updatev(CAPNG_ADD, CAPNG_EFFECTIVE|CAPNG_PERMITTED, CAP_SETUID, CAP_SETGID, -1);
-   capng_apply(CAPNG_SELECT_BOTH);
+   if (capng_updatev(CAPNG_ADD, CAPNG_EFFECTIVE|CAPNG_PERMITTED, CAP_SETUID, CAP_SETGID, -1) ||
+       capng_apply(CAPNG_SELECT_BOTH))
+       error();
    ```
 
 4) Check if you have any capabilities
@@ -75,10 +78,15 @@ capabilities, and retain capabilities across a uid change.
 6) Retain capabilities across a uid change
    ```c
    capng_clear(CAPNG_SELECT_BOTH);
-   capng_update(CAPNG_ADD, CAPNG_EFFECTIVE|CAPNG_PERMITTED, CAP_CHOWN);
-   if (capng_change_id(99, 99, CAPNG_DROP_SUPP_GRP | CAPNG_CLEAR_BOUNDING))
+   if (capng_update(CAPNG_ADD, CAPNG_EFFECTIVE|CAPNG_PERMITTED, CAP_CHOWN) ||
+       capng_change_id(99, 99, CAPNG_DROP_SUPP_GRP | CAPNG_CLEAR_BOUNDING))
        error();
    ```
+
+Always check the return values. A failed call can leave the process with
+more or fewer capabilities than intended, which is why the functions that
+stage or apply capabilities are declared warn_unused_result. On failure,
+the safest response is usually to exit.
 
 Now, isn't that a lot simpler? Note that the last example takes about 60 lines
 of code using the older capabilities library. As of the 0.6 release, there is
@@ -94,21 +102,24 @@ Libcap-ng 0.6 and later has python bindings. (Only python3 is supported from 0.8
 1) Drop all capabilities
    ```python
    capng.capng_clear(capng.CAPNG_SELECT_BOTH)
-   capng.capng_apply(capng.CAPNG_SELECT_BOTH)
+   if capng.capng_apply(capng.CAPNG_SELECT_BOTH):
+       error()
    ```
 
 2) Keep one capability
    ```python
    capng.capng_clear(capng.CAPNG_SELECT_BOTH)
-   capng.capng_update(capng.CAPNG_ADD, capng.CAPNG_EFFECTIVE|capng.CAPNG_PERMITTED, capng.CAP_CHOWN)
-   capng.capng_apply(capng.CAPNG_SELECT_BOTH)
+   if (capng.capng_update(capng.CAPNG_ADD, capng.CAPNG_EFFECTIVE|capng.CAPNG_PERMITTED, capng.CAP_CHOWN) or
+           capng.capng_apply(capng.CAPNG_SELECT_BOTH)):
+       error()
    ```
 
 3) Keep several capabilities
    ```python
    capng.capng_clear(capng.CAPNG_SELECT_BOTH)
-   capng.capng_updatev(capng.CAPNG_ADD, capng.CAPNG_EFFECTIVE|capng.CAPNG_PERMITTED, capng.CAP_SETUID, capng.CAP_SETGID, -1)
-   capng.capng_apply(capng.CAPNG_SELECT_BOTH)
+   if (capng.capng_updatev(capng.CAPNG_ADD, capng.CAPNG_EFFECTIVE|capng.CAPNG_PERMITTED, capng.CAP_SETUID, capng.CAP_SETGID, -1) or
+           capng.capng_apply(capng.CAPNG_SELECT_BOTH)):
+       error()
    ```
 
 4) Check if you have any capabilities
@@ -126,8 +137,8 @@ Libcap-ng 0.6 and later has python bindings. (Only python3 is supported from 0.8
 6) Retain capabilities across a uid change
    ```python
    capng.capng_clear(capng.CAPNG_SELECT_BOTH)
-   capng.capng_update(capng.CAPNG_ADD, capng.CAPNG_EFFECTIVE|capng.CAPNG_PERMITTED, capng.CAP_CHOWN)
-   if capng.capng_change_id(99, 99, capng.CAPNG_DROP_SUPP_GRP | capng.CAPNG_CLEAR_BOUNDING) < 0:
+   if (capng.capng_update(capng.CAPNG_ADD, capng.CAPNG_EFFECTIVE|capng.CAPNG_PERMITTED, capng.CAP_CHOWN) or
+           capng.capng_change_id(99, 99, capng.CAPNG_DROP_SUPP_GRP | capng.CAPNG_CLEAR_BOUNDING)):
        error()
    ```
 
@@ -205,6 +216,13 @@ capabilities instead of what the kernel headers said was possible. If that is
 your case, just don't do the "make check" as part of the build process. This
 problem should go away as build roots eventually switch to the 5.0 or later
 kernels.
+
+Optional privileged integration tests live in `tests/privileged/`. They are
+separate from `make check` and exercise real capability transitions, procfs and
+namespace behavior, and live cap-audit BPF events. First run the unprivileged
+preparation step, then explicitly probe and run the selected suites as root.
+See [the maintainer guide](tests/privileged/README.md) for commands, prerequisites,
+build selection, and interpretation of PASS, FAIL, and INCOMPLETE results.
 
 cap-audit
 ---------
@@ -318,7 +336,7 @@ quick check for the tracepoint structs used by cap-audit is:
 
 ```
 bpftool btf dump file /sys/kernel/btf/vmlinux format c |
-grep -E 'struct trace_event_raw_(sys_enter|sys_exit|sched_process_(fork|exec|template))'
+grep -E 'struct trace_event_raw_(sys_enter|sys_exit|sched_process_(fork|exec))'
 ```
 
 `CONFIG_BPF_JIT` is recommended for performance, but it is not required just to
@@ -456,7 +474,10 @@ RECOMMENDATIONS:
     #include <stdlib.h>
     ...
     capng_clear(CAPNG_SELECT_BOTH);
-    capng_updatev(CAPNG_ADD, CAPNG_EFFECTIVE|CAPNG_PERMITTED, CAP_CHOWN, CAP_DAC_READ_SEARCH, CAP_SETGID, CAP_SETUID, CAP_NET_BIND_SERVICE, CAP_NET_ADMIN, CAP_SYS_CHROOT, CAP_SYS_ADMIN, CAP_SYS_RESOURCE, CAP_AUDIT_WRITE, CAP_MAC_ADMIN, -1);
+    if (capng_updatev(CAPNG_ADD, CAPNG_EFFECTIVE|CAPNG_PERMITTED, CAP_CHOWN, CAP_DAC_READ_SEARCH, CAP_SETGID, CAP_SETUID, CAP_NET_BIND_SERVICE, CAP_NET_ADMIN, CAP_SYS_CHROOT, CAP_SYS_ADMIN, CAP_SYS_RESOURCE, CAP_AUDIT_WRITE, CAP_MAC_ADMIN, -1)) {
+	perror("capng_updatev");
+	exit(EXIT_FAILURE);
+    }
     if (capng_change_id(uid, gid, CAPNG_DROP_SUPP_GRP | CAPNG_CLEAR_BOUNDING)) {
 	perror("capng_change_id");
 	exit(EXIT_FAILURE);

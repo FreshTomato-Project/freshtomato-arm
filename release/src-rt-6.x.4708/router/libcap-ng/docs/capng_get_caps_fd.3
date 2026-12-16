@@ -12,7 +12,19 @@ This function will read the file based capabilities stored in extended attribute
 
 .SH "RETURN VALUE"
 
-This returns 0 on success and -1 on failure.
+This returns 0 on success and -1 on failure. If the file has no
+capabilities,
+.I errno
+is set to
+.BR ENODATA .
+If the stored capabilities are malformed,
+.I errno
+is set to
+.BR EINVAL .
+On failure, the previously stored capabilities are left unchanged, so
+callers that inspect several files should call
+.BR capng_clear (3)
+before each one.
 
 .SH "SEE ALSO"
 

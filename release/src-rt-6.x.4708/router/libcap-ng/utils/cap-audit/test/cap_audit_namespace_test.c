@@ -38,12 +38,13 @@ const char *syscall_name_from_nr(int nr)
  * @target: unused diagnostic destination.
  * @syscall_nr: unused syscall number.
  *
- * Returns no value; namespace assertions do not depend on reason text.
+ * Returns 0; namespace assertions do not depend on reason text.
  */
-void update_reason_to(char **target, int syscall_nr)
+int update_reason_to(char **target, int syscall_nr)
 {
 	(void)target;
 	(void)syscall_nr;
+	return 0;
 }
 
 int cap_required_union(const struct cap_check *check)
@@ -126,7 +127,12 @@ static char *analyze_event(__u32 target_ns, int result)
 		.targ_ns_inum = target_ns,
 	};
 
+	/* Release the previous case's evidence before clearing state. */
+	free_cap_checks();
 	memset(&state, 0, sizeof(state));
+	state.observation.exec_confirmed = true;
+	state.observation.target_exited = true;
+	state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
 	state.app.exe = "/usr/bin/validation-target";
 	state.app.pid = 1234;
 	state.app.prog_type = ELF;
@@ -160,13 +166,14 @@ int main(void)
 	char *output;
 
 	output = analyze_event(100, 1);
-	if (!strstr(output, "AmbientCapabilities=sys_admin") ||
+	if (!strstr(output, "    AmbientCapabilities=\n") ||
 	    !strstr(output, "CapabilityBoundingSet=sys_admin"))
 		fail("Baseline namespace recommendation was suppressed");
 	free(output);
 
 	expect_suppressed(analyze_event(200, 1));
 	expect_suppressed(analyze_event(200, 0));
+	expect_suppressed(analyze_event(0, 1));
 
 	puts("cap-audit namespace recommendation tests passed");
 	return 0;

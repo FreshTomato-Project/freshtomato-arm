@@ -1,0 +1,102 @@
+---
+name: Build portability
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+# Optional components are spread across the existing jobs instead of adding
+# jobs: one Fedora build stays minimal (no cap-audit or Python), the other
+# builds cap-audit under ASan and UBSan, and Alpine builds cap-audit and the
+# Python bindings against musl. An ASan-instrumented Python module cannot
+# load into an uninstrumented interpreter, and musl lacks ASan, so Python is
+# covered on Alpine. cap-audit tracing needs privileges CI lacks; building it
+# runs its unprivileged unit tests, including the simulated BPF test.
+# vmlinux.h is generated from the runner kernel's BTF via the read-only /sys.
+# Every job installs the BlueZ headers and requires netcap's Bluetooth support,
+# so a package change cannot silently stop that code from being compiled.
+
+jobs:
+  fedora-rawhide:
+    name: Fedora Rawhide (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - name: "-O2 -g, cap-audit, ASan+UBSan"
+            cflags: "-O2 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+            ldflags: "-fsanitize=address,undefined"
+            configure: "--enable-cap-audit --without-python"
+            packages: "clang llvm bpftool libbpf-devel elfutils-libelf-devel audit-libs-devel libasan libubsan"
+          - name: "-O2 -g -flto"
+            cflags: "-O2 -g -flto"
+            ldflags: ""
+            configure: "--without-python"
+            packages: ""
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test
+        run: |
+          docker run --rm --pull=always --platform linux/amd64 \
+            --security-opt no-new-privileges=true \
+            --env CFLAGS="${{ matrix.cflags }}" \
+            --env LDFLAGS="${{ matrix.ldflags }}" \
+            --env CONFIGURE_FLAGS="${{ matrix.configure }}" \
+            --env EXTRA_PACKAGES="${{ matrix.packages }}" \
+            --env ASAN_OPTIONS="detect_leaks=1" \
+            --env UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+            --volume "$GITHUB_WORKSPACE:/work" \
+            --workdir /work \
+            fedora:rawhide \
+            sh -euxc '
+              dnf -y --setopt=install_weak_deps=False install \
+                gcc make autoconf automake libtool \
+                pkgconf-pkg-config kernel-headers libattr-devel \
+                bluez-libs-devel $EXTRA_PACKAGES
+
+              ./autogen.sh
+              ./configure $CONFIGURE_FLAGS
+              grep -q "define HAVE_NETCAP_BLUETOOTH 1" config.h
+              make -j8
+              make -j8 check
+            '
+
+  alpine-musl:
+    name: Alpine edge (musl, x86_64, cap-audit, Python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test
+        run: |
+          docker run --rm --pull=always --platform linux/amd64 \
+            --security-opt no-new-privileges=true \
+            --volume "$GITHUB_WORKSPACE:/work" \
+            --workdir /work \
+            alpine:edge \
+            sh -euxc '
+              apk add --no-cache \
+                build-base autoconf automake libtool \
+                linux-headers pkgconf coreutils \
+                clang llvm bpftool libbpf-dev elfutils-dev audit-dev \
+                zlib-dev python3-dev py3-setuptools swig bluez-dev
+
+              ./autogen.sh
+              ./configure --enable-cap-audit --with-python3
+              grep -q "define HAVE_NETCAP_BLUETOOTH 1" config.h
+              make -j8
+              make -j8 check
+            '

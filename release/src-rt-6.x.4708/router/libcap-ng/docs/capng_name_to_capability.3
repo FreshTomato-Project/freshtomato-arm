@@ -10,6 +10,20 @@ int capng_name_to_capability(const char *name);
 
 capng_name_to_capability will take the string being passed and look it up to see what its integer value would be. The string being input is the same name as the define in linux/capability.h with the CAP_ prefix removed. The string case does not matter. The integer that is output is the same as the define would be from linux/capability.h. This is useful for taking string input and converting to something that can be used with capng_update.
 
+Starting with libcap-ng 1.0, a name of the form
+.B cap_\fIN\fP,
+where
+.I N
+is a decimal number below 64, is also accepted and returns
+.IR N .
+This is the form
+.BR capng_capability_to_name (3)
+uses for capabilities that are newer than libcap-ng's name table, so every
+name it returns can be converted back. The number is not checked against the
+running kernel; use
+.BR capng_last_cap (3)
+for that.
+
 .SH "RETURN VALUE"
 
 This returns a negative number on failure and the correct define otherwise.
@@ -17,6 +31,7 @@ This returns a negative number on failure and the correct define otherwise.
 .SH "SEE ALSO"
 
 .BR capng_capability_to_name (3),
+.BR capng_last_cap (3),
 .BR capabilities (7)
 
 .SH AUTHOR

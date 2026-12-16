@@ -10,6 +10,7 @@
 #include <grp.h>
 #include <pwd.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,9 +18,19 @@
 
 static struct __user_cap_data_struct current_caps[2];
 static unsigned int group_calls;
+static size_t group_count;
 static unsigned int uid_calls;
 static int keepcaps;
+/* Simulated kernel bounding set; drops require effective CAP_SETPCAP. */
+static uint64_t kernel_bounds = ~0ULL;
+static unsigned int nnp_calls;
+static int nnp_error;
+static __u32 final_effective;
 static gid_t expected_gid = 7;
+/* Credential step forced to fail; FAIL_NONE lets every step succeed. */
+static enum {
+	FAIL_NONE, FAIL_SETRESGID, FAIL_SETGROUPS, FAIL_SETRESUID,
+} fail_at;
 static struct {
 	unsigned int calls;
 	unsigned int retries;
@@ -102,6 +113,54 @@ int prctl(int option, ...)
 		va_end(ap);
 		return 0;
 	}
+	if (option == PR_SET_NO_NEW_PRIVS) {
+		/* It must follow every credential and capability change. */
+		check(uid_calls == 1 && !keepcaps &&
+		      current_caps[0].effective == final_effective &&
+		      !(current_caps[0].permitted &
+			((1U << CAP_SETUID) | (1U << CAP_SETGID))),
+		      "NoNewPrivileges was set before the transition settled");
+		nnp_calls++;
+		if (nnp_error) {
+			errno = nnp_error;
+			return -1;
+		}
+		return 0;
+	}
+	if (option == PR_CAPBSET_READ || option == PR_CAPBSET_DROP) {
+		va_list ap;
+		unsigned long capability;
+
+		va_start(ap, option);
+		capability = va_arg(ap, unsigned long);
+		va_end(ap);
+		if (capability >= 64) {
+			errno = EINVAL;
+			return -1;
+		}
+		if (option == PR_CAPBSET_READ)
+			return (kernel_bounds >> capability) & 1;
+		if (!(current_caps[0].effective & (1U << CAP_SETPCAP))) {
+			errno = EPERM;
+			return -1;
+		}
+		kernel_bounds &= ~(1ULL << capability);
+		return 0;
+	}
+#ifdef PR_CAP_AMBIENT
+	/* Headers before Linux 4.3 lack ambient support; so does the library. */
+	if (option == PR_CAP_AMBIENT) {
+		va_list ap;
+		int op;
+
+		va_start(ap, option);
+		op = va_arg(ap, int);
+		va_end(ap);
+		/* Report an empty ambient set and accept clearing it. */
+		if (op == PR_CAP_AMBIENT_IS_SET || op == PR_CAP_AMBIENT_CLEAR_ALL)
+			return 0;
+	}
+#endif
 	errno = EINVAL;
 	return -1;
 }
@@ -115,10 +174,17 @@ int prctl(int option, ...)
  */
 int setgroups(size_t count, const gid_t *groups)
 {
-	check(count > 0 && groups != NULL, "Missing supplementary groups");
+	check((count == 0 && groups == NULL) ||
+	      (count > 0 && groups != NULL), "Invalid supplementary groups");
 	group_calls++;
-	if (current_caps[0].effective & (1U << CAP_SETGID))
+	if (fail_at == FAIL_SETGROUPS) {
+		errno = EPERM;
+		return -1;
+	}
+	if (current_caps[0].effective & (1U << CAP_SETGID)) {
+		group_count = count;
 		return 0;
+	}
 	errno = EPERM;
 	return -1;
 }
@@ -219,6 +285,10 @@ int setresgid(gid_t real, gid_t effective, gid_t saved)
 {
 	check(real == expected_gid && effective == real && saved == real,
 	      "Unexpected group transition");
+	if (fail_at == FAIL_SETRESGID) {
+		errno = EPERM;
+		return -1;
+	}
 	return 0;
 }
 
@@ -237,6 +307,10 @@ int setresuid(uid_t real, uid_t effective, uid_t saved)
 	      "Unexpected user transition");
 	check(current_caps[0].effective & (1U << CAP_SETUID),
 	      "Missing temporary SETUID");
+	if (fail_at == FAIL_SETRESUID) {
+		errno = EPERM;
+		return -1;
+	}
 	return 0;
 }
 
@@ -252,7 +326,53 @@ static void prepare_transition(void)
 	current_caps[0].permitted = current_caps[0].effective;
 	memset(&lookup, 0, sizeof(lookup));
 	group_calls = uid_calls = 0;
+	group_count = 2;
 	capng_clear(CAPNG_SELECT_ALL);
+}
+
+/*
+ * test_drop_precedence - require DROP to suppress INIT in every ID mode.
+ *
+ * Returns no value; checks that a new gid clears supplementary groups,
+ * gid == -1 preserves them, and neither case resolves the target account.
+ */
+static void test_drop_precedence(void)
+{
+	int init, change_uid, change_gid;
+
+	for (init = 0; init <= 1; init++) {
+		for (change_uid = 1; change_uid >= 0; change_uid--) {
+			for (change_gid = 1; change_gid >= 0; change_gid--) {
+				capng_flags_t flags = CAPNG_DROP_SUPP_GRP;
+
+				prepare_transition();
+				expected_gid = 9;
+				if (init)
+					flags |= CAPNG_INIT_SUPP_GRP;
+				/* An ignored INIT must not need SETGID either. */
+				if (!change_gid) {
+					current_caps[0].effective &=
+						~(1U << CAP_SETGID);
+					current_caps[0].permitted &=
+						~(1U << CAP_SETGID);
+				}
+				check(capng_change_id(change_uid ? 42 : -1,
+						     change_gid ? 9 : -1, flags) == 0,
+				      "Supplementary group drop failed");
+				check(group_calls == (unsigned int)change_gid &&
+				      group_count == (change_gid ? 0 : 2),
+				      "DROP did not control supplementary groups");
+				check(lookup.calls == 0,
+				      "DROP performed an unnecessary account lookup");
+				check(uid_calls == (unsigned int)change_uid &&
+				      !keepcaps,
+				      "Incorrect drop transition cleanup");
+				check(current_caps[0].effective == 0 &&
+				      current_caps[0].permitted == 0,
+				      "Drop retained temporary capabilities");
+			}
+		}
+	}
 }
 
 /*
@@ -300,6 +420,141 @@ static void test_account_lookup(void)
 }
 
 /*
+ * test_failure_restores_staged_caps - keep failed transitions out of state.
+ *
+ * Returns no value; checks that a failure at each credential step leaves
+ * no temporary SETUID or SETGID bit staged, while a SETGID bit the caller
+ * requested survives, so a later capng_apply() cannot grant extra caps.
+ */
+static void test_failure_restores_staged_caps(void)
+{
+	static const struct {
+		int point;
+		int expected;
+	} cases[] = {
+		{ FAIL_SETRESGID, -4 },
+		{ FAIL_SETGROUPS, -5 },
+		{ FAIL_SETRESUID, -6 },
+	};
+	size_t i;
+	int retain;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		for (retain = 0; retain <= 1; retain++) {
+			prepare_transition();
+			expected_gid = 9;
+			if (retain)
+				check(capng_update(CAPNG_ADD, CAPNG_PERMITTED,
+						   CAP_SETGID) == 0,
+				      "Failed to stage permitted-only SETGID");
+			fail_at = cases[i].point;
+			check(capng_change_id(42, 9, CAPNG_INIT_SUPP_GRP) ==
+			      cases[i].expected,
+			      "Unexpected credential failure result");
+			fail_at = FAIL_NONE;
+			check(!keepcaps, "Failure left keepcaps enabled");
+			check(!capng_have_capability(CAPNG_EFFECTIVE, CAP_SETUID) &&
+			      !capng_have_capability(CAPNG_PERMITTED, CAP_SETUID) &&
+			      !capng_have_capability(CAPNG_EFFECTIVE, CAP_SETGID),
+			      "Failure left temporary capabilities staged");
+			check(capng_have_capability(CAPNG_PERMITTED, CAP_SETGID) ==
+			      retain,
+			      "Failure changed a requested capability");
+		}
+	}
+}
+
+/*
+ * test_bounding_transition - change the bounding set during a transition.
+ *
+ * Returns no value; checks that CAPNG_CLEAR_BOUNDING drops every bit using
+ * a temporary CAP_SETPCAP that does not survive, that a missing SETPCAP
+ * fails before credentials change, and that CAPNG_APPLY_BOUNDING installs
+ * exactly the staged set.
+ */
+static void test_bounding_transition(void)
+{
+	prepare_transition();
+	expected_gid = 9;
+	kernel_bounds = ~0ULL;
+	current_caps[0].effective |= 1U << CAP_SETPCAP;
+	current_caps[0].permitted |= 1U << CAP_SETPCAP;
+	check(capng_change_id(42, 9, CAPNG_CLEAR_BOUNDING) == 0,
+	      "Transition clearing the bounding set failed");
+	check(!(kernel_bounds & ((1ULL << (capng_last_cap() + 1)) - 1)),
+	      "Bounding set was not cleared");
+	check(current_caps[0].effective == 0 && current_caps[0].permitted == 0,
+	      "Temporary SETPCAP survived the bounding transition");
+
+	/* Without SETPCAP to borrow, fail before changing credentials. */
+	prepare_transition();
+	expected_gid = 9;
+	kernel_bounds = ~0ULL;
+	check(capng_change_id(42, 9, CAPNG_CLEAR_BOUNDING) == -3 &&
+	      uid_calls == 0 && kernel_bounds == ~0ULL,
+	      "Bounding transition without SETPCAP was not refused");
+	check(!capng_have_capability(CAPNG_EFFECTIVE, CAP_SETPCAP),
+	      "Refused bounding transition left SETPCAP staged");
+
+	prepare_transition();
+	expected_gid = 9;
+	kernel_bounds = ~0ULL;
+	current_caps[0].effective |= 1U << CAP_SETPCAP;
+	current_caps[0].permitted |= 1U << CAP_SETPCAP;
+	capng_clear(CAPNG_SELECT_BOUNDS);
+	check(capng_update(CAPNG_ADD, CAPNG_BOUNDING_SET, CAP_NET_BIND_SERVICE)
+	      == 0, "Cannot stage the bounding set");
+	check(capng_change_id(42, 9, CAPNG_APPLY_BOUNDING) == 0,
+	      "Transition applying the bounding set failed");
+	check((kernel_bounds & ((1ULL << (capng_last_cap() + 1)) - 1)) ==
+	      1ULL << CAP_NET_BIND_SERVICE,
+	      "Staged bounding set was not applied exactly");
+	kernel_bounds = ~0ULL;
+}
+
+/*
+ * test_no_new_privs - CAPNG_SET_NO_NEW_PRIVS is the final transition step.
+ *
+ * Returns no value; checks that the flag requests no_new_privs once after
+ * the final sets are installed, that it is not requested without the flag
+ * or after an earlier failure, and that its own failure returns -18.
+ */
+static void test_no_new_privs(void)
+{
+	int with_flag;
+
+	for (with_flag = 0; with_flag <= 1; with_flag++) {
+		prepare_transition();
+		expected_gid = 9;
+		nnp_calls = 0;
+		final_effective = 0;
+		check(capng_change_id(42, 9, CAPNG_DROP_SUPP_GRP |
+				     (with_flag ? CAPNG_SET_NO_NEW_PRIVS : 0)) == 0,
+		      "Transition with no_new_privs failed");
+		check(nnp_calls == (unsigned int)with_flag,
+		      "no_new_privs request did not follow the flag");
+	}
+
+	prepare_transition();
+	expected_gid = 9;
+	nnp_calls = 0;
+	fail_at = FAIL_SETRESUID;
+	check(capng_change_id(42, 9, CAPNG_SET_NO_NEW_PRIVS) == -6,
+	      "Unexpected result for a failed transition");
+	fail_at = FAIL_NONE;
+	check(nnp_calls == 0, "no_new_privs was set after a failed transition");
+
+	prepare_transition();
+	expected_gid = 9;
+	nnp_calls = 0;
+	nnp_error = EPERM;
+	check(capng_change_id(42, 9, CAPNG_SET_NO_NEW_PRIVS) == -18 &&
+	      nnp_calls == 1,
+	      "A failed no_new_privs request was not reported");
+	nnp_error = 0;
+}
+
+/*
  * main - verify group-only transitions and exact final SETGID preservation.
  *
  * Returns success only when each mode works without real process privileges.
@@ -338,5 +593,9 @@ int main(void)
 		}
 	}
 	test_account_lookup();
+	test_drop_precedence();
+	test_failure_restores_staged_caps();
+	test_no_new_privs();
+	test_bounding_transition();
 	return EXIT_SUCCESS;
 }

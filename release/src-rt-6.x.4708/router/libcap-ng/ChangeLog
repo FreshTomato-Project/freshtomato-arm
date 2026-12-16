@@ -1,3 +1,60 @@
+1.0
+- fix IPv6 procfs address decoding in netcap
+- fix UTF8 text wrapping
+- Correct capng_apply_caps_fd behavior
+- Fix cap-audit command lookup when PATH is empty or unset
+- Preserve the effective flag when writing V1 file capabilities
+- Fix capng_get_caps_process reporting success after a bounding-set read failure
+- Report retained permitted capabilities consistently in pscap and netcap
+- Fix netcap skipping processes with short names
+- Fix user namespace detection in cap-audit capability checks
+- Preserve cap-audit tracing when the main thread exits or a worker calls exec
+- Fix cap-audit task cleanup on newer kernels
+- Honor supplementary group DROP precedence in capng_change_id
+- Escape terminal controls in filecap pathnames and utility output
+- Prevent false capset evidence from corrupting cap-audit recommendations
+- Detect compat-ABI capset calls and phase transitions in cap-audit
+- Fix malformed UTF-8 handling and preserve Unicode metadata in netcap JSON
+- Fail if another thread's bounding or ambient capabilities cannot be read
+- Invalidate the previous capability snapshot when capget fails
+- Fix cap-audit JSON output for executable names containing invalid UTF-8
+- Add on-demand tests to verify kernel interaction. tests/privileged/README.md
+- Fix Python capng_updatev calls that fill every optional argument
+- Prevent filecap from writing partial capability sets after a staging error
+- Preserve configured ambient capabilities in cap-audit service recommendations
+- Report incomplete cap-audit traces, return status 2, and withhold advice
+- Separate cap-audit JSON/YAML output from workload and diagnostic messages
+- Add namespace scope and recommendation eligibility to cap-audit JSON/YAML
+- Report unknown privilege state and incomplete inspections in netcap advanced
+- Use effective UID for netcap's non-root status and report both UIDs
+- Fix cap-audit YAML output for executable names with control characters
+- Mark cap-audit traces incomplete for capabilities newer than its build
+- Reject systemd specifiers and ${NAME} in cap-audit --service ExecStart
+- Keep DynamicUser in cap-audit service advice instead of naming nobody
+- Report the actual error when cap-audit aborts a target launch
+- Enforce NoNewPrivileges for DynamicUser services in cap-audit --service
+- Add capng_last_cap to report the running kernel's highest capability
+- Add capng_update_list for counted updates in C and Python
+- Add CAPNG_SET_NO_NEW_PRIVS to capng_change_id
+- Remove temporary staged capabilities when capng_change_id fails
+- Keep staged settings and apply other sets if capng_apply probing fails
+- Add cap-audit --follow-descendants to trace children after parent exit
+- Honor repeated AmbientCapabilities= directives in cap-audit --service
+- Add L2CAP and SCO socket inventory to netcap --advanced
+- Show packet sockets receiving on all interfaces as wildcards in netcap
+- List capabilities newer than the build headers in netcap --advanced
+- Distinguish absent protocols from failed socket reads in netcap --advanced
+- Fix netcap --advanced builds with Linux 3.8 kernel headers
+- Report unsupported ambient sets as empty with older kernel headers
+- Keep filecap reporting after a file with malformed capability data
+- Fix netcap --advanced attributing reuseport to the wrong socket
+- Accept cap_N capability names in capng_name_to_capability and filecap
+- Reject unrecognized flags in capng_change_id
+- Add CAPNG_SUPPORTS_NO_NEW_PRIVS to detect CAPNG_SET_NO_NEW_PRIVS
+- Fix capability names in cap-audit's Python code recommendation
+- Check capng_updatev results in cap-audit's code recommendations
+- Escape backslashes in untrusted text shown by the utilities
+
 0.9.6
 - Fix supplementary group changes in capng_change_id
 - Reduce cap-audit size and memory use; builds now require llvm-strip

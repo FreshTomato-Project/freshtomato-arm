@@ -6,7 +6,7 @@ Basic Installation
 
    The following shell commands:
 
-     test -f configure || ./bootstrap
+     test -f configure || ./autogen.sh
      ./configure
      make
      make install

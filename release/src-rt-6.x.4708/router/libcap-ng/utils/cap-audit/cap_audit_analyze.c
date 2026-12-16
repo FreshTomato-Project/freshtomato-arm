@@ -387,6 +387,15 @@ static void svc_build_recommendations(const service_config_t *cfg,
 		 * does not prove that the capability is required.
 		 */
 		if (cap_is_compat_requirement(cap)) {
+			caps->compatible.bounding[cap] = true;
+		}
+
+		/* A retained mask or a granted check does not show how the
+		 * application obtained authority. Preserve ambient delivery only
+		 * when the audited unit already requested it.
+		 */
+		if (cfg->ambient.seen && cfg->ambient.caps[cap] &&
+		    (!cfg->bounding.seen || cfg->bounding.caps[cap])) {
 			caps->compatible.ambient[cap] = true;
 			caps->compatible.bounding[cap] = true;
 		}
@@ -401,10 +410,6 @@ static void svc_build_recommendations(const service_config_t *cfg,
 		 */
 		if (cfg->bounding.seen && cfg->bounding.caps[cap])
 			caps->compatible.bounding[cap] = true;
-		if (cfg->ambient.seen && cfg->ambient.caps[cap]) {
-			caps->compatible.ambient[cap] = true;
-			caps->compatible.bounding[cap] = true;
-		}
 		caps->configured_unobserved++;
 	}
 }
@@ -854,8 +859,21 @@ static void svc_print_generated_config(const service_config_t *cfg,
 				       const struct svc_deployment_caps *caps)
 {
 	printf("    [Service]\n");
-	printf("    User=%s\n", svc_user_name(cfg));
-	printf("    Group=%s\n", group);
+	if (cfg->dynamic_user) {
+		/*
+		 * The trace may have used a static stand-in such as nobody.
+		 * Naming it would make systemd run the service as that shared
+		 * static account, so keep the unit's own identity settings.
+		 */
+		printf("    DynamicUser=yes\n");
+		if (cfg->configured_user)
+			printf("    User=%s\n", cfg->configured_user);
+		if (cfg->group_is_set)
+			printf("    Group=%s\n", group);
+	} else {
+		printf("    User=%s\n", svc_user_name(cfg));
+		printf("    Group=%s\n", group);
+	}
 	if (is_root)
 		printf("    # AmbientCapabilities omitted for root service\n");
 	else {
@@ -922,11 +940,16 @@ static void print_service_recommendations(void)
 	printf("    Unit file: %s\n", state.service_file);
 	printf("    ExecStart: %s\n", cfg->exec_start ?
 	       cfg->exec_start : "(not configured)");
-	printf("    User: %s (uid=%u)\n", svc_user_name(cfg),
+	printf("    User: %s%s (uid=%u)\n",
+	       cfg->dynamic_stand_in ? "dynamic, traced as " : "",
+	       svc_user_name(cfg),
 	       cfg->user_is_set ? (unsigned int)cfg->user_uid : 0);
-	printf("    Group: %s (gid=%u)\n", group, (unsigned int)gid);
+	printf("    Group: %s%s (gid=%u)\n",
+	       cfg->dynamic_stand_in && !cfg->group_is_set ?
+	       "dynamic, traced as " : "", group, (unsigned int)gid);
 	printf("    NoNewPrivileges: %s\n",
-	       cfg->no_new_privs ? "yes" : "no");
+	       cfg->no_new_privs ? cfg->dynamic_user ?
+	       "yes (implied by DynamicUser=yes)" : "yes" : "no");
 	printf("    AmbientCapabilities: ");
 	svc_print_ambient_set(&cfg->ambient);
 	printf("\n");
@@ -945,6 +968,12 @@ static void print_service_recommendations(void)
 		svc_print_phase_caps("Operational capabilities: ", 1);
 	}
 	svc_print_transition_caps(cfg);
+	if (!is_root)
+		print_wrapped_text("    AmbientCapabilities: ",
+			"Preserved from the audited unit. Granted checks and "
+			"capset requests alone do not establish that additional "
+			"capabilities should be delivered through ambient "
+			"inheritance.");
 	if (is_root)
 		print_wrapped_text("    ",
 				   "AmbientCapabilities omitted because ambient "
@@ -1399,14 +1428,34 @@ void analyze_capabilities(void)
 	}
 	printf("\n");
 
-	if (state.foreign_target_ns_observed) {
+	if (audit_collection_reason()) {
 		printf("RECOMMENDATIONS:\n");
 		print_rule('-');
-		print_wrapped_text("  Warning: ",
+		printf("  Collection losses: map=%llu ring=%llu capset=%llu "
+		       "userspace=%lu\n",
+		       (unsigned long long)state.observation.map_failures,
+		       (unsigned long long)state.observation.ring_failures,
+		       (unsigned long long)state.observation.capset_read_failures,
+		       state.observation.userspace_failures);
+		print_wrappedf("  Warning: ",
+			"Observation is incomplete (%s). Automatic capability "
+			"recommendations are suppressed. Collected events remain "
+			"available for diagnosis.", audit_collection_reason());
+		printf("\n");
+	} else if (audit_recommendation_reason()) {
+		printf("RECOMMENDATIONS:\n");
+		print_rule('-');
+		if (state.foreign_target_ns_observed)
+			print_wrapped_text("  Warning: ",
 				   "Capability checks targeted a different user "
 				   "namespace. Automatic capability recommendations "
 				   "are suppressed because their safe scope cannot "
 				   "be determined.");
+		else
+			print_wrapped_text("  Warning: ",
+				"The user namespace of a capability observation "
+				"is unknown. Automatic capability recommendations "
+				"are suppressed until its safe scope is known.");
 		printf("\n");
 	} else if (state.service_cfg) {
 		print_service_recommendations();
@@ -1429,9 +1478,16 @@ void analyze_capabilities(void)
 				printf("    #include <stdlib.h>\n");
 				printf("    ...\n");
 				printf("    capng_clear(CAPNG_SELECT_BOTH);\n");
-				print_updatev_wrapped("    capng_updatev(CAPNG_ADD, "
+				/*
+				 * Check every result: users paste this code,
+				 * and capng_updatev is warn_unused_result.
+				 */
+				print_updatev_wrapped("    if (capng_updatev(CAPNG_ADD, "
 						      "CAPNG_EFFECTIVE|CAPNG_PERMITTED",
-						      "CAP_", "-1);\n");
+						      "CAP_", "-1)) {\n");
+				printf("\tperror(\"capng_updatev\");\n");
+				printf("\texit(EXIT_FAILURE);\n");
+				printf("    }\n");
 				printf("    if (capng_change_id(uid, gid, "
 				       "CAPNG_DROP_SUPP_GRP | "
 				       "CAPNG_CLEAR_BOUNDING)) {\n");
@@ -1444,11 +1500,13 @@ void analyze_capabilities(void)
 				printf("    import _capng as capng\n");
 				printf("    ...\n");
 				printf("    capng.capng_clear(capng.CAPNG_SELECT_BOTH)\n");
-				print_updatev_wrapped("    capng.capng_updatev("
+				print_updatev_wrapped("    if capng.capng_updatev("
 						      "capng.CAPNG_ADD, "
 						      "capng.CAPNG_EFFECTIVE|"
 						      "capng.CAPNG_PERMITTED",
-						      "capng.", "-1)\n");
+						      "capng.CAP_", "-1):\n");
+				printf("\tprint(\"Error: capng_updatev failed\")\n");
+				printf("\tsys.exit(1)\n");
 				printf("    e = capng.capng_change_id(uid, gid, "
 				       "capng.CAPNG_DROP_SUPP_GRP | "
 				       "capng.CAPNG_CLEAR_BOUNDING)\n");
@@ -1466,23 +1524,12 @@ void analyze_capabilities(void)
 				"these deployment sets.");
 		printf("  For systemd service%s:\n",
 		       capset_only > 0 ? " (current-binary-compatible)" : "");
-		if (state.capset_observed)
-			print_wrapped_text("    Note: ",
-					   "Ambient capabilities must include initialization requirements. The application drops to the operational set internally via capset.");
+		print_wrapped_text("    Note: ",
+			"This bounding limit retains initialization and capset "
+			"requirements. Configure the service identity and "
+			"capability delivery separately. Ambient grants require "
+			"validation across the service's exec paths.");
 		printf("    [Service]\n");
-		printf("    User=<non-root-user>\n");
-		printf("    Group=<non-root-group>\n");
-		printf("    AmbientCapabilities=");
-		first = 1;
-		for (i = 0; i <= CAP_LAST_CAP; i++) {
-			if (cap_is_compat_requirement(i)) {
-				if (!first)
-					printf(" ");
-				printf("%s", cap_name_safe(i));
-				first = 0;
-			}
-		}
-		printf("\n");
 		printf("    CapabilityBoundingSet=");
 		first = 1;
 		for (i = 0; i <= CAP_LAST_CAP; i++) {

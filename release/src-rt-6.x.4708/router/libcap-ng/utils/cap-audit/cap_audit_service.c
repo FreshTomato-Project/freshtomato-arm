@@ -111,6 +111,9 @@ void free_config(service_config_t *cfg)
 
 	free(cfg->user_raw);
 	cfg->user_raw = NULL;
+	free(cfg->configured_user);
+	cfg->configured_user = NULL;
+	cfg->dynamic_stand_in = false;
 	free(cfg->sup_groups.gids);
 	cfg->sup_groups.gids = NULL;
 	cfg->sup_groups.count = 0;
@@ -250,12 +253,22 @@ static int fallback_to_nobody(service_config_t *cfg)
 	/* Downstream code treats this as the effective simulated User=. */
 	cfg->user_is_set = true;
 	cfg->user_resolved = true;
+	cfg->dynamic_stand_in = true;
 	return 0;
 }
 
 static int finalize_user(service_config_t *cfg)
 {
 	int rc;
+
+	/*
+	 * Remember the unit's own User= before a stand-in replaces it, so
+	 * recommendations keep DynamicUser instead of naming a static account.
+	 */
+	if (cfg->dynamic_user &&
+	    replace_string(&cfg->configured_user,
+			   cfg->user_is_set ? cfg->user_raw : NULL) != 0)
+		return -1;
 
 	if (!cfg->user_is_set) {
 		if (cfg->dynamic_user)
@@ -545,6 +558,73 @@ static void omit_exec_environment_words(service_config_t *cfg)
 	cfg->exec_argc = dst;
 }
 
+/*
+ * resolve_exec_word - apply systemd's literal escapes to one ExecStart word.
+ * @word: unquoted word, rewritten in place.
+ * @expand_env: nonzero when systemd would substitute variables in @word.
+ *
+ * systemd expands unit specifiers in every word, and ${NAME} anywhere in an
+ * argument. Neither the unit name nor the service environment is known
+ * here, so passing the text through would trace a different command. %%
+ * and $$ are the documented literal forms. An unbraced $NAME inside a
+ * longer word is not substituted by systemd and stays literal.
+ *
+ * Returns 0 on success, or -1 if the word needs an unsupported expansion.
+ */
+static int resolve_exec_word(char *word, int expand_env)
+{
+	const char *src = word;
+	char *dst = word;
+
+	while (*src) {
+		if (src[0] == '%') {
+			if (src[1] != '%') {
+				fprintf(stderr,
+					"Error: ExecStart specifiers such as %%i are unsupported\n");
+				return -1;
+			}
+			*dst++ = '%';
+			src += 2;
+			continue;
+		}
+		if (expand_env && src[0] == '$') {
+			if (src[1] == '$') {
+				*dst++ = '$';
+				src += 2;
+				continue;
+			}
+			if (src[1] == '{') {
+				fprintf(stderr,
+					"Error: ExecStart ${NAME} expansion is unsupported\n");
+				return -1;
+			}
+		}
+		*dst++ = *src++;
+	}
+	*dst = '\0';
+	return 0;
+}
+
+/*
+ * resolve_service_command - check the unit command words that will execute.
+ * @cfg: parsed service whose ExecStart words are rewritten in place.
+ * @words: number of leading words used; 1 when only the executable is kept.
+ *
+ * Returns 0 on success, or -1 if a used word needs an unsupported expansion.
+ */
+int resolve_service_command(service_config_t *cfg, size_t words)
+{
+	size_t i;
+
+	/* systemd does not substitute variables in the executable path. */
+	for (i = 0; i < words && i < cfg->exec_argc; i++) {
+		if (resolve_exec_word(cfg->exec_argv[i],
+				      !cfg->exec_no_env_expand && i > 0))
+			return -1;
+	}
+	return 0;
+}
+
 static int set_exec_start(service_config_t *cfg, const char *value)
 {
 	char **argv = NULL;
@@ -561,6 +641,7 @@ static int set_exec_start(service_config_t *cfg, const char *value)
 	}
 	free_exec_argv(cfg);
 	cfg->exec_start_no_setuid = false;
+	cfg->exec_no_env_expand = false;
 	if (replace_string(&cfg->exec_start, value) != 0)
 		return -1;
 	if (value[0] == '\0')
@@ -573,6 +654,13 @@ static int set_exec_start(service_config_t *cfg, const char *value)
 	cfg->exec_argc = argc;
 	if (strip_exec_prefixes(cfg, &no_env_expand) != 0)
 		return -1;
+	cfg->exec_no_env_expand = no_env_expand;
+	/*
+	 * Omit standalone $NAME words now: an unset variable removes the whole
+	 * word, so its text must not be checked as a literal later. Other
+	 * expansions are checked by resolve_service_command() once the command
+	 * to trace is known.
+	 */
 	if (!no_env_expand)
 		omit_exec_environment_words(cfg);
 	return 0;
@@ -608,7 +696,23 @@ static int parse_cap_tokens(cap_set_t *set, char *value, int invert)
 	return 0;
 }
 
-static int parse_cap_list(cap_set_t *set, const char *value)
+/*
+ * parse_cap_list - merge one capability directive assignment into @set.
+ * @set: accumulated set for the directive.
+ * @value: assignment value from the unit.
+ * @empty_is_unset: nonzero for AmbientCapabilities=.
+ *
+ * Repeated assignments merge as systemd 259's unit-file parser does,
+ * confirmed with the system manager: a list adds to the set, "~list"
+ * removes from it, "" empties it, and a bare "~" fills it. A "~list" also
+ * starts from the full set when the directive was never assigned. For
+ * AmbientCapabilities=, systemd cannot tell an empty set from an unset
+ * one, so "~list" starts from the full set whenever the set is empty; for
+ * CapabilityBoundingSet= an emptied set stays empty.
+ * Returns 0 on success, -1 on an unknown capability or allocation failure.
+ */
+static int parse_cap_list(cap_set_t *set, const char *value,
+			  int empty_is_unset)
 {
 	char *copy;
 	char *tokens;
@@ -626,12 +730,12 @@ static int parse_cap_list(cap_set_t *set, const char *value)
 		return 0;
 	}
 
-	/* Both directives use union, inverted subtraction, and full resets. */
 	if (tokens[0] == '~') {
 		invert = 1;
 		tokens = trim(tokens + 1);
 		/* A bare ~ resets even an explicitly empty or restricted set. */
-		if (!set->seen || tokens[0] == '\0')
+		if (!set->seen || tokens[0] == '\0' ||
+		    (empty_is_unset && !cap_set_any(set)))
 			fill_cap_set(set);
 	}
 	set->seen = true;
@@ -742,10 +846,10 @@ static int handle_service_directive(service_config_t *cfg,
 	if (!strcmp(key, "SupplementaryGroups"))
 		return parse_supplementary_groups(&cfg->sup_groups, value);
 	if (!strcmp(key, "AmbientCapabilities"))
-		return parse_cap_list(&cfg->ambient, value);
+		return parse_cap_list(&cfg->ambient, value, 1);
 	if (!strcmp(key, "CapabilityBoundingSet") ||
 	    !strcmp(key, "BoundingSet"))
-		return parse_cap_list(&cfg->bounding, value);
+		return parse_cap_list(&cfg->bounding, value, 0);
 	if (!strcmp(key, "NoNewPrivileges")) {
 		if (parse_bool_value(value, &cfg->no_new_privs) != 0) {
 			fprintf(stderr,
@@ -843,6 +947,17 @@ int parse_service_file(const char *path, service_config_t *cfg)
 	}
 	if (finalize_user(cfg) != 0)
 		goto out;
+	/*
+	 * systemd enables NoNewPrivileges for every DynamicUser=yes service
+	 * when it finalizes the unit, after all directives are loaded. A
+	 * dynamic UID is recycled once the service stops, so the service must
+	 * not gain privileges through setuid, setgid, or file capability
+	 * binaries. Because this happens after parsing, an explicit
+	 * NoNewPrivileges=no cannot turn it off; only the final DynamicUser=
+	 * value matters. Simulate and report the setting systemd enforces.
+	 */
+	if (cfg->dynamic_user)
+		cfg->no_new_privs = true;
 
 	rc = 0;
 
@@ -859,9 +974,9 @@ static void print_cap_set_line(const char *label, const cap_set_t *set)
 	int cap;
 	int first = 1;
 
-	printf("    %s", label);
+	fprintf(stderr, "    %s", label);
 	if (!set->seen) {
-		printf("not configured\n");
+		fprintf(stderr, "not configured\n");
 		return;
 	}
 
@@ -869,13 +984,13 @@ static void print_cap_set_line(const char *label, const cap_set_t *set)
 		if (!set->caps[cap])
 			continue;
 		if (!first)
-			printf(" ");
-		printf("%s", cap_name_safe(cap));
+			fprintf(stderr, " ");
+		fprintf(stderr, "%s", cap_name_safe(cap));
 		first = 0;
 	}
 	if (first)
-		printf("(empty)");
-	printf("\n");
+		fprintf(stderr, "(empty)");
+	fprintf(stderr, "\n");
 }
 
 static const char *gid_name(gid_t gid)
@@ -908,24 +1023,28 @@ void print_service_config(const service_config_t *cfg)
 		group_name = group_buf;
 	}
 
-	printf("[*] Parsed systemd service configuration\n");
+	fprintf(stderr, "[*] Parsed systemd service configuration\n");
 	if (state.service_file)
-		printf("    Unit file: %s\n", state.service_file);
-	printf("    Type: %s\n", cfg->service_type ?
+		fprintf(stderr, "    Unit file: %s\n", state.service_file);
+	fprintf(stderr, "    Type: %s\n", cfg->service_type ?
 	       cfg->service_type : "simple");
 	if (cfg->service_type && !strcmp(cfg->service_type, "forking"))
-		printf("[*] Warning: Type=forking detected. The traced "
+		fprintf(stderr, "[*] Warning: Type=forking detected. The traced "
 		       "process may daemonize; capability events after fork "
 		       "may be missed. Consider using a foreground flag if "
 		       "available.\n");
-	printf("    ExecStart: %s\n", cfg->exec_start ?
+	fprintf(stderr, "    ExecStart: %s\n", cfg->exec_start ?
 	       cfg->exec_start : "(not configured)");
-	printf("    User: %s (uid=%u)\n", cfg->user_is_set ?
-	       cfg->user_raw : "root", cfg->user_is_set ?
+	fprintf(stderr, "    User: %s%s (uid=%u)\n",
+	       cfg->dynamic_stand_in ? "dynamic, traced as " : "",
+	       cfg->user_is_set ? cfg->user_raw : "root", cfg->user_is_set ?
 	       (unsigned int)cfg->user_uid : 0);
-	printf("    Group: %s (gid=%u)\n", group_name, (unsigned int)gid);
-	printf("    NoNewPrivileges: %s\n",
-	       cfg->no_new_privs ? "yes" : "no");
+	fprintf(stderr, "    Group: %s%s (gid=%u)\n",
+		cfg->dynamic_stand_in && !cfg->group_is_set ?
+		"dynamic, traced as " : "", group_name, (unsigned int)gid);
+	fprintf(stderr, "    NoNewPrivileges: %s\n",
+	       cfg->no_new_privs ? cfg->dynamic_user ?
+	       "yes (implied by DynamicUser=yes)" : "yes" : "no");
 	print_cap_set_line("AmbientCapabilities: ", &cfg->ambient);
 	print_cap_set_line("CapabilityBoundingSet: ", &cfg->bounding);
 }

@@ -29,59 +29,73 @@
 #include "proc-sanitize.h"
 
 /*
- * sanitize_untrusted_field - escape terminal control bytes in untrusted text.
- * @src: source text gathered from procfs/cgroup metadata.
- *
- * Returns caller-owned sanitized text, or NULL on allocation failure.
- * Side effects/assumptions: Operates on in-memory data and may read
- * procfs/netns state; it does not change kernel configuration.
+ * Read one character from a NUL-terminated string. A malformed or truncated
+ * sequence consumes one byte so each caller can apply its own output policy.
  */
-char *sanitize_untrusted_field(const char *src)
+size_t proc_utf8_char_len(const unsigned char *s)
 {
-	size_t in_len;
-	char *dst;
-	char *out;
-	size_t i;
+	size_t len, i;
 
-	if (!src)
-		return NULL;
-	in_len = strlen(src);
-	dst = malloc(in_len * 4 + 1);
-	if (!dst)
-		return NULL;
-	out = dst;
-	for (i = 0; i < in_len; i++) {
-		unsigned char c = (unsigned char)src[i];
-
-		if (c < 0x20 || c == 0x7f) {
-			snprintf(out, 5, "\\x%02X", c);
-			out += 4;
-		} else {
-			*out++ = (char)c;
-		}
-	}
-	*out = '\0';
-	return dst;
+	if (s[0] < 0xc2 || s[0] > 0xf4 || s[1] < 0x80 || s[1] > 0xbf)
+		return 1;
+	if (s[0] <= 0xdf)
+		return 2;
+	/* Reject overlong encodings, surrogates, and values above U+10FFFF. */
+	if ((s[0] == 0xe0 && s[1] < 0xa0) || (s[0] == 0xed && s[1] >= 0xa0) ||
+	    (s[0] == 0xf0 && s[1] < 0x90) || (s[0] == 0xf4 && s[1] >= 0x90))
+		return 1;
+	len = s[0] <= 0xef ? 3 : 4;
+	for (i = 2; i < len; i++)
+		if (s[i] < 0x80 || s[i] > 0xbf)
+			return 1;
+	return len;
 }
 
 /*
- * sanitize_untrusted_owned - replace owned string with sanitized version.
- * @s: pointer to owned string pointer that will be replaced in place.
+ * sanitize_untrusted_field - escape terminal control bytes in untrusted text.
+ * @src: NUL-terminated metadata or pathname, or NULL.
  *
- * Returns 0 on success, -1 on allocation failure.
- * Side effects/assumptions: Operates on in-memory data and may read
- * procfs/netns state; it does not change kernel configuration.
+ * Control bytes and backslash are written as \xNN. Escaping backslash keeps
+ * the encoding unambiguous: otherwise a name containing the four characters
+ * \x1B would display exactly like a name containing an ESC byte, and one
+ * file could pose as another in a report.
+ *
+ * Returns caller-owned sanitized text, or NULL for NULL input or allocation
+ * failure.
  */
-int sanitize_untrusted_owned(char **s)
+char *sanitize_untrusted_field(const char *src)
 {
-	char *safe;
+	const unsigned char *p = (const unsigned char *)src;
+	char *dst, *out;
 
-	if (!s || !*s)
-		return 0;
-	safe = sanitize_untrusted_field(*s);
-	if (!safe)
-		return -1;
-	free(*s);
-	*s = safe;
-	return 0;
+	if (!src)
+		return NULL;
+	dst = malloc(strlen(src) * 4 + 1);
+	if (!dst)
+		return NULL;
+	out = dst;
+	while (*p) {
+		size_t len = proc_utf8_char_len(p);
+		size_t i;
+
+		/* An 8-bit terminal may interpret a C1 byte even inside valid
+		 * UTF-8. Escape the whole character to avoid a partial glyph.
+		 */
+		for (i = 0; i < len; i++)
+			if (p[i] < 0x20 || (p[i] >= 0x7f && p[i] <= 0x9f) ||
+			    p[i] == '\\')
+				break;
+		if (i == len) {
+			memcpy(out, p, len);
+			out += len;
+		} else {
+			for (i = 0; i < len; i++) {
+				snprintf(out, 5, "\\x%02X", p[i]);
+				out += 4;
+			}
+		}
+		p += len;
+	}
+	*out = '\0';
+	return dst;
 }

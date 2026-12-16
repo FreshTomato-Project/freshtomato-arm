@@ -24,11 +24,13 @@
 
 #include <bpf/bpf.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <libaudit.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -135,7 +137,7 @@ static int read_user_ns_inum(__u32 *inum)
 
 static void sig_handler(int sig __attribute__((unused)))
 {
-	state.stop = 1;
+	state.stop = sig;
 }
 
 static int set_memlock_rlimit(void)
@@ -237,7 +239,7 @@ static int set_target_pid(pid_t pid)
 	}
 
 	if (state.verbose)
-		printf("[*] Registered PID %d for tracing\n", pid);
+		fprintf(stderr, "[*] Registered PID %d for tracing\n", pid);
 
 	return 0;
 }
@@ -252,6 +254,8 @@ static void usage(FILE *out, const char *prog)
 	fprintf(out, "  -j, --json          JSON output\n");
 	fprintf(out, "  -y, --yaml          YAML output\n");
 	fprintf(out, "  -s, --service FILE  Simulate a systemd service unit\n");
+	fprintf(out, "      --follow-descendants\n"
+		"                      Keep tracing until every descendant exits\n");
 }
 
 #ifndef CAP_AUDIT_NO_MAIN
@@ -265,6 +269,8 @@ int main(int argc, char **argv)
 	char *target_path = NULL;
 	char **service_target_argv = NULL;
 	int separator_seen = 0;
+	int exec_pipe[2];
+	ssize_t exec_bytes;
 
 	if (argc < 2) {
 		usage(stderr, argv[0]);
@@ -286,6 +292,8 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[arg_idx], "-y") ||
 			 !strcmp(argv[arg_idx], "--yaml"))
 			state.yaml_output = 1;
+		else if (!strcmp(argv[arg_idx], "--follow-descendants"))
+			state.observation.descendants_followed = true;
 		else if (!strcmp(argv[arg_idx], "-s") ||
 			 !strcmp(argv[arg_idx], "--service")) {
 			char *service_file;
@@ -332,6 +340,13 @@ int main(int argc, char **argv)
 			goto err_target_path;
 		}
 
+		/*
+		 * Check ExecStart expansions only after choosing what will run.
+		 * Words replaced by an explicit override are never executed, and
+		 * an override is the documented way to audit a unit whose command
+		 * needs expansions cap-audit cannot reproduce. The unit's user,
+		 * group, capability and prefix settings still apply either way.
+		 */
 		if (separator_seen && arg_idx < argc) {
 			if (argv[arg_idx][0] == '-') {
 				if (!state.service_cfg->exec_argv) {
@@ -339,6 +354,10 @@ int main(int argc, char **argv)
 						"Error: service has no ExecStart executable for argument override\n");
 					goto err_target_path;
 				}
+				/* Only the unit's executable is kept. */
+				if (resolve_service_command(state.service_cfg,
+							    1) != 0)
+					goto err_target_path;
 				service_target_argv =
 				    prepend_execstart_argv(state.service_cfg,
 							   &argv[arg_idx],
@@ -355,6 +374,9 @@ int main(int argc, char **argv)
 					"Error: service has no ExecStart command\n");
 				goto err_target_path;
 			}
+			if (resolve_service_command(state.service_cfg,
+				    state.service_cfg->exec_argc) != 0)
+				goto err_target_path;
 			state.target_argv = state.service_cfg->exec_argv;
 		}
 	} else if (arg_idx >= argc) {
@@ -407,8 +429,6 @@ int main(int argc, char **argv)
 	state.app.mprotect_nr = audit_name_to_syscall("mprotect",
 						      audit_machine);
 	state.app.mremap_nr = audit_name_to_syscall("mremap", audit_machine);
-	state.app.capset_nr = audit_name_to_syscall("capset", audit_machine);
-
 	state.skel = cap_audit_bpf__open();
 	if (!state.skel) {
 		fprintf(stderr, "Error: Failed to open BPF program: %s\n",
@@ -416,7 +436,6 @@ int main(int argc, char **argv)
 		free(state.app.exe);
 		goto err_target_path;
 	}
-	state.skel->rodata->capset_syscall_nr = state.app.capset_nr;
 	state.skel->rodata->prctl_syscall_nr =
 		audit_name_to_syscall("prctl", audit_machine);
 	err = cap_audit_bpf__load(state.skel);
@@ -447,10 +466,41 @@ int main(int argc, char **argv)
 		goto err_target_path;
 	}
 
-	printf("[*] Capability auditor started\n");
+	fprintf(stderr, "[*] Capability auditor started\n");
 
 	if (pipe(state.sync_pipe) != 0) {
 		fprintf(stderr, "Error: pipe failed: %s\n", strerror(errno));
+		ring_buffer__free(state.rb);
+		cap_audit_bpf__destroy(state.skel);
+		free(state.app.exe);
+		goto err_target_path;
+	}
+	/* EOF follows successful exec, while a child-side setup failure sends
+	 * errno. This distinguishes launch failure from the target's own exit.
+	 */
+	if (pipe2(exec_pipe, O_CLOEXEC) != 0) {
+		close(state.sync_pipe[0]);
+		close(state.sync_pipe[1]);
+		ring_buffer__free(state.rb);
+		cap_audit_bpf__destroy(state.skel);
+		free(state.app.exe);
+		goto err_target_path;
+	}
+
+	/*
+	 * Following descendants requires that they stay waitable after their
+	 * parents exit. As a child subreaper, cap-audit adopts orphaned
+	 * descendants of the target, such as a daemon that forks and exits,
+	 * instead of init, so it can tell when the last one has exited.
+	 */
+	if (state.observation.descendants_followed &&
+	    prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0) {
+		fprintf(stderr, "Error: cannot follow descendants: %s\n",
+			strerror(errno));
+		close(state.sync_pipe[0]);
+		close(state.sync_pipe[1]);
+		close(exec_pipe[0]);
+		close(exec_pipe[1]);
 		ring_buffer__free(state.rb);
 		cap_audit_bpf__destroy(state.skel);
 		free(state.app.exe);
@@ -462,32 +512,62 @@ int main(int argc, char **argv)
 		char sync_byte;
 		ssize_t bytes;
 
+		close(exec_pipe[0]);
 		close(state.sync_pipe[1]);
+		/* Machine reports own stdout. The executed workload receives
+		 * stderr for its ordinary output and no copy of that report fd.
+		 */
+		if ((state.json_output || state.yaml_output) &&
+		    dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
+			goto child_launch_failed;
 		bytes = read(state.sync_pipe[0], &sync_byte, 1);
 		if (bytes != 1) {
+			/*
+			 * EOF leaves errno untouched, so it may still hold a
+			 * value from earlier setup such as the PATH lookup.
+			 * Capture the cause before stdio or close() can
+			 * overwrite it, and report EOF as an I/O error.
+			 */
+			int error = bytes < 0 ? errno : EIO;
+
 			if (bytes < 0)
 				perror("read");
 			else
 				fprintf(stderr,
 					"Error: failed to sync with parent\n");
 			close(state.sync_pipe[0]);
-			exit(1);
+			errno = error;
+			goto child_launch_failed;
 		}
 		close(state.sync_pipe[0]);
 		if (state.service_cfg &&
-		    apply_service_config(state.service_cfg) != 0)
-			_exit(1);
+		    apply_service_config(state.service_cfg) != 0) {
+			errno = EINVAL;
+			goto child_launch_failed;
+		}
 		/*
 		 * The earlier path check is only diagnostic. Repeat lookup here
 		 * so execvp() preserves PATH fallback if a candidate changes.
 		 */
 		execvp(state.target_argv[0], state.target_argv);
-		perror("execvp");
-		exit(1);
+child_launch_failed:
+		{
+			int error = errno ? errno : EIO;
+
+			fprintf(stderr, "Error: target launch failed: %s\n",
+				strerror(error));
+			/* An int is below PIPE_BUF and cannot be partially sent. */
+			while (write(exec_pipe[1], &error, sizeof(error)) < 0 &&
+			       errno == EINTR)
+				;
+			_exit(1);
+		}
 	} else if (child < 0) {
 		fprintf(stderr, "Error: fork failed: %s\n", strerror(errno));
 		close(state.sync_pipe[0]);
 		close(state.sync_pipe[1]);
+		close(exec_pipe[0]);
+		close(exec_pipe[1]);
 		ring_buffer__free(state.rb);
 		cap_audit_bpf__destroy(state.skel);
 		free(state.app.exe);
@@ -495,12 +575,15 @@ int main(int argc, char **argv)
 	}
 
 	state.app.pid = child;
+	state.skel->bss->initial_target_tid = child;
+	close(exec_pipe[1]);
 
 	close(state.sync_pipe[0]);
 	if (set_target_pid(child) != 0) {
 		close(state.sync_pipe[1]);
 		kill(child, SIGKILL);
 		waitpid(child, NULL, 0);
+		close(exec_pipe[0]);
 		ring_buffer__free(state.rb);
 		cap_audit_bpf__destroy(state.skel);
 		free(state.app.exe);
@@ -512,12 +595,20 @@ int main(int argc, char **argv)
 		close(state.sync_pipe[1]);
 		kill(child, SIGKILL);
 		waitpid(child, NULL, 0);
+		close(exec_pipe[0]);
 		ring_buffer__free(state.rb);
 		cap_audit_bpf__destroy(state.skel);
 		free(state.app.exe);
 		goto err_target_path;
 	}
 	close(state.sync_pipe[1]);
+	do {
+		exec_bytes = read(exec_pipe[0], &state.observation.launch_error,
+				  sizeof(state.observation.launch_error));
+	} while (exec_bytes < 0 && errno == EINTR && !state.stop);
+	close(exec_pipe[0]);
+	if (exec_bytes != 0 && exec_bytes != sizeof(int))
+		state.observation.launch_error = EIO;
 
 	{
 		char resolved[PATH_MAX];
@@ -538,11 +629,11 @@ int main(int argc, char **argv)
 
 	read_system_state(&state.app);
 	if (state.app.prog_type == PYTHON && state.verbose)
-		printf("[*] Script interpreter: %s\n", state.app.exe);
+		fprintf(stderr, "[*] Script interpreter: %s\n", state.app.exe);
 	if (state.service_cfg && state.verbose)
 		print_service_config(state.service_cfg);
-	printf("[*] Tracing application: %s (PID %d)\n", state.app.exe, child);
-	printf("[*] Press Ctrl-C to stop\n\n");
+	fprintf(stderr, "[*] Tracing application: %s (PID %d)\n", state.app.exe, child);
+	fprintf(stderr, "[*] Press Ctrl-C to stop\n\n");
 
 	signal(SIGINT, sig_handler);
 	signal(SIGTERM, sig_handler);
@@ -552,31 +643,74 @@ int main(int argc, char **argv)
 		if (err < 0 && err != -EINTR) {
 			fprintf(stderr, "Error polling ring buffer: %s\n",
 				strerror(-err));
+			state.observation.stop_reason = TRACE_STOP_POLL_ERROR;
 			break;
 		}
 
-		ret_pid = waitpid(child, &wstatus, WNOHANG);
-		if (ret_pid == child) {
+		/*
+		 * When following descendants, reap every adopted child too and
+		 * stop only when none remain. The initial target's status is
+		 * still the one reported.
+		 */
+		while ((ret_pid = waitpid(state.observation.descendants_followed ?
+					  -1 : child, &wstatus, WNOHANG)) > 0) {
+			if (ret_pid != child)
+				continue;
+			state.observation.target_exited = true;
+			state.observation.wait_status = wstatus;
 			if (WIFEXITED(wstatus))
-				printf(
+				fprintf(stderr,
 				   "\n[*] Application exited with status %d\n",
 				   WEXITSTATUS(wstatus));
 			else if (WIFSIGNALED(wstatus))
-				printf(
+				fprintf(stderr,
 				  "\n[*] Application terminated by signal %d\n",
 				  WTERMSIG(wstatus));
+			if (!state.observation.descendants_followed)
+				break;
+			fprintf(stderr, "[*] Following descendants until they "
+				"exit\n");
+		}
+		if (state.observation.target_exited &&
+		    (!state.observation.descendants_followed ||
+		     (ret_pid < 0 && errno == ECHILD))) {
+			state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
+			break;
+		}
+		if (ret_pid < 0 && errno != EINTR) {
+			state.observation.stop_reason = TRACE_STOP_WAIT_ERROR;
 			break;
 		}
 	}
+	if (state.stop)
+		state.observation.stop_reason = TRACE_STOP_REQUESTED;
 
-	printf("[*] Analyzing results...\n");
+	fprintf(stderr, "[*] Analyzing results...\n");
 
 	/*
 	 * The normal exec/memory filters also cover interpreter teardown.
 	 * Drain time says nothing about when a queued check occurred, so do
 	 * not discard SYS_ADMIN/SETPCAP merely because the target has exited.
 	 */
-	ring_buffer__poll(state.rb, 0);
+	/* Freeze producers before draining and reading loss counters. Tasks
+	 * left in the target map identify descendants outside this trace.
+	 */
+	cap_audit_bpf__detach(state.skel);
+	if (ring_buffer__consume(state.rb) < 0)
+		state.observation.stop_reason = TRACE_STOP_POLL_ERROR;
+	{
+		__u32 key;
+		int fd = bpf_map__fd(state.skel->maps.target_pids);
+
+		if (bpf_map_get_next_key(fd, NULL, &key) == 0)
+			state.observation.descendants_remaining = true;
+		else if (errno != ENOENT)
+			state.observation.map_failures++;
+	}
+	state.observation.exec_confirmed = state.skel->bss->initial_exec_seen;
+	state.observation.map_failures += state.skel->bss->lost_map_updates;
+	state.observation.ring_failures = state.skel->bss->lost_ring_events;
+	state.observation.capset_read_failures = state.skel->bss->lost_capset_reads;
 	finish_cap_events();
 
 	if (state.json_output)
@@ -596,19 +730,12 @@ int main(int argc, char **argv)
 		free(state.service_cfg);
 	}
 	free(state.service_file);
+	free_cap_checks();
 
-	for (int i = 0; i <= CAP_LAST_CAP; i++) {
-		if (state.app.checks[i].reason)
-			free(state.app.checks[i].reason);
-		if (state.app.checks[i].op_reason)
-			free(state.app.checks[i].op_reason);
-		if (state.app.checks[i].denied_syscalls)
-			free(state.app.checks[i].denied_syscalls);
-		if (state.app.checks[i].outcomes)
-			free(state.app.checks[i].outcomes);
-	}
-
-	return 0;
+	/* A workload's nonzero exit remains diagnostic. Collection and launch
+	 * failures make this observation incomplete regardless of that exit.
+	 */
+	return audit_collection_reason() ? 2 : 0;
 
 err_target_path:
 	free(target_path);

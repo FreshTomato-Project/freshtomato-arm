@@ -79,9 +79,37 @@ NETCAP_TESTABLE int parse_u32_hex_or_dec(const char *s, unsigned int *out)
 	__wur;
 #endif
 
+NETCAP_TESTABLE int parse_process_stat(const char *buf, char *cmd,
+				     size_t size, int *ppid)
+	__attr_access ((__read_only__, 1))
+	__attr_access ((__write_only__, 2, 3))
+	__attr_access ((__write_only__, 4));
+
+NETCAP_TESTABLE int parse_process_stat(const char *buf, char *cmd,
+				     size_t size, int *ppid)
+{
+	const char *start = strchr(buf, '(');
+	const char *end = strrchr(buf, ')');
+	size_t len;
+
+	if (!start || !end || start >= end || !size ||
+	    sscanf(end + 1, " %*c %d", ppid) != 1)
+		return -1;
+	/* comm can contain spaces, newlines, and parentheses. Its length is
+	 * variable: %15c requires 15 bytes rather than accepting up to 15.
+	 */
+	start++;
+	len = (size_t)(end - start);
+	if (len >= size)
+		len = size - 1;
+	memcpy(cmd, start, len);
+	cmd[len] = '\0';
+	return 0;
+}
+
 #ifndef NETCAP_NO_MAIN
 /*
- * utility_logic_test only exercises parse_u32_hex_or_dec(). Keep the rest
+ * utility_logic_test only exercises the parsers. Keep the rest
  * of netcap out of NETCAP_NO_MAIN builds so the test object does not carry
  * main-program helpers that trigger unused-function warnings.
  */
@@ -108,9 +136,9 @@ static int collect_process_info(void)
 		int pid, ppid;
 		capng_results_t caps;
 		char buf[100];
-		char *safe_cmd;
-		char *tmp, cmd[16], state;
-		char *text = NULL, *bounds = NULL, *ambient = NULL;
+		char cmd[16];
+		char *text;
+		bool ambient, bounds;
 		int fd, len;
 		uid_t euid = (uid_t)-1;
 
@@ -132,15 +160,7 @@ static int collect_process_info(void)
 		if (len < 40)
 			continue;
 		buf[len] = 0;
-		tmp = strrchr(buf, ')');
-		if (tmp)
-			*tmp = 0;
-		else
-			continue;
-		memset(cmd, 0, sizeof(cmd));
-		if (sscanf(buf, "%d (%15c", &ppid, cmd) != 2)
-			continue;
-		if (sscanf(tmp+2, "%c %d", &state, &ppid) != 2)
+		if (parse_process_stat(buf, cmd, sizeof(cmd), &ppid))
 			continue;
 
 		// Skip kthreads
@@ -152,7 +172,8 @@ static int collect_process_info(void)
 		capng_setpid(pid);
 		if (capng_get_caps_process())
 			continue;
-		caps = capng_have_capabilities(CAPNG_SELECT_CAPS);
+		/* Match the permitted set displayed below, including dormant bits. */
+		caps = capng_have_permitted_capabilities();
 		if (caps <= CAPNG_NONE)
 			continue;
 		if (caps == CAPNG_FULL) {
@@ -192,29 +213,10 @@ static int collect_process_info(void)
 			fclose(sf);
 		}
 
-		caps = capng_have_capabilities(CAPNG_SELECT_AMBIENT);
-		if (caps > CAPNG_NONE)
-			ambient = strdup("@");
-		else
-			ambient = strdup("");
-		if (!ambient) {
-			fprintf(stderr, "Out of memory\n");
-			free(text);
-			continue;
-		}
-
-		// Now record the bounding set information
-		caps = capng_have_capabilities(CAPNG_SELECT_BOUNDS);
-		if (caps > CAPNG_NONE)
-			bounds = strdup("+");
-		else
-			bounds = strdup("");
-		if (!bounds) {
-			fprintf(stderr, "Out of memory\n");
-			free(text);
-			free(ambient);
-			continue;
-		}
+		ambient = capng_have_capabilities(CAPNG_SELECT_AMBIENT) >
+			  CAPNG_NONE;
+		bounds = capng_have_capabilities(CAPNG_SELECT_BOUNDS) >
+			 CAPNG_NONE;
 
 		// Now lets get the inodes each process has open
 		snprintf(buf, sizeof(buf), "/proc/%d/fd", pid);
@@ -231,8 +233,6 @@ static int collect_process_info(void)
 				fprintf(stderr, "Can't open %s: %s\n", buf,
 					strerror(errno));
 			free(text);
-			free(bounds);
-			free(ambient);
 			continue;
 		}
 		// For each file in the fd dir...
@@ -240,7 +240,7 @@ static int collect_process_info(void)
 		while (( fd_ent = readdir(f) )) {
 			char line[256], ln[256], *s, *e;
 			unsigned long inode;
-			lnode node;
+			lnode *node;
 			int llen;
 
 			if (fd_ent->d_name[0] == '.')
@@ -270,32 +270,27 @@ static int collect_process_info(void)
 			inode = strtoul(s, NULL, 10);
 			if (errno)
 				continue;
-			safe_cmd = sanitize_untrusted_field(cmd);
-			if (!safe_cmd)
+			node = malloc(sizeof(*node));
+			if (!node)
 				continue;
-			node.ppid = ppid;
-			node.pid = pid;
-			node.uid = euid;
-			node.cmd = safe_cmd;
-			node.inode = inode;
-			node.capabilities = strdup(text);
-			node.bounds = strdup(bounds);
-			node.ambient = strdup(ambient);
-			if (node.cmd && node.capabilities && node.bounds &&
-			    node.ambient)
-				// We make one entry for each socket inode
-				list_append(&l, &node);
-			else {
-				free(node.cmd);
-				free(node.capabilities);
-				free(node.bounds);
-				free(node.ambient);
+			node->cmd = sanitize_untrusted_field(cmd);
+			node->capabilities = strdup(text);
+			if (!node->cmd || !node->capabilities) {
+				free(node->cmd);
+				free(node->capabilities);
+				free(node);
+				continue;
 			}
+			node->ppid = ppid;
+			node->pid = pid;
+			node->uid = euid;
+			node->inode = inode;
+			node->bounds = bounds;
+			node->ambient = ambient;
+			list_append(&l, node);
 		}
 		closedir(f);
 		free(text);
-		free(bounds);
-		free(ambient);
 	}
 	closedir(d);
 	return 0;
@@ -322,7 +317,8 @@ static void report_finding(const lnode *n, unsigned int port, const char *type,
 		printf(" %-15s", ifc);
 	else
 		printf(" %-15u", port);
-	printf(" %s %s%s\n", n->capabilities, n->ambient, n->bounds);
+	printf(" %s %s%s\n", n->capabilities, n->ambient ? "@" : "",
+	       n->bounds ? "+" : "");
 }
 
 /*
@@ -333,9 +329,10 @@ static void report_finding(const lnode *n, unsigned int port, const char *type,
 static void report_inode_findings(unsigned long inode, unsigned int port,
 				  const char *type, const char *ifc)
 {
-	lnode *n;
+	const lnode *n;
 
-	for (n = list_find_inode(&l, inode); n; n = list_next_inode(&l, inode))
+	for (n = list_find_inode(l.head, inode); n;
+	     n = list_find_inode(n->next, inode))
 		report_finding(n, port, type, ifc);
 }
 
@@ -544,8 +541,6 @@ static int read_diag_messages(int fd, int proto, const char *type)
 				continue;
 
 			r = NLMSG_DATA(nlh);
-			if (!list_find_inode(&l, r->idiag_inode))
-				continue;
 			port = ntohs(r->id.idiag_sport);
 			if (!port)
 				continue;
@@ -673,8 +668,6 @@ static int read_vsock_diag_messages(int fd)
 			if (r->vdiag_type != SOCK_STREAM ||
 			    r->vdiag_state != TCP_LISTEN)
 				continue;
-			if (!list_find_inode(&l, r->vdiag_ino))
-				continue;
 			if (r->vdiag_src_port == 0)
 				continue;
 
@@ -791,8 +784,6 @@ static void read_vsock_proc(void)
 
 		if (type != SOCK_STREAM || st != 0x0A || port == 0)
 			continue;
-		if (!list_find_inode(&l, inode))
-			continue;
 
 		(void)cid;
 		report_inode_findings(inode, port, "vsock", NULL);
@@ -876,7 +867,6 @@ int main(int argc, char **argv)
 		usage();
 	}
 
-	list_create(&l);
 	collect_process_info();
 
 	// Now we check the tcp socket list...

@@ -24,6 +24,7 @@
  */
 
 #include "cap_audit.h"
+#include "proc-sanitize.h"
 
 #include <errno.h>
 #include <libaudit.h>
@@ -133,6 +134,36 @@ const char *syscall_name_from_nr(int nr)
 	return audit_syscall_to_name(nr, audit_machine);
 }
 
+/*
+ * escaped_utf8_char - find valid UTF-8 that must still be escaped.
+ * @s: start of a valid multibyte sequence.
+ * @len: its length from proc_utf8_char_len().
+ *
+ * YAML reuses this escaping, and YAML 1.2 forbids raw C1 controls and the
+ * U+FFFE/U+FFFF noncharacters that JSON accepts. Escaping them as \uXXXX
+ * keeps both documents valid and keeps C1 bytes away from terminals.
+ * Returns the code point to escape, or 0 to copy the sequence unchanged.
+ */
+static unsigned int escaped_utf8_char(const unsigned char *s, size_t len)
+{
+	unsigned int cp;
+
+	if (len == 2) {
+		cp = ((s[0] & 0x1fU) << 6) | (s[1] & 0x3fU);
+		return cp <= 0x9f ? cp : 0;
+	}
+	if (len == 3) {
+		cp = ((s[0] & 0x0fU) << 12) | ((s[1] & 0x3fU) << 6) |
+		     (s[2] & 0x3fU);
+		return cp >= 0xfffe ? cp : 0;
+	}
+	return 0;
+}
+
+/* Preserve valid UTF-8; map each malformed pathname byte to U+00XX so
+ * arbitrary Linux executable names cannot make the JSON or YAML document
+ * invalid.
+ */
 char *json_escape(const char *input)
 {
 	size_t i;
@@ -145,6 +176,15 @@ char *json_escape(const char *input)
 
 	for (i = 0; input[i]; i++) {
 		unsigned char c = input[i];
+		size_t len = proc_utf8_char_len((const unsigned char *)input + i);
+
+		if (len > 1) {
+			needed += escaped_utf8_char(
+				(const unsigned char *)input + i, len) ?
+				6 : len;
+			i += len - 1;
+			continue;
+		}
 
 		switch (c) {
 		case '\"':
@@ -157,7 +197,7 @@ char *json_escape(const char *input)
 			needed += 2;
 			break;
 		default:
-			if (c < 0x20)
+			if (c < 0x20 || c >= 0x7f)
 				needed += 6;
 			else
 				needed++;
@@ -172,6 +212,22 @@ char *json_escape(const char *input)
 	pos = out;
 	for (i = 0; input[i]; i++) {
 		unsigned char c = input[i];
+		size_t len = proc_utf8_char_len((const unsigned char *)input + i);
+
+		if (len > 1) {
+			unsigned int cp = escaped_utf8_char(
+				(const unsigned char *)input + i, len);
+
+			if (cp) {
+				snprintf(pos, 7, "\\u%04x", cp);
+				pos += 6;
+			} else {
+				memcpy(pos, input + i, len);
+				pos += len;
+			}
+			i += len - 1;
+			continue;
+		}
 
 		switch (c) {
 		case '\"':
@@ -203,7 +259,7 @@ char *json_escape(const char *input)
 			*pos++ = 't';
 			break;
 		default:
-			if (c < 0x20) {
+			if (c < 0x20 || c >= 0x7f) {
 				snprintf(pos, 7, "\\u%04x", c);
 				pos += 6;
 			} else {
@@ -217,24 +273,33 @@ char *json_escape(const char *input)
 	return out;
 }
 
-void update_reason_to(char **target, int syscall_nr)
+/*
+ * update_reason_to - replace a capability's reason text.
+ * @target: caller-owned reason string to replace.
+ * @syscall_nr: syscall that used the capability, or negative if unknown.
+ *
+ * Returns 0 on success, or -1 if the text could not be allocated. Then
+ * *target is NULL and the caller must account for the lost evidence.
+ */
+int update_reason_to(char **target, int syscall_nr)
 {
 	const char *syscall_name;
+	int rc;
 
-	if (*target)
-		free(*target);
-
+	free(*target);
 	if (syscall_nr < 0) {
-		if (asprintf(target,
-			     "Used during capability check (syscall unknown)") < 0)
-			*target = NULL;
-		return;
+		rc = asprintf(target,
+			      "Used during capability check (syscall unknown)");
+	} else {
+		syscall_name = syscall_name_from_nr(syscall_nr);
+		rc = asprintf(target, "Used by %s",
+			      syscall_name ? syscall_name : "unknown");
 	}
-
-	syscall_name = syscall_name_from_nr(syscall_nr);
-	if (asprintf(target, "Used by %s",
-		     syscall_name ? syscall_name : "unknown") < 0)
+	if (rc < 0) {
 		*target = NULL;
+		return -1;
+	}
+	return 0;
 }
 
 int cap_required_union(const struct cap_check *check)

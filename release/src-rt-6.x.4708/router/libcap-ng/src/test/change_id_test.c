@@ -20,6 +20,7 @@
 
 #include "config.h"
 #include "../cap-ng.h"
+#include <errno.h>
 #include <grp.h>
 #include <pwd.h>
 #include <stdio.h>
@@ -44,6 +45,17 @@ static int gid_in_list(const gid_t *gids, size_t count, gid_t gid)
 			return 1;
 	}
 	return 0;
+}
+
+static size_t gid_count_in_list(const gid_t *gids, size_t count, gid_t gid)
+{
+	size_t i, matches = 0;
+
+	for (i = 0; i < count; i++) {
+		if (gids[i] == gid)
+			matches++;
+	}
+	return matches;
 }
 
 static int rc_in_list(int rc, const int *allowed, size_t count)
@@ -163,8 +175,10 @@ static void check_groups(const gid_t *expected, size_t expected_cnt)
 		fail("Failed to get current additional groups");
 	if (actual_cnt != expected_cnt)
 		fail("Unexpected additional group count");
+	/* The kernel may reorder supplementary groups applied by setgroups(). */
 	for (i = 0; i < expected_cnt; i++) {
-		if (actual[i] != expected[i])
+		if (gid_count_in_list(actual, actual_cnt, expected[i]) !=
+		    gid_count_in_list(expected, expected_cnt, expected[i]))
 			fail("Unexpected additional group value");
 	}
 	free(actual);
@@ -327,6 +341,65 @@ static void test_invalid_drop_and_staged(void)
 			CAPNG_APPLY_STAGED_GROUPS);
 	if (rc != -12)
 		fail("Unexpected drop+staged return code");
+}
+
+/*
+ * A flag the library does not implement must fail before anything changes,
+ * rather than report success without the requested protection.
+ */
+static void test_unknown_flags_rejected(void)
+{
+	static const unsigned int unknown[] = { 1U << 7, 1U << 15, 1U << 31 };
+	const unsigned int known = CAPNG_DROP_SUPP_GRP |
+		CAPNG_CLEAR_BOUNDING | CAPNG_INIT_SUPP_GRP |
+		CAPNG_CLEAR_AMBIENT | CAPNG_APPLY_STAGED_GROUPS |
+		CAPNG_APPLY_BOUNDING | CAPNG_SET_NO_NEW_PRIVS;
+	gid_t gid = getgid();
+	size_t i;
+	int rc;
+
+	if (capng_get_caps_process())
+		fail("Failed to initialize libcap-ng state");
+	/* Every documented flag passes the filter to the combination checks. */
+	if (capng_stage_additional_groups(&gid, 1))
+		fail("Failed to stage additional groups");
+	if (capng_change_id(-1, -1, (capng_flags_t)known) != -12)
+		fail("A documented flag was rejected as unknown");
+
+	for (i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++) {
+		int had_setuid = capng_have_capability(CAPNG_EFFECTIVE,
+						       CAP_SETUID);
+		/* The runner may already have no_new_privs, as in a sandbox. */
+#ifdef PR_GET_NO_NEW_PRIVS
+		int had_nnp = prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0);
+#else
+		int had_nnp = 0;
+#endif
+		int had_keepcaps = prctl(PR_GET_KEEPCAPS, 0, 0, 0, 0);
+
+		(void)had_nnp;
+
+		if (capng_stage_additional_groups(&gid, 1))
+			fail("Failed to stage additional groups");
+		errno = 0;
+		rc = capng_change_id(getuid(), getgid(),
+				     (capng_flags_t)(CAPNG_SET_NO_NEW_PRIVS |
+						     unknown[i]));
+		if (rc != -19 || errno != EINVAL)
+			fail("Unknown capng_change_id flag was not rejected");
+		/* Nothing was applied, and no helper capability staged. */
+		if (
+#ifdef PR_GET_NO_NEW_PRIVS
+		    prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != had_nnp ||
+#endif
+		    prctl(PR_GET_KEEPCAPS, 0, 0, 0, 0) != had_keepcaps ||
+		    capng_have_capability(CAPNG_EFFECTIVE, CAP_SETUID) !=
+							had_setuid)
+			fail("Rejected flags changed process state");
+		/* Staged groups are one-shot even when the call fails. */
+		if (capng_change_id(-1, -1, CAPNG_APPLY_STAGED_GROUPS) != -13)
+			fail("Staged groups survived a rejected call");
+	}
 }
 
 static void test_staged_ignored_without_flag(void)
@@ -530,6 +603,7 @@ int main(void)
 	run_test("init+staged additional groups", test_init_and_staged);
 	run_test("invalid drop+staged combination",
 			test_invalid_drop_and_staged);
+	run_test("unknown flags rejected", test_unknown_flags_rejected);
 	run_test("staged groups ignored without flag",
 			test_staged_ignored_without_flag);
 	run_test("staged state cleared after use",

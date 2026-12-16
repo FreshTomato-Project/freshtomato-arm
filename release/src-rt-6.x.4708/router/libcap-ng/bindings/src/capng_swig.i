@@ -23,23 +23,84 @@
 
 %module capng
 %{
+        #include <limits.h>
+        #include <stdint.h>
+        #include <stdlib.h>
         #include "./capng.h"
 %}
 
 #if defined(SWIGPYTHON)
 
-/*
- * SWIG expands varargs into a fixed argument list. Any omitted optional
- * arguments are passed to capng_updatev() using this default value.
- *
- * capng_updatev() requires (unsigned)-1 as the varargs terminator, so the
- * default must also be -1 or the function keeps consuming arguments past the
- * generated wrapper list.
- *
- * The old cap of 16 optional entries predates current capability counts and
- * is easy to hit. Allow up to 64 varargs entries in the wrapper.
- */
 %varargs(64, signed capability = -1) capng_updatev;
+
+/*
+ * SWIG supplies defaults only for omitted arguments. All 64 slots can be
+ * supplied, so append a separate terminator to the generated C call.
+ * Keep the macro scoped to that call.
+ */
+%exception capng_updatev %{
+#define capng_updatev(...) capng_updatev(__VA_ARGS__, (unsigned int)-1)
+	$action
+#undef capng_updatev
+%}
+
+/*
+ * Accept any Python sequence of capability numbers for capng_update_list.
+ * The C call receives an exact count, so no terminator is needed. Values
+ * outside unsigned int are rejected here; the library validates the rest.
+ */
+%typemap(in) (const unsigned int *capabilities, size_t count)
+		(unsigned int *list = NULL) {
+	Py_ssize_t i, n;
+
+	if (!PySequence_Check($input)) {
+		PyErr_SetString(PyExc_TypeError,
+				"expected a sequence of capabilities");
+		SWIG_fail;
+	}
+	n = PySequence_Size($input);
+	if (n < 0)
+		SWIG_fail;
+	/*
+	 * A custom sequence can report any length. Reject one whose array
+	 * size would overflow before allocating, or the size would wrap to a
+	 * small buffer that the loop below then overruns.
+	 */
+	if ((size_t)n > SIZE_MAX / sizeof(*list)) {
+		PyErr_SetString(PyExc_OverflowError,
+				"too many capabilities in sequence");
+		SWIG_fail;
+	}
+	list = malloc(n ? (size_t)n * sizeof(*list) : 1);
+	if (!list) {
+		PyErr_NoMemory();
+		SWIG_fail;
+	}
+	for (i = 0; i < n; i++) {
+		PyObject *item = PySequence_GetItem($input, i);
+		unsigned long value;
+
+		if (!item)
+			SWIG_fail;
+		value = PyLong_AsUnsignedLong(item);
+		Py_DECREF(item);
+		if (PyErr_Occurred())
+			SWIG_fail;
+		if (value > UINT_MAX) {
+			PyErr_SetString(PyExc_OverflowError,
+					"capability number out of range");
+			SWIG_fail;
+		}
+		list[i] = (unsigned int)value;
+	}
+	$1 = list;
+	$2 = (size_t)n;
+}
+
+/* Runs on both the success and the failure path of the wrapper. */
+%typemap(freearg) (const unsigned int *capabilities, size_t count) {
+	free(list$argnum);
+}
 
 #endif
 

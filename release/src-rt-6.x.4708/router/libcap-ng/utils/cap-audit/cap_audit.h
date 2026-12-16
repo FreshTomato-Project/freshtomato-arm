@@ -134,7 +134,6 @@ struct app_caps {
 	int brk_nr;
 	int mprotect_nr;
 	int mremap_nr;
-	int capset_nr;
 	type_t prog_type;
 	struct cap_check checks[CAP_LAST_CAP + 1];
 	int yama_ptrace_scope;
@@ -177,6 +176,10 @@ typedef struct {
 	cap_set_t bounding;
 	cap_set_t ambient;
 	bool dynamic_user;
+	/* User= as written in the unit; set only for DynamicUser=yes. */
+	char *configured_user;
+	/* The trace ran as a static stand-in for the dynamic user. */
+	bool dynamic_stand_in;
 	bool no_new_privs;
 	char *service_type;
 	char *exec_start;
@@ -184,7 +187,32 @@ typedef struct {
 	size_t exec_argc;
 	/* ExecStart=! leaves configured credential changes to the command. */
 	bool exec_start_no_setuid;
+	/* ExecStart=: disables variable substitution in the unit command. */
+	bool exec_no_env_expand;
 } service_config_t;
+
+enum trace_stop_reason {
+	TRACE_STOP_NONE,
+	TRACE_STOP_TARGET_EXIT,
+	TRACE_STOP_REQUESTED,
+	TRACE_STOP_POLL_ERROR,
+	TRACE_STOP_WAIT_ERROR,
+};
+
+struct observation_status {
+	enum trace_stop_reason stop_reason;
+	bool exec_confirmed;
+	bool target_exited;
+	bool descendants_remaining;
+	/* --follow-descendants kept tracing until the whole tree exited. */
+	bool descendants_followed;
+	int wait_status;
+	int launch_error;
+	__u64 map_failures;
+	__u64 ring_failures;
+	__u64 capset_read_failures;
+	unsigned long userspace_failures;
+};
 
 struct audit_state {
 	struct cap_audit_bpf *skel;
@@ -202,6 +230,8 @@ struct audit_state {
 	bool keepcaps_incomplete;
 	__u32 baseline_user_ns_inum;
 	bool foreign_target_ns_observed;
+	bool unknown_target_ns_observed;
+	struct observation_status observation;
 	volatile sig_atomic_t stop;
 	char *service_file;
 	service_config_t *service_cfg;
@@ -213,9 +243,17 @@ extern int audit_machine;
 int handle_cap_event(void *ctx, void *data, size_t data_sz)
 	__attr_access ((__read_only__, 2));
 void finish_cap_events(void);
+void free_cap_check(struct cap_check *check);
+void free_cap_checks(void);
 void analyze_capabilities(void);
 void output_json(void);
 void output_yaml(void);
+const char *audit_collection_reason(void);
+const char *audit_recommendation_reason(void);
+const char *audit_namespace_scope(void);
+const char *audit_stop_reason(void);
+void output_observation_json(void);
+void output_observation_yaml(void);
 const char *cap_name_safe(int cap) __returns_nonnull;
 const char *syscall_name_from_nr(int nr);
 void read_sysctl(const char *path, int *value)
@@ -231,8 +269,9 @@ char *json_escape(const char *input)
 	__attr_dealloc_free
 	__attr_access ((__read_only__, 1))
 	__wur;
-void update_reason_to(char **target, int syscall_nr)
-	__attr_access ((__read_write__, 1));
+int update_reason_to(char **target, int syscall_nr)
+	__attr_access ((__read_write__, 1))
+	__wur;
 int cap_required_union(const struct cap_check *check)
 	__attr_access ((__read_only__, 1))
 	__attribute_pure__;
@@ -279,6 +318,9 @@ type_t classify_app(const char *exe)
 int parse_service_file(const char *path, service_config_t *cfg)
 	__attr_access ((__read_only__, 1))
 	__attr_access ((__read_write__, 2))
+	__wur;
+int resolve_service_command(service_config_t *cfg, size_t words)
+	__attr_access ((__read_write__, 1))
 	__wur;
 int apply_service_config(const service_config_t *cfg)
 	__attr_access ((__read_only__, 1))

@@ -161,6 +161,10 @@ static void setup_analysis(service_config_t *service)
 	struct cap_check *check;
 
 	memset(&state, 0, sizeof(state));
+	state.baseline_user_ns_inum = 100;
+	state.observation.exec_confirmed = true;
+	state.observation.target_exited = true;
+	state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
 	memset(service, 0, sizeof(*service));
 	state.app.exe = "/usr/bin/recommendation-target";
 	state.app.pid = 1234;
@@ -213,6 +217,10 @@ static void setup_analysis(service_config_t *service)
 static void setup_empty_analysis(service_config_t *service)
 {
 	memset(&state, 0, sizeof(state));
+	state.baseline_user_ns_inum = 100;
+	state.observation.exec_confirmed = true;
+	state.observation.target_exited = true;
+	state.observation.stop_reason = TRACE_STOP_TARGET_EXIT;
 	memset(service, 0, sizeof(*service));
 	state.app.exe = "/usr/bin/empty-target";
 	state.app.pid = 5678;
@@ -256,6 +264,95 @@ static void test_setpcap_recommendations(void)
 	}
 }
 
+/*
+ * test_dynamic_user_recommendations - keep DynamicUser in generated advice.
+ *
+ * Returns no value; fails if the static stand-in used for the trace is
+ * recommended as the service identity, or if unit-supplied names are lost.
+ */
+static void test_dynamic_user_recommendations(void)
+{
+	service_config_t service;
+	char *output;
+	int variant;
+
+	for (variant = 0; variant < 3; variant++) {
+		setup_analysis(&service);
+		service.dynamic_user = true;
+		if (variant < 2) {
+			/* parse_service_file() substituted nobody. */
+			service.user_raw = "nobody";
+			service.user_uid = 65534;
+			service.user_primary_gid = 65534;
+			service.dynamic_stand_in = true;
+			service.configured_user =
+				variant ? "dyn-service" : NULL;
+		} else {
+			/* An existing static user named by the unit. */
+			service.configured_user = "validation-user";
+			service.group_is_set = true;
+			service.group_gid = 0;
+		}
+		output = capture_analysis();
+		expect_line(output, "    DynamicUser=yes");
+		if (strstr(output, "    User=nobody\n") ||
+		    strstr(output, "    Group=nobody\n"))
+			fail("DynamicUser advice named the static stand-in");
+		if (variant == 0 && (strstr(output, "    User=") ||
+				     strstr(output, "    Group=")))
+			fail("DynamicUser advice invented an identity");
+		if (variant == 1) {
+			expect_line(output, "    User=dyn-service");
+			if (strstr(output, "    Group="))
+				fail("DynamicUser advice invented a group");
+		}
+		if (variant == 2) {
+			expect_line(output, "    User=validation-user");
+			expect_line(output, "    Group=root");
+		}
+		if (variant < 2 &&
+		    (!strstr(output, "User: dynamic, traced as nobody") ||
+		     !strstr(output, "Group: dynamic, traced as ")))
+			fail("Service context hid the DynamicUser stand-in");
+		free(output);
+	}
+
+	/* A static service keeps its explicit identity. */
+	setup_analysis(&service);
+	output = capture_analysis();
+	expect_line(output, "    User=validation-user");
+	if (strstr(output, "DynamicUser="))
+		fail("Static service advice gained DynamicUser");
+	free(output);
+}
+
+static void test_incomplete_observation(void)
+{
+	service_config_t service;
+	char *output;
+	int cause;
+
+	for (cause = 0; cause < 8; cause++) {
+		setup_analysis(&service);
+		switch (cause) {
+		case 0: state.observation.exec_confirmed = false; break;
+		case 1: state.observation.launch_error = 2; break;
+		case 2: state.observation.stop_reason = TRACE_STOP_POLL_ERROR; break;
+		case 3: state.observation.stop_reason = TRACE_STOP_REQUESTED; break;
+		case 4: state.observation.descendants_remaining = true; break;
+		case 5: state.observation.map_failures = 1; break;
+		case 6: state.observation.ring_failures = 1; break;
+		case 7: state.observation.userspace_failures = 1; break;
+		}
+		output = capture_analysis();
+		if (strstr(output, "    CapabilityBoundingSet=") ||
+		    !strstr(output, "Observation is incomplete") ||
+		    !strstr(output, "sys_resource"))
+			fail("Incomplete observation produced deployment advice");
+		free(output);
+	}
+}
+
 int main(void)
 {
 	static const char *const denied_guidance[] = {
@@ -281,6 +378,8 @@ int main(void)
 	char *output;
 
 	test_setpcap_recommendations();
+	test_dynamic_user_recommendations();
+	test_incomplete_observation();
 	setup_analysis(&service);
 	output = capture_analysis();
 
@@ -288,8 +387,7 @@ int main(void)
 	if (!contains_tokens(output,
 		(const char *const[]) {
 			"Recommended current-service-compatible [Service]",
-			"AmbientCapabilities=dac_override fowner "
-				"net_bind_service sys_chroot sys_admin sys_resource",
+			"AmbientCapabilities=sys_admin",
 			"CapabilityBoundingSet=dac_override fowner "
 				"net_bind_service sys_chroot sys_ptrace sys_admin "
 				"sys_resource",
@@ -378,6 +476,18 @@ int main(void)
 
 	free(output);
 	setup_empty_analysis(&service);
+	service.user_is_set = true;
+	service.user_uid = 1000;
+	/* An inheritable-only request requires compatibility at the ceiling,
+	 * without establishing effective authority across ordinary exec.
+	 */
+	state.app.capset.inheritable = 1ULL << CAP_SYS_RESOURCE;
+	state.app.capset.successful_calls = 1;
+	output = capture_analysis();
+	expect_line(output, "    CapabilityBoundingSet=sys_resource");
+	expect_line(output, "    AmbientCapabilities=");
+	free(output);
+	setup_empty_analysis(&service);
 	output = capture_analysis();
 	if (!strstr(output,
 		    "None - No confirmed granted capability use was observed."))
@@ -407,15 +517,41 @@ int main(void)
 	state.capset_observed = 0;
 	memset(&state.app.capset, 0, sizeof(state.app.capset));
 	output = capture_analysis();
+	/* Users paste the snippet, so it must check every result. */
 	if (!contains_tokens(output,
 		(const char *const[]) {
-			"capng_updatev(CAPNG_ADD",
+			"if (capng_updatev(CAPNG_ADD",
 			"CAP_DAC_OVERRIDE",
 			"CAP_FOWNER",
 			"CAP_NET_BIND_SERVICE",
-			"-1);",
-		}, 5) || strstr(output, ", DAC_OVERRIDE"))
-		fail("C recommendation did not use CAP_ constants");
+			"-1)) {",
+			"perror(\"capng_updatev\");",
+			"if (capng_change_id(",
+		}, 7) || strstr(output, ", DAC_OVERRIDE") ||
+	    strstr(output, "    capng_updatev("))
+		fail("C recommendation did not use checked CAP_ constants");
+	if (strstr(output, "    AmbientCapabilities="))
+		fail("Generic recommendation inferred ambient delivery");
+	free(output);
+
+	state.app.prog_type = PYTHON;
+	output = capture_analysis();
+	if (!contains_tokens(output,
+		(const char *const[]) {
+			"if capng.capng_updatev(capng.CAPNG_ADD",
+			"capng.CAP_DAC_OVERRIDE",
+			"capng.CAP_FOWNER",
+			"capng.CAP_NET_BIND_SERVICE",
+			"-1):",
+			"Error: capng_updatev failed",
+			"e = capng.capng_change_id(",
+		}, 7) || strstr(output, "    capng.capng_updatev("))
+		fail("Python recommendation did not check capng_updatev");
+	/* The bindings export CAP_ names; a bare name raises AttributeError. */
+	if (strstr(output, "capng.DAC_OVERRIDE") ||
+	    strstr(output, "capng.NET_BIND_SERVICE"))
+		fail("Python recommendation used names the bindings lack");
+	state.app.prog_type = ELF;
 
 	free(output);
 	puts("cap-audit service recommendation tests passed");

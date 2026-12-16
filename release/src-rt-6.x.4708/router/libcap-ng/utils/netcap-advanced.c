@@ -24,10 +24,10 @@
 
 #include "config.h"
 #include <arpa/inet.h>
-#if defined(HAVE_BLUETOOTH_BLUETOOTH_H) && defined(HAVE_BLUETOOTH_HCI_H)
+/* configure defines HAVE_NETCAP_BLUETOOTH, which also selects netcap(8) text. */
+#ifdef HAVE_NETCAP_BLUETOOTH
 #include <bluetooth/bluetooth.h>
 #include <bluetooth/hci.h>
-#define HAVE_NETCAP_BLUETOOTH 1
 #endif
 #include <dirent.h>
 #include <errno.h>
@@ -127,6 +127,7 @@ enum endpoint_flags {
 	FLAG_SSH_VSOCK_22 = 1U << 5,
 	FLAG_REUSEPORT = 1U << 6,
 	FLAG_PROXIMITY_PLANE = 1U << 7,
+	FLAG_CAPS_UNKNOWN = 1U << 8,
 };
 
 struct strset {
@@ -148,15 +149,18 @@ struct iface_info {
 };
 
 struct defense_info {
-	char *runs_as_nonroot;
-	char *no_new_privs;
-	char *seccomp;
+	const char *runs_as_nonroot;
+	const char *no_new_privs;
+	const char *seccomp;
 	char *lsm_label;
 };
 
+/* Keep collected text unchanged; escaping belongs to each output format. */
 struct process_info {
 	int pid;
 	uid_t uid;
+	uid_t euid;
+	int seen_euid;
 	char *comm;
 	char *exe;
 	char *unit;
@@ -165,6 +169,7 @@ struct process_info {
 	int ambient_present;
 	int open_ended_bounding;
 	int has_privileged_caps;
+	int caps_unknown;
 	struct defense_info defenses;
 };
 
@@ -193,6 +198,10 @@ struct endpoint {
 };
 
 struct model {
+	unsigned long process_read_failures;
+	unsigned long fd_read_failures;
+	unsigned long capability_read_failures;
+	unsigned long socket_read_failures;
 	struct iface_info *ifaces;
 	size_t ifaces_n;
 	size_t ifaces_cap;
@@ -260,15 +269,6 @@ static char *read_first_line(const char *path)
 static char *extract_unit_from_cgroup(int pid)
 	__attribute_malloc__
 	__attr_dealloc_free
-	__wur;
-static char *caps_summary_for_pid(int pid, int *privileged, int *has_amb,
-				  int *has_bnd, char **amb_list)
-	__attribute_malloc__
-	__attr_dealloc_free
-	__attr_access ((__write_only__, 2))
-	__attr_access ((__write_only__, 3))
-	__attr_access ((__write_only__, 4))
-	__attr_access ((__write_only__, 5))
 	__wur;
 
 static int use_color;
@@ -365,7 +365,7 @@ static const char *sev_color(enum cap_severity sev)
 
 /*
  * caps_worst_severity - find highest severity capability in @caps text.
- * @caps: capability list text from caps_summary_for_pid().
+ * @caps: capability list text from collect_process_caps().
  *
  * Returns highest matched severity, or CAP_SEV_NEUTRAL.
  * Side effects/assumptions: Operates on in-memory data and may read
@@ -866,6 +866,7 @@ static const struct {
 	{ FLAG_WILDCARD_BIND, "wildcard-bind", COLOR_YELLOW },
 	{ FLAG_REUSEPORT, "reuseport", COLOR_YELLOW },
 	{ FLAG_PRIVILEGED_CAPS, "privileged-caps", NULL },
+	{ FLAG_CAPS_UNKNOWN, "capabilities-unknown", COLOR_YELLOW },
 };
 
 /* Keep tree and JSON flag selection identical, including VSOCK exclusions. */
@@ -874,6 +875,8 @@ static unsigned int process_flags(const struct process_info *p,
 {
 	unsigned int flags = p->has_privileged_caps ? FLAG_PRIVILEGED_CAPS : 0;
 
+	if (p->caps_unknown)
+		flags |= FLAG_CAPS_UNKNOWN;
 	if (e->plane == PLANE_VSOCK) {
 		flags |= FLAG_HYPERVISOR_PLANE;
 		if (e->port == 22)
@@ -1183,167 +1186,111 @@ static char *extract_unit_from_cgroup(int pid)
 }
 
 /*
- * caps_summary_for_pid - format capability summary for one process.
- * @pid: process ID inspected through libcap-ng APIs.
- * @privileged: out flag set when notable privileged effective caps exist.
- * @has_amb: out flag set when ambient capabilities are present.
- * @has_bnd: out flag set when bounding set entries are present.
- *
- * Returns caller-owned summary text; errors degrade to "(none)" style text.
- * Side effects/assumptions: Operates on in-memory data and may read
- * procfs/netns state; it does not change kernel configuration.
+ * Append whole capability names in numeric order. Stop at the running
+ * kernel's last capability, where the library stops naming them, not at the
+ * build headers' CAP_LAST_CAP: a newer kernel capability must still appear.
+ * The library names those cap_<number>, which is kept intact.
  */
-static char *caps_summary_for_pid(int pid, int *privileged, int *has_amb,
-	int *has_bnd, char **amb_list)
+static void format_cap_list(capng_type_t type, char *buf, size_t size)
 {
-	char out[4096];
-	char amb_out[1024];
-	char *amb_dst = amb_out;
-	char *dst = out;
-	size_t amb_left = sizeof(amb_out);
-	size_t left = sizeof(out);
-	int i, first = 1, amb_first = 1;
-	capng_results_t c;
+	size_t used = 0;
+	unsigned int i;
 
-	*privileged = 0;
-	*has_amb = 0;
-	*has_bnd = 0;
-	*amb_list = NULL;
+	buf[0] = '\0';
+	for (i = 0; i < 64; i++) {
+		const char *name = capng_capability_to_name(i);
+		size_t len, sep = used ? 2 : 0;
+
+		if (!name)
+			break;
+		if (!capng_have_capability(type, i))
+			continue;
+		len = strlen(name);
+		if (sep + len >= size - used)
+			break;
+		if (used) {
+			memcpy(buf + used, ", ", 2);
+			used += 2;
+		}
+		memcpy(buf + used, name, len + 1);
+		used += len;
+	}
+}
+
+/* Inspection failure cannot establish that a process has no authority.
+ * Preserve that uncertainty through summaries, flags and JSON booleans.
+ */
+static void collect_process_caps(struct process_info *p)
+{
+	char permitted[4096], ambient[1024];
+	const char *summary = "(none)";
+	capng_results_t caps;
 
 	capng_clear(CAPNG_SELECT_ALL);
-	capng_setpid(pid);
-	if (capng_get_caps_process())
-		return xstrdup("(none)");
-
-	if (capng_have_capability(CAPNG_EFFECTIVE, CAP_SYS_ADMIN) ||
-	    capng_have_capability(CAPNG_EFFECTIVE, CAP_SYS_PTRACE) ||
-	    capng_have_capability(CAPNG_EFFECTIVE, CAP_DAC_READ_SEARCH) ||
-	    capng_have_capability(CAPNG_EFFECTIVE, CAP_NET_ADMIN) ||
-	    capng_have_capability(CAPNG_EFFECTIVE, CAP_NET_RAW))
-		*privileged = 1;
-
-	c = capng_have_capabilities(CAPNG_SELECT_CAPS);
-	if (c == CAPNG_FULL) {
-		strncpy(out, "(full)", sizeof(out));
-		out[sizeof(out) - 1] = 0;
-	} else if (c <= CAPNG_NONE) {
-		strncpy(out, "(none)", sizeof(out));
-		out[sizeof(out) - 1] = 0;
-	} else {
-		*dst = 0;
-		for (i = 0; i <= CAP_LAST_CAP; i++) {
-			size_t n;
-			size_t sep = first ? 0 : 2;
-
-			if (!capng_have_capability(CAPNG_PERMITTED, i))
-				continue;
-			const char *name = capng_capability_to_name(i);
-			if (!name)
-				continue;
-			if (strncmp(name, "cap_", 4) == 0)
-				name += 4;
-
-			n = strlen(name);
-			if (left <= sep + n)
-				break;
-			if (!first) {
-				*dst++ = ',';
-				*dst++ = ' ';
-				left -= 2;
-			}
-			memcpy(dst, name, n);
-			dst += n;
-			left -= n;
-			*dst = 0;
-			first = 0;
-		}
-		if (out[0] == 0) {
-			strncpy(out, "(none)", sizeof(out));
-			out[sizeof(out) - 1] = 0;
-		}
+	capng_setpid(p->pid);
+	if (capng_get_caps_process()) {
+		p->caps = xstrdup("(unknown)");
+		p->caps_unknown = 1;
+		return;
 	}
-	if (capng_have_capabilities(CAPNG_SELECT_AMBIENT) > CAPNG_NONE)
-		*has_amb = 1;
-	if (*has_amb) {
-		*amb_dst = 0;
-		for (i = 0; i <= CAP_LAST_CAP; i++) {
-			size_t n;
-			size_t sep = amb_first ? 0 : 2;
-			const char *name;
 
-			if (!capng_have_capability(CAPNG_AMBIENT, i))
-				continue;
-			name = capng_capability_to_name(i);
-			if (!name)
-				continue;
-			if (strncmp(name, "cap_", 4) == 0)
-				name += 4;
+	/* Permitted bits remain available even if temporarily not effective. */
+	p->has_privileged_caps =
+		capng_have_capability(CAPNG_PERMITTED, CAP_SYS_ADMIN) ||
+		capng_have_capability(CAPNG_PERMITTED, CAP_SYS_PTRACE) ||
+		capng_have_capability(CAPNG_PERMITTED, CAP_DAC_READ_SEARCH) ||
+		capng_have_capability(CAPNG_PERMITTED, CAP_NET_ADMIN) ||
+		capng_have_capability(CAPNG_PERMITTED, CAP_NET_RAW);
 
-			n = strlen(name);
-			if (amb_left <= sep + n)
-				break;
-			if (!amb_first) {
-				*amb_dst++ = ',';
-				*amb_dst++ = ' ';
-				amb_left -= 2;
-			}
-			memcpy(amb_dst, name, n);
-			amb_dst += n;
-			amb_left -= n;
-			*amb_dst = 0;
-			amb_first = 0;
-		}
-		if (amb_out[0])
-			*amb_list = xstrdup(amb_out);
+	caps = capng_have_permitted_capabilities();
+	if (caps == CAPNG_FULL)
+		summary = "(full)";
+	else if (caps == CAPNG_PARTIAL) {
+		format_cap_list(CAPNG_PERMITTED, permitted, sizeof(permitted));
+		if (permitted[0])
+			summary = permitted;
 	}
-	if (capng_have_capabilities(CAPNG_SELECT_BOUNDS) > CAPNG_NONE)
-		*has_bnd = 1;
-	return xstrdup(out);
+	p->caps = xstrdup(summary);
+
+	p->ambient_present = capng_have_capabilities(CAPNG_SELECT_AMBIENT) >
+			     CAPNG_NONE;
+	if (p->ambient_present) {
+		format_cap_list(CAPNG_AMBIENT, ambient, sizeof(ambient));
+		if (ambient[0])
+			p->ambient_caps = xstrdup(ambient);
+	}
+	p->open_ended_bounding = capng_have_capabilities(CAPNG_SELECT_BOUNDS) >
+				 CAPNG_NONE;
 }
 
 /*
  * parse_status_defenses - read process hardening metadata into @d.
  * @pid: process ID whose procfs status/attr files are parsed.
- * @uid: process real UID, used for root/non-root interpretation.
- * @d: destination struct receiving caller-freed string fields.
- * @status: parsed /proc/<pid>/status fields consumed for hardening decode.
+ * @d: destination for static labels and the caller-owned LSM label.
+ * @status: parsed /proc/<pid>/status, including the effective UID.
  *
- * Missing fields are tolerated; function leaves best-effort defaults.
+ * Missing fields are reported as unknown.
  * Returns no value.
  * Side effects/assumptions: Operates on in-memory data and may read
  * procfs/netns state; it does not change kernel configuration.
  */
-static void parse_status_defenses(int pid, uid_t uid, struct defense_info *d,
-	const struct proc_status *status)
+static void parse_status_defenses(int pid, struct defense_info *d,
+				  const struct proc_status *status)
 {
 	char path[64];
 
-	d->runs_as_nonroot = xstrdup(uid != 0 ? "yes" : "no");
-	d->no_new_privs = xstrdup("unknown");
-	d->seccomp = xstrdup("disabled");
-	d->lsm_label = NULL;
-
-	if (status->seen_no_new_privs) {
-		free(d->no_new_privs);
-		d->no_new_privs = xstrdup(status->no_new_privs ? "yes" : "no");
-	}
-	if (status->seen_seccomp) {
-		free(d->seccomp);
-		if (status->seccomp == 0)
-			d->seccomp = xstrdup("disabled");
-		else if (status->seccomp == 1)
-			d->seccomp = xstrdup("strict");
-		else
-			d->seccomp = xstrdup("filter");
-	}
+	d->runs_as_nonroot = !status->seen_euid ? "unknown" :
+			    status->euid != 0 ? "yes" : "no";
+	d->no_new_privs = "unknown";
+	if (status->seen_no_new_privs)
+		d->no_new_privs = status->no_new_privs ? "yes" : "no";
+	d->seccomp = "unknown";
+	if (status->seen_seccomp && status->seccomp <= 2)
+		d->seccomp = status->seccomp == 0 ? "disabled" :
+			     status->seccomp == 1 ? "strict" : "filter";
 
 	snprintf(path, sizeof(path), "/proc/%d/attr/current", pid);
 	d->lsm_label = read_first_line(path);
-	if (sanitize_untrusted_owned(&d->lsm_label) < 0) {
-		free(d->lsm_label);
-		d->lsm_label = NULL;
-	}
-
 }
 
 /*
@@ -1360,8 +1307,6 @@ static struct process_info *add_process(struct model *m, int pid)
 	char path[64];
 	char exepath[PATH_MAX];
 	ssize_t exelen;
-	int has_amb = 0, has_bnd = 0;
-	char *amb_list = NULL;
 	struct proc_status status;
 	struct process_info *p;
 
@@ -1375,9 +1320,9 @@ static struct process_info *add_process(struct model *m, int pid)
 	}
 	p->pid = pid;
 	p->uid = status.uid;
+	p->euid = status.euid;
+	p->seen_euid = status.seen_euid;
 	p->comm = xstrdup(status.seen_name ? status.name : "?");
-	if (sanitize_untrusted_owned(&p->comm) < 0)
-		goto fail;
 	snprintf(path, sizeof(path), "/proc/%d/exe", pid);
 	exelen = readlink(path, exepath, sizeof(exepath) - 1);
 	if (exelen >= 0) {
@@ -1389,22 +1334,14 @@ static struct process_info *add_process(struct model *m, int pid)
 			" (deleted)") == 0)
 			exepath[exelen - deleted_len] = '\0';
 		p->exe = xstrdup(exepath);
-		if (sanitize_untrusted_owned(&p->exe) < 0)
-			goto fail;
 	}
 	p->unit = extract_unit_from_cgroup(pid);
-	if (sanitize_untrusted_owned(&p->unit) < 0)
-		goto fail;
-	p->caps = caps_summary_for_pid(pid, &p->has_privileged_caps,
-		&has_amb, &has_bnd, &amb_list);
-	p->ambient_caps = amb_list;
-	p->ambient_present = has_amb;
-	p->open_ended_bounding = has_bnd;
-	parse_status_defenses(pid, status.uid, &p->defenses, &status);
+	collect_process_caps(p);
+	if (p->caps_unknown)
+		m->capability_read_failures++;
+	parse_status_defenses(pid, &p->defenses, &status);
 	if (!p->comm || (exelen >= 0 && !p->exe) || !p->caps ||
-	    (has_amb && !p->ambient_caps) ||
-	    !p->defenses.runs_as_nonroot ||
-	    !p->defenses.no_new_privs || !p->defenses.seccomp)
+	    (p->ambient_present && !p->ambient_caps))
 		goto fail;
 
 	if (m->procs_n == m->procs_cap && vec_grow((void **)&m->procs,
@@ -1514,6 +1451,7 @@ static int dup_target_fd(int pid, int fdnum)
  */
 static int probe_reuseport_fd(int fd)
 {
+#ifdef SO_REUSEPORT
 	int val = 0;
 	socklen_t len = sizeof(val);
 	int rc;
@@ -1523,6 +1461,43 @@ static int probe_reuseport_fd(int fd)
 		return -1;
 
 	return val ? 1 : 0;
+#else
+	/*
+	 * SO_REUSEPORT first appeared in Linux 3.9 headers, and its value
+	 * differs between architectures, so it cannot be supplied here.
+	 * Treat it like a kernel that does not support the option.
+	 */
+	(void)fd;
+	errno = ENOPROTOOPT;
+	return -1;
+#endif
+}
+
+/*
+ * probe_target_reuseport - probe SO_REUSEPORT on one socket of @pid.
+ * @pid: process id owning @fdnum.
+ * @fdnum: fd number that /proc/@pid/fd showed for @inode.
+ * @inode: socket inode the fd link named.
+ *
+ * The target can close @fdnum and reuse the number for another socket
+ * between reading the link and duplicating the fd. Check that the
+ * duplicate is still the socket the link named, or another socket's flag
+ * would be reported for @inode.
+ * Returns 1/0 for the socket's flag, or -1 when it cannot be probed.
+ */
+static int probe_target_reuseport(int pid, int fdnum, unsigned long inode)
+{
+	struct stat st;
+	int dupfd, rc = -1;
+
+	dupfd = dup_target_fd(pid, fdnum);
+	if (dupfd < 0)
+		return -1;
+	if (fstat(dupfd, &st) == 0 && S_ISSOCK(st.st_mode) &&
+	    (unsigned long)st.st_ino == inode)
+		rc = probe_reuseport_fd(dupfd);
+	close(dupfd);
+	return rc;
 }
 
 /*
@@ -1540,8 +1515,10 @@ static void collect_proc_inodes(struct model *m)
 	struct dirent *ent;
 
 	d = opendir("/proc");
-	if (!d)
+	if (!d) {
+		m->process_read_failures++;
 		return;
+	}
 	while ((ent = readdir(d))) {
 		int pid;
 		DIR *fds;
@@ -1555,18 +1532,21 @@ static void collect_proc_inodes(struct model *m)
 		if (pid <= 0)
 			continue;
 		p = add_process(m, pid);
-		if (!p)
+		if (!p) {
+			m->process_read_failures++;
 			continue;
+		}
 		snprintf(fdpath, sizeof(fdpath), "/proc/%d/fd", pid);
 		fds = opendir(fdpath);
-		if (!fds)
+		if (!fds) {
+			m->fd_read_failures++;
 			continue;
+		}
 		while ((fdent = readdir(fds))) {
 			char link[256], *s;
 			ssize_t l;
 			unsigned long inode;
 			int fdnum;
-			int dupfd;
 			int reuseport;
 			struct inode_proc *ip;
 
@@ -1575,8 +1555,10 @@ static void collect_proc_inodes(struct model *m)
 			/* Resolve links in the directory we are enumerating. */
 			l = readlinkat(dirfd(fds), fdent->d_name, link,
 				       sizeof(link) - 1);
-			if (l < 0)
+			if (l < 0) {
+				m->fd_read_failures++;
 				continue;
+			}
 			link[l] = 0;
 			/*
 			 * procfs may expose socket links in kernel-dependent formats.
@@ -1597,16 +1579,12 @@ static void collect_proc_inodes(struct model *m)
 			fdnum = atoi(fdent->d_name);
 			if (fdnum < 0)
 				continue;
-			dupfd = dup_target_fd(pid, fdnum);
-			if (dupfd < 0)
-				continue;
 			/*
 			 * Probe SO_REUSEPORT here because this is the only stage with both
 			 * a live target socket and the owning process context; store the
 			 * result on inode_proc so endpoint projection can reuse it later.
 			 */
-			reuseport = probe_reuseport_fd(dupfd);
-			close(dupfd);
+			reuseport = probe_target_reuseport(pid, fdnum, inode);
 			if (reuseport != 1)
 				continue;
 			ip = lookup_inode(m, inode);
@@ -1841,17 +1819,65 @@ static void endpoint_to_ifaces(struct model *m, const char *proto, int af,
  * Side effects/assumptions: Operates on in-memory data and may read
  * procfs/netns state; it does not change kernel configuration.
  */
+/*
+ * open_socket_table - open a procfs socket table for parsing.
+ * @m: model whose socket_read_failures counts inspection failures.
+ * @path: table to open.
+ * @required: nonzero for a table the kernel always provides.
+ *
+ * A missing optional table means the kernel does not provide that protocol,
+ * such as UDP-Lite on newer kernels or an unloaded Bluetooth module, so it
+ * has no sockets to report. A missing required table instead means procfs
+ * network data is unavailable, for example masked in a container, and the
+ * inventory is incomplete. Every other error is also a failure.
+ * Returns the open stream, or NULL.
+ */
+static FILE *open_socket_table(struct model *m, const char *path,
+				int required)
+{
+	FILE *f = fopen(path, "rte");
+
+	if (!f) {
+		if (required || errno != ENOENT)
+			m->socket_read_failures++;
+		return NULL;
+	}
+	__fsetlocking(f, FSETLOCKING_BYCALLER);
+	return f;
+}
+
+/*
+ * Internet socket tables to inventory. The kernel always provides the IPv4
+ * TCP and UDP tables, so their absence means procfs network data is hidden,
+ * not that the protocols are missing. IPv6 may be disabled, and UDP-Lite is
+ * absent from newer kernels.
+ */
+static const struct {
+	const char *path;
+	const char *proto;
+	int af;
+	int required;
+} inet_tables[] = {
+	{ "/proc/net/tcp", "tcp", AF_INET, 1 },
+	{ "/proc/net/tcp6", "tcp6", AF_INET6, 0 },
+	{ "/proc/net/udp", "udp", AF_INET, 1 },
+	{ "/proc/net/udp6", "udp6", AF_INET6, 0 },
+	{ "/proc/net/udplite", "udplite", AF_INET, 0 },
+	{ "/proc/net/udplite6", "udplite6", AF_INET6, 0 },
+	{ "/proc/net/raw", "raw", AF_INET, 0 },
+	{ "/proc/net/raw6", "raw6", AF_INET6, 0 },
+};
+
 static void parse_inet_file(struct model *m, const char *path,
-	const char *proto, int af)
+	const char *proto, int af, int required)
 {
 	FILE *f;
 	char line[512];
 	int row = 0;
 
-	f = fopen(path, "rte");
+	f = open_socket_table(m, path, required);
 	if (!f)
 		return;
-	__fsetlocking(f, FSETLOCKING_BYCALLER);
 	while (fgets(line, sizeof(line), f)) {
 		unsigned int lport, rport, state;
 		unsigned long txq, rxq, tmr, when, retr, inode;
@@ -1899,15 +1925,17 @@ static void parse_inet_file(struct model *m, const char *path,
 			if (strlen(laddrh) != 32)
 				continue;
 			for (i = 0; i < 4; i++) {
-				uint32_t host;
-				uint32_t net;
+				uint32_t word;
 
-				if (sscanf(laddrh + (i * 8), "%8x", &host) != 1) {
+				if (sscanf(laddrh + (i * 8), "%8x", &word) != 1) {
 					ok = 0;
 					break;
 				}
-				net = htonl(host);
-				memcpy(bytes + (i * 4), &net, sizeof(net));
+				/*
+				 * procfs prints each address word as a native-endian
+				 * u32. Preserve that representation for inet_ntop().
+				 */
+				memcpy(bytes + (i * 4), &word, sizeof(word));
 			}
 			if (!ok)
 				continue;
@@ -1916,28 +1944,30 @@ static void parse_inet_file(struct model *m, const char *path,
 		}
 		endpoint_to_ifaces(m, proto, af, addr, lport, ip->reuseport, ip);
 	}
+	if (ferror(f))
+		m->socket_read_failures++;
 	fclose(f);
 }
 
 /*
- * parse_packet_file - parse /proc/net/packet and add packet endpoints.
+ * parse_packet_file - parse a packet socket table and add packet endpoints.
  * @m: model receiving packet-plane endpoint/process mappings.
+ * @path: table to read, normally /proc/net/packet.
  *
  * Visibility depends on current netns and procfs access permissions.
  * Returns no value.
  * Side effects/assumptions: Operates on in-memory data and may read
  * procfs/netns state; it does not change kernel configuration.
  */
-static void parse_packet_file(struct model *m)
+static void parse_packet_file(struct model *m, const char *path)
 {
 	FILE *f;
 	char line[512], ifn[IF_NAMESIZE];
 	int row = 0;
 
-	f = fopen("/proc/net/packet", "rte");
+	f = open_socket_table(m, path, 0);
 	if (!f)
 		return;
-	__fsetlocking(f, FSETLOCKING_BYCALLER);
 	while (fgets(line, sizeof(line), f)) {
 		unsigned long sk, inode;
 		unsigned int ref, type, proto, iface, r, rmem, uid;
@@ -1951,19 +1981,40 @@ static void parse_packet_file(struct model *m)
 			&sk, &ref, &type, &proto, &iface, &r, &rmem, &uid,
 			&inode) < 9)
 			continue;
+		/*
+		 * A packet socket with protocol 0 receives no packets
+		 * (packet(7)); it can only send, so it has no inbound
+		 * exposure on any interface.
+		 */
+		if (proto == 0)
+			continue;
 		ip = lookup_inode(m, inode);
 		if (!ip)
 			continue;
-		if (!if_indextoname(iface, ifn))
-			strcpy(ifn, "unknown");
-		snprintf(bind, sizeof(bind), "::");
-		snprintf(addr, sizeof(addr), "ifindex:%u", iface);
-		snprintf(name, sizeof(name), "packet");
-		attrs.wildcard = 0;
 		attrs.reuseport = 0;
+		if (iface == 0) {
+			/*
+			 * Interface index 0 means the socket is not bound to
+			 * an interface, so it receives frames from all of them.
+			 * That is the widest exposure, not an unknown one.
+			 */
+			strcpy(ifn, "*");
+			snprintf(bind, sizeof(bind), "*");
+			snprintf(addr, sizeof(addr), "*");
+			attrs.wildcard = 1;
+		} else {
+			if (!if_indextoname(iface, ifn))
+				strcpy(ifn, "unknown");
+			snprintf(bind, sizeof(bind), "::");
+			snprintf(addr, sizeof(addr), "ifindex:%u", iface);
+			attrs.wildcard = 0;
+		}
+		snprintf(name, sizeof(name), "packet");
 		add_endpoint(m, name, bind, proto, PLANE_PACKET, ifn, addr,
 			&attrs, ip);
 	}
+	if (ferror(f))
+		m->socket_read_failures++;
 	fclose(f);
 }
 
@@ -2175,11 +2226,27 @@ static void bt_resolve_single_adapter(char *name, size_t name_sz,
 }
 
 /*
- * HCI and RFCOMM expose the same generic socket columns:
- * sk RefCnt Rmem Wmem User Inode Parent. Neither supplies adapter identity,
- * channel, or listener state. Keep reporting owned sockets at port 0 and
- * use the existing single-adapter heuristic; do not guess from socket data.
+ * Every Bluetooth socket table (HCI, L2CAP, RFCOMM, SCO) exposes the same
+ * generic columns: sk RefCnt Rmem Wmem User Inode Parent. None supplies
+ * adapter identity, channel or PSM, or listener state. Keep reporting owned
+ * sockets at port 0 and use the single-adapter heuristic; do not guess from
+ * socket data.
  */
+/*
+ * Bluetooth socket tables to inventory. L2CAP carries most Bluetooth
+ * services, including Bluetooth Low Energy, and SCO carries audio, so
+ * omitting either would hide the main Bluetooth listeners.
+ */
+static const struct {
+	const char *path;
+	const char *proto;
+} bt_tables[] = {
+	{ "/proc/net/l2cap", "l2cap" },
+	{ "/proc/net/rfcomm", "rfcomm" },
+	{ "/proc/net/sco", "sco" },
+	{ "/proc/net/hci", "hci" },
+};
+
 static void parse_bluetooth_file(struct model *m, const char *path,
 				 const char *proto)
 {
@@ -2187,10 +2254,9 @@ static void parse_bluetooth_file(struct model *m, const char *path,
 	char line[512];
 	struct endpoint_attrs attrs = { 0, 0 };
 
-	f = fopen(path, "rte");
+	f = open_socket_table(m, path, 0);
 	if (!f)
 		return;
-	__fsetlocking(f, FSETLOCKING_BYCALLER);
 	while (fgets(line, sizeof(line), f)) {
 		unsigned long sk, inode, parent;
 		unsigned int refcnt, rmem, wmem, uid;
@@ -2208,29 +2274,31 @@ static void parse_bluetooth_file(struct model *m, const char *path,
 		add_endpoint(m, proto, ifaddr, 0, PLANE_BLUETOOTH, ifname,
 			     ifaddr, &attrs, ip);
 	}
+	if (ferror(f))
+		m->socket_read_failures++;
 	fclose(f);
 }
 #endif
 
 #ifdef HAVE_NETCAP_VSOCK
 /*
- * parse_vsock_file - fallback VSOCK parser using /proc/net/vsock.
+ * parse_vsock_file - fallback VSOCK parser for a procfs socket table.
  * @m: model receiving parsed VSOCK endpoint/process mappings.
+ * @path: table to read, normally /proc/net/vsock.
  *
  * Used when sock_diag support is unavailable or denied.
  * Returns no value.
  * Side effects/assumptions: Operates on in-memory data and may read
  * procfs/netns state; it does not change kernel configuration.
  */
-static void parse_vsock_file(struct model *m)
+static void parse_vsock_file(struct model *m, const char *path)
 {
 	FILE *f;
 	char line[512];
 
-	f = fopen("/proc/net/vsock", "rte");
+	f = open_socket_table(m, path, 0);
 	if (!f)
 		return;
-	__fsetlocking(f, FSETLOCKING_BYCALLER);
 	while (fgets(line, sizeof(line), f)) {
 		char work[512];
 		char *tok[24];
@@ -2299,6 +2367,8 @@ static void parse_vsock_file(struct model *m)
 			continue;
 		add_vsock_endpoint(m, kind, cid, port, ip);
 	}
+	if (ferror(f))
+		m->socket_read_failures++;
 	fclose(f);
 }
 
@@ -2335,9 +2405,11 @@ static int parse_vsock_diag_messages(struct model *m, int fd)
 {
 	char buf[8192];
 	ssize_t len;
+	int interrupted = 0;
 
 	while (1) {
-		len = recv(fd, buf, sizeof(buf), 0);
+		/* MSG_TRUNC reports the full length of an oversized reply. */
+		len = recv(fd, buf, sizeof(buf), MSG_TRUNC);
 		if (len < 0) {
 			if (errno == EINTR)
 				continue;
@@ -2345,12 +2417,16 @@ static int parse_vsock_diag_messages(struct model *m, int fd)
 		}
 		if (len == 0)
 			return -1;
+		if ((size_t)len > sizeof(buf)) {
+			/* The kernel's dump batch was cut short. */
+			errno = EMSGSIZE;
+			return -1;
+		}
 
 		struct nlmsghdr *nlh;
 		unsigned int rem;
 
-		if (len > UINT_MAX)
-			return -1;
+		/* The truncation check above bounds len by sizeof(buf). */
 		rem = (unsigned int)len;
 
 		for (nlh = (struct nlmsghdr *)buf;
@@ -2360,8 +2436,19 @@ static int parse_vsock_diag_messages(struct model *m, int fd)
 			struct inode_proc *ip;
 			const char *kind;
 
-			if (nlh->nlmsg_type == NLMSG_DONE)
+			/*
+			 * Sockets changed during the dump, so its contents may
+			 * be inconsistent. Keep what was read, but report it.
+			 */
+			if (nlh->nlmsg_flags & NLM_F_DUMP_INTR)
+				interrupted = 1;
+			if (nlh->nlmsg_type == NLMSG_DONE) {
+				if (interrupted) {
+					errno = EINTR;
+					return -1;
+				}
 				return 0;
+			}
 			if (nlh->nlmsg_type == NLMSG_ERROR) {
 				struct nlmsgerr *e;
 
@@ -2444,7 +2531,12 @@ static int parse_vsock_diag(struct model *m)
 		goto out;
 	rc = parse_vsock_diag_messages(m, fd);
 out:
-	close(fd);
+	{
+		int saved_errno = errno;
+
+		close(fd);
+		errno = saved_errno;
+	}
 	return rc;
 }
 #else
@@ -2480,9 +2572,11 @@ static int parse_diag_messages(struct model *m, int fd, int proto, int af)
 {
 	char buf[8192];
 	ssize_t len;
+	int interrupted = 0;
 
 	while (1) {
-		len = recv(fd, buf, sizeof(buf), 0);
+		/* MSG_TRUNC reports the full length of an oversized reply. */
+		len = recv(fd, buf, sizeof(buf), MSG_TRUNC);
 		if (len < 0) {
 			if (errno == EINTR)
 				continue;
@@ -2490,14 +2584,18 @@ static int parse_diag_messages(struct model *m, int fd, int proto, int af)
 		}
 		if (len == 0)
 			return -1;
+		if ((size_t)len > sizeof(buf)) {
+			/* The kernel's dump batch was cut short. */
+			errno = EMSGSIZE;
+			return -1;
+		}
 
 		diag_dbg("recv proto=%d af=%d len=%zd", proto, af, len);
 
 		struct nlmsghdr *nlh;
 		unsigned int rem;
 
-		if (len > UINT_MAX)
-			return -1;
+		/* The truncation check above bounds len by sizeof(buf). */
 		rem = (unsigned int)len;
 
 		for (nlh = (struct nlmsghdr *)buf;
@@ -2508,8 +2606,19 @@ static int parse_diag_messages(struct model *m, int fd, int proto, int af)
 			unsigned int port;
 			struct inode_proc *ip;
 
-			if (nlh->nlmsg_type == NLMSG_DONE)
+			/*
+			 * Sockets changed during the dump, so its contents may
+			 * be inconsistent. Keep what was read, but report it.
+			 */
+			if (nlh->nlmsg_flags & NLM_F_DUMP_INTR)
+				interrupted = 1;
+			if (nlh->nlmsg_type == NLMSG_DONE) {
+				if (interrupted) {
+					errno = EINTR;
+					return -1;
+				}
 				return 0;
+			}
 			if (nlh->nlmsg_type == NLMSG_ERROR) {
 				struct nlmsgerr *e;
 
@@ -2571,8 +2680,10 @@ static void parse_diag_for_proto_af(struct model *m, int proto, int af)
 	int fd;
 
 	fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_SOCK_DIAG);
-	if (fd < 0)
+	if (fd < 0) {
+		m->socket_read_failures++;
 		return;
+	}
 
 	memset(&req, 0, sizeof(req));
 	req.nlh.nlmsg_len = NLMSG_LENGTH(sizeof(req.req));
@@ -2586,14 +2697,19 @@ static void parse_diag_for_proto_af(struct model *m, int proto, int af)
 	sa.nl_family = AF_NETLINK;
 	sa.nl_pid = 0;
 	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0)
-		goto out;
+		goto fail;
 
 	diag_dbg("send proto=%d af=%d len=%u", proto, af,
 		req.nlh.nlmsg_len);
 	if (send(fd, &req, req.nlh.nlmsg_len, 0) < 0)
-		goto out;
-	parse_diag_messages(m, fd, proto, af);
-out:
+		goto fail;
+	/* ENOENT means the kernel lacks this protocol; there is nothing lost. */
+	if (parse_diag_messages(m, fd, proto, af) < 0 && errno != ENOENT)
+		goto fail;
+	close(fd);
+	return;
+fail:
+	m->socket_read_failures++;
 	close(fd);
 }
 
@@ -2624,26 +2740,27 @@ static void parse_diag_listeners(struct model *m)
  */
 static void collect_endpoints(struct model *m)
 {
-	parse_inet_file(m, "/proc/net/tcp", "tcp", AF_INET);
-	parse_inet_file(m, "/proc/net/tcp6", "tcp6", AF_INET6);
-	parse_inet_file(m, "/proc/net/udp", "udp", AF_INET);
-	parse_inet_file(m, "/proc/net/udp6", "udp6", AF_INET6);
-	parse_inet_file(m, "/proc/net/udplite", "udplite", AF_INET);
-	parse_inet_file(m, "/proc/net/udplite6", "udplite6", AF_INET6);
-	parse_inet_file(m, "/proc/net/raw", "raw", AF_INET);
-	parse_inet_file(m, "/proc/net/raw6", "raw6", AF_INET6);
+	for (size_t i = 0; i < sizeof(inet_tables) / sizeof(inet_tables[0]); i++)
+		parse_inet_file(m, inet_tables[i].path, inet_tables[i].proto,
+				inet_tables[i].af, inet_tables[i].required);
 	parse_diag_listeners(m);
-	parse_packet_file(m);
+	parse_packet_file(m, "/proc/net/packet");
 #ifdef HAVE_NETCAP_VSOCK
 	if (parse_vsock_diag(m) < 0) {
+		/*
+		 * ENOENT means VSOCK or its diag support is not loaded. Any
+		 * other error lost observations, even if the fallback works.
+		 */
+		if (errno != ENOENT)
+			m->socket_read_failures++;
 		diag_dbg("vsock diag unavailable (%s), falling back to /proc",
 			strerror(errno));
-		parse_vsock_file(m);
+		parse_vsock_file(m, "/proc/net/vsock");
 	}
 #endif
 #ifdef HAVE_NETCAP_BLUETOOTH
-	parse_bluetooth_file(m, "/proc/net/rfcomm", "rfcomm");
-	parse_bluetooth_file(m, "/proc/net/hci", "hci");
+	for (size_t i = 0; i < sizeof(bt_tables) / sizeof(bt_tables[0]); i++)
+		parse_bluetooth_file(m, bt_tables[i].path, bt_tables[i].proto);
 #endif
 }
 
@@ -2751,6 +2868,14 @@ static void render_tree_process_details(const char *prefix,
 	char pfx_child[256], pfx_def[256], pfx_flags[256];
 	char line[4096];
 	const struct defense_info *d = &p->defenses;
+	/* Terminal escapes are lossy: applying them during collection would
+	 * turn valid Unicode into literal \xNN text in decoded JSON. Keep
+	 * these display copies local so rendering never alters the model.
+	 */
+	char *comm = sanitize_untrusted_field(p->comm);
+	char *exe = sanitize_untrusted_field(p->exe);
+	char *unit = sanitize_untrusted_field(p->unit);
+	char *lsm = sanitize_untrusted_field(d->lsm_label);
 	const struct {
 		const char *name, *value, *color;
 	} defenses[] = {
@@ -2758,7 +2883,7 @@ static void render_tree_process_details(const char *prefix,
 		  defense_color(d->runs_as_nonroot) },
 		{ "no_new_privs", d->no_new_privs, defense_color(d->no_new_privs) },
 		{ "seccomp", d->seccomp, defense_color(d->seccomp) },
-		{ "lsm", d->lsm_label, !d->lsm_label || !d->lsm_label[0] ? "" :
+		{ "lsm", lsm, !d->lsm_label || !d->lsm_label[0] ? "" :
 		  strstr(d->lsm_label, "unconfined_t") ? COLOR_ORANGE : COLOR_GREEN },
 	};
 	size_t def_n = d->lsm_label ? 4 : 3;
@@ -2766,16 +2891,29 @@ static void render_tree_process_details(const char *prefix,
 	unsigned int flags = process_flags(p, e);
 	enum cap_severity priv_sev = caps_worst_severity(p->caps);
 
+	if (!comm || (p->exe && !exe) || (p->unit && !unit) ||
+	    (d->lsm_label && !lsm)) {
+		/* Never fall back to unescaped process text on allocation failure. */
+		fprintf(stderr, "Out of memory\n");
+		goto out;
+	}
 	snprintf(line, sizeof(line), "%s (pid=%d uid=%u%s%s%s%s)",
-		p->comm, p->pid, (unsigned int)p->uid,
-		p->exe ? " exe=" : "",
-		p->exe ? p->exe : "",
-		p->unit ? " unit=" : "",
-		p->unit ? p->unit : "");
+		comm, p->pid, (unsigned int)p->uid,
+		exe ? " exe=" : "", exe ? exe : "",
+		unit ? " unit=" : "", unit ? unit : "");
 	proc_tree_print_node(prefix, is_last, line, width);
 	proc_tree_build_child_prefix(pfx_child, sizeof(pfx_child), prefix, is_last);
+	if (p->seen_euid)
+		snprintf(line, sizeof(line), "effective_uid: %u",
+			 (unsigned int)p->euid);
+	else
+		snprintf(line, sizeof(line), "effective_uid: unknown");
+	proc_tree_print_node(pfx_child, 0, line, width);
 
-	if (strcmp(p->caps, "(full)") == 0 || strcmp(p->caps, "(none)") == 0) {
+	if (p->caps_unknown) {
+		snprintf(line, sizeof(line), "caps: (unknown)");
+	} else if (strcmp(p->caps, "(full)") == 0 ||
+		   strcmp(p->caps, "(none)") == 0) {
 		const char *c = strcmp(p->caps, "(full)") == 0 ? COLOR_ORANGE :
 			COLOR_GREEN;
 		if (use_color)
@@ -2859,6 +2997,11 @@ static void render_tree_process_details(const char *prefix,
 	proc_tree_print_node(pfx_child, 1, "flags", width);
 	proc_tree_build_child_prefix(pfx_flags, sizeof(pfx_flags), pfx_child, 1);
 	print_flag_nodes(pfx_flags, width, flags, priv_sev);
+out:
+	free(comm);
+	free(exe);
+	free(unit);
+	free(lsm);
 }
 
 
@@ -2887,20 +3030,26 @@ static void render_json_process(struct process_info *p,
 	}
 	printf(", \"pid\": %d, \"uid\": %u", p->pid,
 		(unsigned int)p->uid);
+	printf(", \"euid\": ");
+	if (p->seen_euid)
+		printf("%u", (unsigned int)p->euid);
+	else
+		printf("null");
 	if (p->unit) {
 		printf(", \"unit\": ");
 		json_escape(p->unit);
 	}
 	printf(", \"caps\": ");
 	json_escape(p->caps);
+	printf(", \"caps_known\": %s", p->caps_unknown ? "false" : "true");
 	printf(", \"ambient_present\": %s",
-		p->ambient_present ? "true" : "false");
+		p->caps_unknown ? "null" : p->ambient_present ? "true" : "false");
 	if (p->ambient_caps) {
 		printf(", \"ambient_caps\": ");
 		json_escape(p->ambient_caps);
 	}
 	printf(", \"open_ended_bounding\": %s",
-		p->open_ended_bounding ? "true" : "false");
+		p->caps_unknown ? "null" : p->open_ended_bounding ? "true" : "false");
 	printf(", \"defenses\": {\"" DEFENSES_RUNS_AS_KEY "\": ");
 	json_escape(p->defenses.runs_as_nonroot);
 	printf(", \"no_new_privs\": ");
@@ -2971,6 +3120,12 @@ static void render_tree(struct model *m)
 	size_t i, plane_end;
 	int width = proc_output_width();
 
+	if (m->process_read_failures || m->fd_read_failures ||
+	    m->capability_read_failures || m->socket_read_failures)
+		printf("Inspection incomplete: process=%lu fd=%lu "
+		       "capability=%lu socket_table=%lu\n",
+		       m->process_read_failures, m->fd_read_failures,
+		       m->capability_read_failures, m->socket_read_failures);
 	if (m->eps_n > 1)
 		qsort(m->eps, m->eps_n, sizeof(struct endpoint), endpoint_cmp);
 	for (i = 0; i < m->eps_n; i = plane_end) {
@@ -3088,7 +3243,12 @@ static void render_interfaces_text(struct model *m)
  * json_escape - write @s as a quoted JSON string to stdout.
  * @s: UTF-8/text string to emit as one JSON string literal.
  *
- * Control characters and quotes are escaped; caller handles separators.
+ * Control characters, quotes, and non-ASCII text are escaped; caller handles
+ * separators. Unicode escapes preserve decoded text without emitting C1 bytes
+ * that an 8-bit terminal could interpret as controls. Escaping the original
+ * code point, rather than individual UTF-8 bytes, preserves JSON fidelity.
+ * Each malformed byte maps to the corresponding U+00XX
+ * escape, retaining its value while keeping the complete report valid UTF-8.
  * Returns no value.
  * Side effects/assumptions: Writes to stdout and may read procfs/netns
  * state indirectly via caller-supplied model-derived strings.
@@ -3096,16 +3256,43 @@ static void render_interfaces_text(struct model *m)
 static void json_escape(const char *s)
 {
 	const unsigned char *p = (const unsigned char *)s;
+
 	putchar('"');
-	for (; *p; p++) {
+	while (*p) {
 		if (*p == '"')
 			fputs("\\\"", stdout);
 		else if (*p == '\\')
 			fputs("\\\\", stdout);
-		else if (*p < 0x20)
+		else if (*p < 0x20 || *p == 0x7f)
 			printf("\\u%04x", *p);
-		else
+		else if (*p < 0x80)
 			putchar(*p);
+		else {
+			size_t seq_len = proc_utf8_char_len(p);
+
+			if (seq_len > 1) {
+				unsigned int cp = *p & (0x7f >> seq_len);
+				size_t i;
+
+				for (i = 1; i < seq_len; i++)
+					cp = (cp << 6) | (p[i] & 0x3f);
+				if (cp <= 0xffff)
+					printf("\\u%04x", cp);
+				else {
+					/* JSON represents supplementary code points
+					 * as a UTF-16 surrogate pair.
+					 */
+					cp -= 0x10000;
+					printf("\\u%04x\\u%04x",
+					       0xd800 + (cp >> 10),
+					       0xdc00 + (cp & 0x3ff));
+				}
+				p += seq_len;
+				continue;
+			}
+			printf("\\u%04x", *p);
+		}
+		p++;
 	}
 	putchar('"');
 }
@@ -3127,6 +3314,10 @@ static void render_json(struct model *m)
 		qsort(m->eps, m->eps_n, sizeof(struct endpoint), endpoint_cmp);
 	puts("{");
 	puts("  \"schema_version\": 1,");
+	printf("  \"inspection_failures\": {\"process\": %lu, \"fd\": %lu, "
+	       "\"capability\": %lu, \"socket_table\": %lu},\n",
+	       m->process_read_failures, m->fd_read_failures,
+	       m->capability_read_failures, m->socket_read_failures);
 	puts("  \"planes\": [");
 	for (i = 0; i < PLANE_COUNT; i++) {
 		const char *pname = i == PLANE_INET_EXTERNAL ? "INET" :
@@ -3377,9 +3568,6 @@ static void free_process(struct process_info *p)
 	free(p->unit);
 	free(p->caps);
 	free(p->ambient_caps);
-	free(p->defenses.runs_as_nonroot);
-	free(p->defenses.no_new_privs);
-	free(p->defenses.seccomp);
 	free(p->defenses.lsm_label);
 	free(p);
 }

@@ -1,4 +1,4 @@
-.TH "CAPNG_CHANGE_ID" "3" "Mar 2026" "Red Hat" "Libcap-ng API"
+.TH "CAPNG_CHANGE_ID" "3" "Nov 2026" "Red Hat" "Libcap-ng API"
 .SH NAME
 capng_change_id \- change the credentials retaining capabilities
 .SH "SYNOPSIS"
@@ -62,6 +62,15 @@ the call fails.
 .TP
 .B CAPNG_CLEAR_AMBIENT
 Clear ambient capabilities regardless of the internal representation already setup prior to changing the uid/gid.
+.TP
+.B CAPNG_SET_NO_NEW_PRIVS
+Available in libcap-ng 1.0 and later.
+Set the no_new_privs attribute with
+.B PR_SET_NO_NEW_PRIVS
+as the final step, after every credential and capability change has
+succeeded. From then on, executing a set-user-ID, set-group-ID, or file
+capability program cannot grant privileges. The attribute cannot be cleared
+and is inherited by children. It is not set if any earlier step fails.
 
 .RE
 .SH "RETURN VALUE"
@@ -102,13 +111,41 @@ This returns 0 on success and a negative number on failure.
 -16 means merging initialized and staged additional groups failed
 .TP
 -17 means CAPNG_APPLY_BOUNDING and CAPNG_CLEAR_BOUNDING were both set
+.TP
+-18 means setting no_new_privs for CAPNG_SET_NO_NEW_PRIVS failed; all other changes were made
+.TP
+-19 means
+.I flag
+contains a value this version of libcap-ng does not recognize; nothing was changed and
+.I errno
+is set to
+.B EINVAL
+.RE
+
+Starting with libcap-ng 1.0, unrecognized flags are rejected. Earlier
+releases silently ignore them, so a program that relies on
+.B CAPNG_SET_NO_NEW_PRIVS
+must require libcap-ng 1.0 or later at run time as well as at build time.
+When the header provides it,
+.B CAPNG_SUPPORTS_NO_NEW_PRIVS
+is defined, so a program can request the flag only when it is available:
+.PP
+.RS
+.nf
+capng_flags_t flags = CAPNG_DROP_SUPP_GRP | CAPNG_CLEAR_BOUNDING;
+#ifdef CAPNG_SUPPORTS_NO_NEW_PRIVS
+flags |= CAPNG_SET_NO_NEW_PRIVS;
+#endif
+if (capng_change_id(uid, gid, flags))
+        exit(EXIT_FAILURE);
+.fi
 .RE
 
 Applications that need to support libcap-ng releases older than 0.9.3
 should detect the availability of
 .B CAPNG_APPLY_BOUNDING
 and
-.B CAPNG_APPLY_STAGED_SUPP_GRP
+.B CAPNG_APPLY_STAGED_GROUPS
 and
 .BR capng_stage_additional_groups (3)
 before using this flow. Callers that need the prepared bounding-set
@@ -118,7 +155,9 @@ so older callers continue to see the historical
 .B capng_change_id
 behavior.
 
-Note: the only safe action to do upon failure of this function is to probably exit. This is because you are likely in a situation with partial permissions and not what you intended.
+Note: the only safe action to do upon failure of this function is to probably exit. This is because you are likely in a situation with partial permissions and not what you intended. On failure, the temporary CAP_SETUID, CAP_SETGID, and CAP_SETPCAP bits this function added are removed from libcap-ng's internal state, so a later
+.BR capng_apply (3)
+does not install them. Kernel credentials that were already changed are not rolled back.
 
 .SH "SEE ALSO"
 

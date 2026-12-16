@@ -24,10 +24,25 @@
  */
 
 #include "cap_audit.h"
+#include "proc-sanitize.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/*
+ * record_reason - set a capability's reason, counting a lost reason.
+ * @target: reason string to replace.
+ * @syscall_nr: syscall that used the capability.
+ *
+ * A reason that cannot be allocated is missing evidence, so the
+ * observation must not be reported as complete.
+ */
+static void record_reason(char **target, int syscall_nr)
+{
+	if (update_reason_to(target, syscall_nr))
+		state.observation.userspace_failures++;
+}
 
 /* Only SETGID/SETUID checks need deferring, not an unbounded event history. */
 struct keepcaps_checks {
@@ -86,7 +101,7 @@ static void finish_keepcaps_window(struct keepcaps_window **link, bool complete)
 			check->denied += pending->denied;
 			if (pending->granted && !check->needed) {
 				check->needed = 1;
-				update_reason_to(&check->reason,
+				record_reason(&check->reason,
 						 pending->first_granted_syscall);
 			}
 		} else {
@@ -95,7 +110,7 @@ static void finish_keepcaps_window(struct keepcaps_window **link, bool complete)
 			check->op_denied += pending->denied;
 			if (pending->granted && !check->op_needed) {
 				check->op_needed = 1;
-				update_reason_to(&check->op_reason,
+				record_reason(&check->op_reason,
 						 pending->first_granted_syscall);
 			}
 		}
@@ -118,6 +133,7 @@ static void handle_keepcaps(const struct cap_event *e)
 		*link = calloc(1, sizeof(**link));
 		if (!*link) {
 			state.keepcaps_incomplete = true;
+			state.observation.userspace_failures++;
 			fprintf(stderr, "Warning: unable to track KEEPCAPS "
 				"transition for PID %u TID %u\n", e->pid, e->tid);
 			return;
@@ -174,6 +190,36 @@ void finish_cap_events(void)
 		finish_keepcaps_window(&state.keepcaps_windows, false);
 }
 
+/*
+ * free_cap_check - release the evidence event handling attached to @check.
+ * @check: capability check whose reasons and syscall lists are freed.
+ *
+ * The check is cleared afterward so it can be reused without stale
+ * pointers or counts that describe freed storage.
+ */
+void free_cap_check(struct cap_check *check)
+{
+	free(check->reason);
+	free(check->op_reason);
+	free(check->denied_syscalls);
+	free(check->outcomes);
+	memset(check, 0, sizeof(*check));
+}
+
+/*
+ * free_cap_checks - release the evidence attached to every capability check.
+ *
+ * Only the per-check fields are touched: callers own the other state
+ * fields, and unit tests point some of them at static storage.
+ */
+void free_cap_checks(void)
+{
+	int i;
+
+	for (i = 0; i <= CAP_LAST_CAP; i++)
+		free_cap_check(&state.app.checks[i]);
+}
+
 static int is_always_noise(const struct cap_event *e)
 {
 	/* Exec credential transitions are independent of application work. */
@@ -213,8 +259,10 @@ static void add_denied_syscall(struct cap_check *check, int syscall_nr)
 		new_cap = check->denied_syscall_capacity ?
 			  check->denied_syscall_capacity * 2 : 4;
 		tmp = realloc(check->denied_syscalls, new_cap * sizeof(int));
-		if (!tmp)
+		if (!tmp) {
+			state.observation.userspace_failures++;
 			return;
+		}
 		check->denied_syscalls = tmp;
 		check->denied_syscall_capacity = new_cap;
 	}
@@ -248,31 +296,65 @@ static void handle_syscall_result(const struct cap_event *e)
 		if (!check_has_denied_syscall(check, e->syscall_nr))
 			continue;
 		if (add_cap_syscall_outcome(check, e->syscall_nr,
-					    e->syscall_ret) != 0 && state.verbose)
+					    e->syscall_ret) != 0) {
+			state.observation.userspace_failures++;
 			fprintf(stderr,
 				"Warning: unable to record syscall outcome\n");
+		}
 	}
 
 	if (state.verbose)
-		printf("[SYSCALL] pid=%u syscall=%s return=%lld "
+		fprintf(stderr, "[SYSCALL] pid=%u syscall=%s return=%lld "
 		       "denied_caps=0x%llx\n", e->pid,
 		       syscall_name_from_nr(e->syscall_nr) ?: "unknown",
 		       (long long)e->syscall_ret,
 		       (unsigned long long)e->denied_caps);
 }
 
-/* Mark the first capset from the initial process as the phase boundary. */
+/* Mark the first authenticated successful capset as the phase boundary. */
 static void observe_initial_capset(const struct cap_event *e)
 {
-	if (state.capset_observed ||
-	    e->syscall_nr != state.app.capset_nr ||
-	    e->pid != (__u32)state.app.pid)
+	/* CAP_EVENT_CAPSET is emitted only after cap_capset authenticated the
+	 * call and the syscall returned success. Its raw number is ABI-relative,
+	 * so userspace must not reclassify the event using the native ABI table.
+	 */
+	if (state.capset_observed || e->pid != (__u32)state.app.pid)
 		return;
 
 	state.capset_observed = 1;
 	if (state.verbose)
-		printf("[CAP] Capability drop detected (capset from "
+		fprintf(stderr, "[CAP] Capability drop detected (capset from "
 		       "initial PID); switching to operational phase\n");
+}
+
+/*
+ * Per-capability state is sized by the CAP_LAST_CAP of the build headers,
+ * but the running kernel may define newer capabilities. Silently dropping
+ * one would let a report claim complete collection while omitting a
+ * capability the target used, so count it as a lost observation instead.
+ */
+static void note_unknown_capability(int cap)
+{
+	static bool warned;
+
+	state.observation.userspace_failures++;
+	if (warned)
+		return;
+	warned = true;
+	fprintf(stderr, "Warning: observed capability %d, which is newer than "
+		"this cap-audit build supports (last known %d); the report is "
+		"incomplete. Rebuild against newer kernel headers.\n",
+		cap, CAP_LAST_CAP);
+}
+
+/* Return the capset mask bits that this build cannot account for. */
+static __u64 unknown_capability_bits(__u64 mask)
+{
+#if CAP_LAST_CAP < 63
+	return mask & ~((1ULL << (CAP_LAST_CAP + 1)) - 1);
+#else
+	return 0;
+#endif
 }
 
 /*
@@ -281,14 +363,28 @@ static void observe_initial_capset(const struct cap_event *e)
  */
 static void handle_capset_result(const struct cap_event *e)
 {
+	__u64 unknown;
+
 	if (e->syscall_ret != 0)
 		return;
+	unknown = unknown_capability_bits(e->capset_effective |
+					  e->capset_permitted |
+					  e->capset_inheritable);
+	if (unknown)
+		note_unknown_capability(__builtin_ctzll(unknown));
+	/* A child can install sets inside a different user namespace. Those
+	 * bits cannot justify grants in the auditor's namespace.
+	 */
+	if (!e->targ_ns_inum)
+		state.unknown_target_ns_observed = true;
+	else if (e->targ_ns_inum != state.baseline_user_ns_inum)
+		state.foreign_target_ns_observed = true;
 
 	record_successful_capset(e);
 	observe_initial_capset(e);
 
 	if (state.verbose)
-		printf("[CAPSET] pid=%u effective=0x%llx permitted=0x%llx "
+		fprintf(stderr, "[CAPSET] pid=%u effective=0x%llx permitted=0x%llx "
 		       "inheritable=0x%llx\n", e->pid,
 		       (unsigned long long)e->capset_effective,
 		       (unsigned long long)e->capset_permitted,
@@ -326,13 +422,13 @@ int handle_cap_event(void *ctx __attribute__((unused)), void *data,
 	if (is_always_noise(e)) {
 		if (state.verbose) {
 			if (e->syscall_nr == state.app.execve_nr)
-				printf("[CAP] Filtered exec noise: "
+				fprintf(stderr, "[CAP] Filtered exec noise: "
 				       "cap=%s syscall=%s\n",
 				       cap_name_safe(e->capability),
 				       syscall_name_from_nr(e->syscall_nr) ?:
 				       "unknown");
 			else
-				printf("[CAP] Filtered advisory check: "
+				fprintf(stderr, "[CAP] Filtered advisory check: "
 				       "cap=%s syscall=%s (CAP_OPT_NOAUDIT)\n",
 				       cap_name_safe(e->capability),
 				       syscall_name_from_nr(e->syscall_nr) ?:
@@ -349,17 +445,24 @@ int handle_cap_event(void *ctx __attribute__((unused)), void *data,
 	if (e->targ_ns_inum != 0 && state.baseline_user_ns_inum != 0 &&
 	    e->targ_ns_inum != state.baseline_user_ns_inum)
 		state.foreign_target_ns_observed = true;
+	if (!e->targ_ns_inum)
+		state.unknown_target_ns_observed = true;
 
 	if (state.verbose) {
-		printf("[CAP] pid=%d cap=%s result=%s syscall=%s "
+		char comm[sizeof(e->comm) + 1];
+		char *safe_comm;
+
+		memcpy(comm, e->comm, sizeof(e->comm));
+		comm[sizeof(e->comm)] = 0;
+		safe_comm = sanitize_untrusted_field(comm);
+		fprintf(stderr, "[CAP] pid=%d cap=%s result=%s syscall=%s "
 		       "comm=%s\n",
 		       e->pid, cap_name_safe(e->capability),
 		       e->result ? "GRANTED" : "DENIED",
 		       syscall_name_from_nr(e->syscall_nr) ?: "unknown",
-		       e->comm);
+		       safe_comm ? safe_comm : "[unavailable]");
+		free(safe_comm);
 	}
-
-	observe_initial_capset(e);
 
 	/*
 	 * The BPF cap_capset probe proved that new I fits within old I | P,
@@ -370,12 +473,17 @@ int handle_cap_event(void *ctx __attribute__((unused)), void *data,
 	 */
 	if (e->capability == CAP_SETPCAP && e->capset_inh_optional) {
 		if (state.verbose)
-			printf("[CAP] Optional SETPCAP check in capset; "
+			fprintf(stderr, "[CAP] Optional SETPCAP check in capset; "
 			       "inheritable change does not require it\n");
 		return 0;
 	}
 
-	if (e->capability >= 0 && e->capability <= CAP_LAST_CAP) {
+	if (e->capability < 0 || e->capability > CAP_LAST_CAP) {
+		note_unknown_capability(e->capability);
+		return 0;
+	}
+
+	{
 		struct cap_check *check;
 		struct keepcaps_window *window = NULL;
 
@@ -409,7 +517,7 @@ int handle_cap_event(void *ctx __attribute__((unused)), void *data,
 				check->op_denied++;
 			if (e->result > 0 && check->op_needed != 1) {
 				check->op_needed = 1;
-				update_reason_to(&check->op_reason, e->syscall_nr);
+				record_reason(&check->op_reason, e->syscall_nr);
 			}
 		} else {
 			check->count++;
@@ -420,7 +528,7 @@ int handle_cap_event(void *ctx __attribute__((unused)), void *data,
 
 			if (e->result > 0 && check->needed != 1) {
 				check->needed = 1;
-				update_reason_to(&check->reason, e->syscall_nr);
+				record_reason(&check->reason, e->syscall_nr);
 			}
 		}
 	}

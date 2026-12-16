@@ -26,6 +26,22 @@ before exec, and automatically tracks child PIDs. At the end of execution it
 reports which capability checks returned granted or not granted and presents
 deployment snippets showing how to grant the minimal set.
 .PP
+A command containing a slash is used as a pathname, including relative
+paths such as
+.BR ./program .
+Other commands are searched for in the caller's
+.BR PATH .
+An empty PATH, or an empty component within PATH, searches the current
+working directory. When PATH is unset, the early executable check searches
+the system utility path returned by
+.BR confstr (_CS_PATH).
+The child executes the original command through
+.BR execvp (3),
+whose default search path may include additional directories. Supply an
+explicit pathname for executables outside the system utility path when PATH
+is unset. The early check is advisory. execvp makes the final execution
+decision.
+.PP
 For syscall-associated checks returning not granted, cap-audit correlates the
 check with the raw kernel syscall return value when available. A syscall
 invocation may contain more than one such check, so capability-check and
@@ -89,9 +105,22 @@ Print each capability check as it occurs.
 .TP
 .BR -j , " --json"
 Emit the analysis as JSON.
+Standard output contains one report document. Progress, verbose events and the
+executed workload's standard output are directed to standard error.
 .TP
 .BR -y , " --yaml"
 Emit the analysis as YAML.
+The output streams are separated as for JSON.
+.TP
+.B --follow-descendants
+Keep tracing after the initial target exits, until every descendant has
+exited. Cap-audit becomes a child subreaper, so processes whose parents exit,
+such as a daemon that forks into the background, are reparented to cap-audit
+instead of init and remain part of the trace. Without this option, tracing
+stops when the initial target exits and surviving descendants make the
+observation incomplete. The exit status reported is still the initial
+target's, and both structured formats include
+.BR descendants_followed .
 .TP
 .BR -s , " --service " \fIFILE\fP
 Parse a systemd service unit file, simulate the service user, group,
@@ -116,6 +145,37 @@ not have been exercised. Cap-audit does not generate a configuration that
 removes them; targeted testing or manual review must first confirm that each
 configured capability is unnecessary.
 .PP
+For a unit with
+.BR DynamicUser=yes ,
+cap-audit cannot allocate a dynamic user. Unless
+.B User=
+names an existing account, the trace runs as the static
+.B nobody
+account as a stand-in, and the service context reports that substitution.
+Generated configuration keeps
+.B DynamicUser=yes
+and only the
+.B User=
+and
+.B Group=
+values written in the unit, so it never names the stand-in account.
+systemd always enables
+.B NoNewPrivileges=
+for a dynamic user, even when the unit sets it to
+.BR no ,
+so cap-audit applies and reports
+.B yes
+whenever the final
+.B DynamicUser=
+assignment is enabled.
+.PP
+Service recommendations preserve the ambient capabilities configured in the
+audited unit. Granted checks and successful capset requests constrain the
+bounding set, but do not by themselves establish that additional ambient
+capabilities should be granted across exec. For a direct command audit,
+configure the service identity and capability delivery separately from the
+suggested bounding limit.
+.PP
 The generated service configuration preserves the
 .B NoNewPrivileges=
 setting used for the audit. When the setting is disabled, enabling it has not
@@ -130,9 +190,22 @@ A standalone
 .B $NAME
 argument in
 .B ExecStart=
-is therefore treated as unset and omitted. Supply an explicit command after
+is therefore treated as unset and omitted, and
+.B $$
+is passed as a literal dollar sign. A
+.B ${NAME}
+reference is rejected because it always produces an argument whose value is
+unknown. Unit specifiers such as
+.B %i
+or
+.B %h
+are rejected because the unit name and manager context are not available;
+.B %%
+is passed as a literal percent sign. These checks apply only to the words
+that will execute. Supply an explicit command after
 .B --
-when a non-empty expansion is needed for the audit.
+when an expansion is needed for the audit; with replacement arguments, only
+the unit's executable path is checked.
 .PP
 A single
 .B !
@@ -176,15 +249,34 @@ execute under audit.
 .SH EXIT STATUS
 The program returns 0 on success. Non-zero values indicate an error occurred
 while setting up tracing or executing the target command.
+Status 1 indicates a tracing setup error. Status 2 indicates incomplete
+observation, including target launch failure, lost events, a polling error,
+a requested stop, descendants still running when the initial target exits,
+or a capability newer than this build of cap-audit supports.
+The target's exit code and terminating signal are reported separately.
+Collected observations remain available, but incomplete runs produce no
+automatic deployment recommendations.
 .SH NOTES
 1. This utility observes the application behavior to decide what is needed. If you do not exercise all functionality, it can result in an incomplete inventory of needed capabilities. If it can't see it, cap-audit can't record it.
 
 2. Event collection has fixed memory limits: 8192 traced tasks, 1024 in-flight
 capability checks, 4096 syscall records, and a 256 KiB event ring buffer.
 Exhausting a map or the ring buffer can lose observations and produce an
-incomplete capability inventory. Such losses are not currently reported.
+incomplete capability inventory. Loss counters are collected outside the ring
+and reported after detaching the probes. JSON and YAML include observation
+status, target execution and exit status, stop reason, and loss counters.
+Both structured formats include namespace scope and recommendation eligibility.
+Foreign or unknown user-namespace scope suppresses automatic advice in text
+and is explicitly ineligible in the structured report.
 
-3. When auditing a daemon, pass options to keep it in the foreground. If it forks and exits, that will end the session and you will only get the capabilities traced up to the exit. Here's an example keeping the daemon in the foreground:
+A capability check or capset request for a capability newer than the kernel
+headers cap-audit was built against cannot be attributed to a named
+capability. It is counted as a userspace failure and makes the observation
+incomplete; rebuild cap-audit against headers for the running kernel.
+
+3. When auditing a daemon, pass options to keep it in the foreground, or use
+.BR --follow-descendants .
+Otherwise, if it forks and exits, that will end the session and you will only get the capabilities traced up to the exit. Here's an example keeping the daemon in the foreground:
 
 .nf
 .B cap-audit /usr/sbin/sshd -D

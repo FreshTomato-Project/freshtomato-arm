@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 #include <sys/prctl.h>
 #include <unistd.h>
 
@@ -57,6 +58,33 @@ const char *cap_name_safe(int cap)
 {
 	(void)cap;
 	return "unknown";
+}
+
+int __real_prctl(int option, ...);
+static unsigned int no_new_privs_requests;
+
+/*
+ * __wrap_prctl - record NoNewPrivileges requests made during launch.
+ *
+ * The flag cannot be cleared once set, and may already be set by the test
+ * environment, so reading it back cannot show a missing request. Calls are
+ * still forwarded so the real setting takes effect. Every caller linked
+ * into this test passes all four optional arguments.
+ */
+int __wrap_prctl(int option, ...)
+{
+	unsigned long arg2, arg3, arg4, arg5;
+	va_list ap;
+
+	va_start(ap, option);
+	arg2 = va_arg(ap, unsigned long);
+	arg3 = va_arg(ap, unsigned long);
+	arg4 = va_arg(ap, unsigned long);
+	arg5 = va_arg(ap, unsigned long);
+	va_end(ap);
+	if (option == PR_SET_NO_NEW_PRIVS && arg2 == 1)
+		no_new_privs_requests++;
+	return __real_prctl(option, arg2, arg3, arg4, arg5);
 }
 
 int __wrap_capng_change_id(int uid, int gid, capng_flags_t flags)
@@ -126,6 +154,8 @@ static void test_dynamic_user(const char *dir)
 	if (!cfg.user_resolved || !cfg.user_raw ||
 	    strcmp(cfg.user_raw, "nobody") != 0)
 		fail("DynamicUser should resolve to nobody for simulation");
+	if (!cfg.dynamic_stand_in || cfg.configured_user)
+		fail("DynamicUser stand-in replaced the unit's identity");
 	if (cfg.user_uid == 0 || cfg.user_uid > INT_MAX ||
 	    cfg.user_primary_gid == 0 || cfg.user_primary_gid > INT_MAX)
 		fail("DynamicUser simulation must use representable non-root IDs");
@@ -142,6 +172,49 @@ static void test_dynamic_user(const char *dir)
 	free_config(&cfg);
 }
 
+/*
+ * test_dynamic_user_no_new_privs - DynamicUser forces NoNewPrivileges.
+ * @dir: temporary directory for unit fixtures.
+ *
+ * Returns no value; fails if an omitted, explicitly disabled, or enabled
+ * setting is not enforced for a dynamic user, if a later DynamicUser=no
+ * keeps the implication, or if launch does not request what was parsed.
+ */
+static void test_dynamic_user_no_new_privs(const char *dir)
+{
+	static const struct {
+		const char *unit;
+		bool expected;
+	} cases[] = {
+		{ "[Service]\nDynamicUser=yes\nExecStart=/usr/bin/true\n", true },
+		{ "[Service]\nDynamicUser=yes\nNoNewPrivileges=no\n"
+		  "ExecStart=/usr/bin/true\n", true },
+		{ "[Service]\nNoNewPrivileges=no\nDynamicUser=yes\n"
+		  "ExecStart=/usr/bin/true\n", true },
+		{ "[Service]\nDynamicUser=yes\nNoNewPrivileges=yes\n"
+		  "ExecStart=/usr/bin/true\n", true },
+		{ "[Service]\nDynamicUser=yes\nDynamicUser=no\n"
+		  "ExecStart=/usr/bin/true\n", false },
+	};
+	service_config_t cfg;
+	size_t i;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		if (parse_unit(dir, "dynamic-nnp.service", cases[i].unit,
+			       &cfg) != 0)
+			fail("DynamicUser NoNewPrivileges unit should parse");
+		if (cfg.no_new_privs != cases[i].expected)
+			fail("DynamicUser did not determine NoNewPrivileges");
+		no_new_privs_requests = 0;
+		change_id_calls = 0;
+		if (apply_service_config(&cfg) != 0 || change_id_calls != 1)
+			fail("DynamicUser NoNewPrivileges unit should apply");
+		if ((no_new_privs_requests == 1) != cases[i].expected)
+			fail("Launch did not request the parsed NoNewPrivileges");
+		free_config(&cfg);
+	}
+}
+
 static void test_unresolved_dynamic_user(const char *dir)
 {
 	service_config_t cfg;
@@ -156,6 +229,20 @@ static void test_unresolved_dynamic_user(const char *dir)
 	if (!cfg.user_resolved || !cfg.user_raw ||
 	    strcmp(cfg.user_raw, "nobody") != 0)
 		fail("Unresolved DynamicUser name should map to nobody");
+	if (!cfg.dynamic_stand_in || !cfg.configured_user ||
+	    strcmp(cfg.configured_user, "cap-audit-no-such-user"))
+		fail("Unresolved DynamicUser name was not preserved");
+	free_config(&cfg);
+
+	/* An existing static user is used as is, without a stand-in. */
+	if (parse_unit(dir, "dynamic-static.service",
+		       "[Service]\nDynamicUser=yes\nUser=root\n"
+		       "ExecStart=/usr/bin/true\n", &cfg) != 0)
+		fail("DynamicUser with an existing user should parse");
+	if (cfg.dynamic_stand_in || !cfg.configured_user ||
+	    strcmp(cfg.configured_user, "root") ||
+	    strcmp(cfg.user_raw, "root"))
+		fail("Existing DynamicUser name was replaced");
 	free_config(&cfg);
 }
 
@@ -325,6 +412,88 @@ static void test_exec_start_environment_words(const char *dir)
 }
 
 /*
+ * test_exec_start_expansions - reject expansions cap-audit cannot reproduce.
+ * @dir: temporary directory for unit fixtures.
+ *
+ * Expansions are checked only in the command words that will execute, so
+ * parsing succeeds and resolve_service_command() makes the decision.
+ * Returns no value; fails if a specifier or ${NAME} in a used word reaches
+ * the traced command, if an unused word is rejected, or if a literal %% or
+ * $$ escape is mistranslated.
+ */
+static void test_exec_start_expansions(const char *dir)
+{
+	static const struct {
+		const char *unit;
+		int path_rejected;
+	} bad_units[] = {
+		{ "[Service]\nExecStart=/usr/bin/echo %i\n", 0 },
+		{ "[Service]\nExecStart=/usr/bin/echo --home=%h\n", 0 },
+		{ "[Service]\nExecStart=/usr/bin/echo 100%\n", 0 },
+		{ "[Service]\nExecStart=/usr/lib/%n/daemon\n", 1 },
+		{ "[Service]\nExecStart=:/usr/bin/echo %i\n", 0 },
+		{ "[Service]\nExecStart=/usr/bin/echo ${FOO}\n", 0 },
+		{ "[Service]\nExecStart=/usr/bin/echo --conf=${FOO}\n", 0 },
+		{ "[Service]\nExecStart=/usr/bin/echo \"${FOO}\"\n", 0 },
+	};
+	const char unit[] =
+		"[Service]\nExecStart=/usr/bin/a$$b 100%% cost=$$5 $$ "
+		"--label=$KEEP\n";
+	static const char *expected[] = {
+		"/usr/bin/a$$b", "100%", "cost=$5", "$", "--label=$KEEP",
+	};
+	const char literal_unit[] =
+		"[Service]\nExecStart=:/usr/bin/echo ${FOO} $$ 50%%\n";
+	static const char *literal_expected[] = {
+		"/usr/bin/echo", "${FOO}", "$$", "50%",
+	};
+	service_config_t cfg;
+	size_t i;
+
+	for (i = 0; i < sizeof(bad_units) / sizeof(bad_units[0]); i++) {
+		if (parse_unit(dir, "expansion.service", bad_units[i].unit,
+			       &cfg) != 0)
+			fail("Unused ExecStart expansions must not block parsing");
+		if (resolve_service_command(&cfg, cfg.exec_argc) == 0)
+			fail("Expansion in the executed command was accepted");
+		free_config(&cfg);
+
+		/* Replacement arguments keep only the unit's executable. */
+		if (parse_unit(dir, "expansion.service", bad_units[i].unit,
+			       &cfg) != 0)
+			fail("Unused ExecStart expansions must not block parsing");
+		if ((resolve_service_command(&cfg, 1) != 0) !=
+		    bad_units[i].path_rejected)
+			fail("Executable path expansion was misjudged");
+		free_config(&cfg);
+	}
+
+	if (parse_unit(dir, "literal-percent.service", unit, &cfg) != 0 ||
+	    resolve_service_command(&cfg, cfg.exec_argc) != 0)
+		fail("Literal %% and $$ escapes should be accepted");
+	if (cfg.exec_argc != sizeof(expected) / sizeof(expected[0]))
+		fail("Literal escapes changed the argument count");
+	for (i = 0; i < cfg.exec_argc; i++) {
+		if (strcmp(cfg.exec_argv[i], expected[i]))
+			fail("Literal %% or $$ escape was mistranslated");
+	}
+	free_config(&cfg);
+
+	/* ExecStart=: disables variable substitution but not specifiers. */
+	if (parse_unit(dir, "literal-prefix.service", literal_unit, &cfg) != 0 ||
+	    resolve_service_command(&cfg, cfg.exec_argc) != 0)
+		fail("ExecStart=: should keep variables literal");
+	if (cfg.exec_argc != sizeof(literal_expected) /
+			     sizeof(literal_expected[0]))
+		fail("ExecStart=: changed the argument count");
+	for (i = 0; i < cfg.exec_argc; i++) {
+		if (strcmp(cfg.exec_argv[i], literal_expected[i]))
+			fail("ExecStart=: escape handling was wrong");
+	}
+	free_config(&cfg);
+}
+
+/*
  * test_service_ambient - apply ambient settings for root, non-root and !.
  * @dir: temporary directory for unit fixtures.
  *
@@ -381,18 +550,29 @@ static void test_capability_lists(const char *dir)
 	static const char *keys[] = {
 		"CapabilityBoundingSet", "AmbientCapabilities",
 	};
+	/*
+	 * Expected chown, kill, and other-capability membership for each
+	 * directive, as recorded from systemd 259's system manager with
+	 * systemctl show. The directives differ only when an inverted list
+	 * follows an assignment that left the set empty.
+	 */
 	static const struct {
-		const char *first, *second;
-		int chown, kill, other;
+		const char *first, *second, *third;
+		int chown, kill, other;		/* CapabilityBoundingSet= */
+		int a_chown, a_kill, a_other;	/* AmbientCapabilities= */
 	} cases[] = {
-		{ "CAP_CHOWN", "CAP_KILL", 1, 1, 0 },
-		{ "CAP_CHOWN CAP_KILL", "~CAP_CHOWN", 0, 1, 0 },
-		{ "CAP_CHOWN", "", 0, 0, 0 },
-		{ "CAP_CHOWN", "~", 1, 1, 1 },
-		{ "~CAP_CHOWN", "~CAP_KILL", 0, 0, 1 },
-		{ "", "~CAP_CHOWN", 0, 0, 0 },
-		{ "~", "", 0, 0, 0 },
-		{ "", "CAP_KILL", 0, 1, 0 },
+		{ "CAP_CHOWN", "CAP_KILL", NULL, 1, 1, 0, 1, 1, 0 },
+		{ "CAP_CHOWN CAP_KILL", "~CAP_CHOWN", NULL, 0, 1, 0, 0, 1, 0 },
+		{ "CAP_CHOWN", "", NULL, 0, 0, 0, 0, 0, 0 },
+		{ "CAP_CHOWN", "~", NULL, 1, 1, 1, 1, 1, 1 },
+		{ "~CAP_CHOWN", "~CAP_KILL", NULL, 0, 0, 1, 0, 0, 1 },
+		{ "~CAP_CHOWN", "CAP_CHOWN", NULL, 1, 1, 1, 1, 1, 1 },
+		{ "", "~CAP_CHOWN", NULL, 0, 0, 0, 0, 1, 1 },
+		{ "", "CAP_KILL", NULL, 0, 1, 0, 0, 1, 0 },
+		{ "~", "", NULL, 0, 0, 0, 0, 0, 0 },
+		{ "~", "CAP_CHOWN", NULL, 1, 1, 1, 1, 1, 1 },
+		{ "~", "~CAP_CHOWN", NULL, 0, 1, 1, 0, 1, 1 },
+		{ "CAP_CHOWN", "~CAP_CHOWN", "~CAP_KILL", 0, 0, 0, 1, 0, 1 },
 	};
 	size_t key, i;
 
@@ -403,9 +583,13 @@ static void test_capability_lists(const char *dir)
 			char *unit;
 			int cap;
 
-			if (asprintf(&unit, "[Service]\n%s=%s\n%s=%s\n",
+			if (asprintf(&unit, "[Service]\n%s=%s\n%s=%s\n%s%s%s%s",
 				     keys[key], cases[i].first,
-				     keys[key], cases[i].second) < 0)
+				     keys[key], cases[i].second,
+				     cases[i].third ? keys[key] : "",
+				     cases[i].third ? "=" : "",
+				     cases[i].third ? cases[i].third : "",
+				     cases[i].third ? "\n" : "") < 0)
 				fail("Failed to allocate capability unit");
 			if (parse_unit(dir, "caps.service", unit, &cfg) != 0)
 				fail("Capability list should parse");
@@ -414,11 +598,23 @@ static void test_capability_lists(const char *dir)
 			if (!set->seen)
 				fail("Capability assignment was not recorded");
 			for (cap = 0; cap <= CAP_LAST_CAP; cap++) {
-				int expected = cap == CAP_CHOWN ? cases[i].chown :
-					cap == CAP_KILL ? cases[i].kill : cases[i].other;
+				int expected;
 
-				if (set->caps[cap] != expected)
+				if (key == 0)
+					expected = cap == CAP_CHOWN ? cases[i].chown :
+						   cap == CAP_KILL ? cases[i].kill :
+						   cases[i].other;
+				else
+					expected = cap == CAP_CHOWN ? cases[i].a_chown :
+						   cap == CAP_KILL ? cases[i].a_kill :
+						   cases[i].a_other;
+				if (set->caps[cap] != expected) {
+					fprintf(stderr, "%s=%s / %s / %s\n",
+						keys[key], cases[i].first,
+						cases[i].second, cases[i].third ?
+						cases[i].third : "");
 					fail("Incorrect capability list merge or reset");
+				}
 			}
 			free_config(&cfg);
 		}
@@ -529,11 +725,13 @@ int main(void)
 
 	test_dynamic_user(dir);
 	test_unresolved_dynamic_user(dir);
+	test_dynamic_user_no_new_privs(dir);
 	test_valid_credentials(dir);
 	test_invalid_credentials(dir);
 	test_sink_validation();
 	test_exec_start_privilege_prefixes(dir);
 	test_exec_start_environment_words(dir);
+	test_exec_start_expansions(dir);
 	test_service_ambient(dir);
 	test_capability_lists(dir);
 	test_exec_start_reset(dir);

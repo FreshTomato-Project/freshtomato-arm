@@ -102,6 +102,40 @@ static inline const char *capng_lookup_number(unsigned int number)
 }
 
 /*
+ * The library stores each capability set in two 32-bit words, so a
+ * capability number of 64 or more cannot be represented.
+ */
+#define NUMERIC_NAME_LIMIT 64U
+
+/*
+ * capng_lookup_numeric_name - parse the cap_N form of a capability name.
+ * @name: NUL-terminated name.
+ *
+ * capng_capability_to_name prints cap_N for a capability the running
+ * kernel has but the name table lacks. Accept that form so every printed
+ * name parses back. Only decimal digits may follow the prefix: no sign,
+ * space, or base prefix, which strtoul would otherwise accept.
+ * Returns the capability number, or -1 if @name is not in this form.
+ */
+static int capng_lookup_numeric_name(const char *name)
+{
+	unsigned int value = 0;
+	const char *p;
+
+	if (strncasecmp(name, "cap_", 4) || name[4] == '\0')
+		return -1;
+	for (p = name + 4; *p; p++) {
+		if (*p < '0' || *p > '9')
+			return -1;
+		value = value * 10 + (unsigned int)(*p - '0');
+		/* Checking every digit also keeps value from overflowing. */
+		if (value >= NUMERIC_NAME_LIMIT)
+			return -1;
+	}
+	return (int)value;
+}
+
+/*
  * capng_name_to_capability - given a string with the name of the capabilty
  * return its number.
  * @name  - the name of the capability to lookup
@@ -110,7 +144,11 @@ static inline const char *capng_lookup_number(unsigned int number)
  */
 int capng_name_to_capability(const char *name)
 {
-	return capng_lookup_name(name);
+	int capability = capng_lookup_name(name);
+
+	if (capability >= 0)
+		return capability;
+	return capng_lookup_numeric_name(name);
 }
 
 /*

@@ -2,7 +2,7 @@
 /* vim: tabstop=4 shiftwidth=4 noexpandtab
  * MiniUPnP project
  * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
- * (c) 2006-2025 Thomas Bernard
+ * (c) 2006-2026 Thomas Bernard
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
 
@@ -120,16 +120,29 @@ lease_file6_add(const char * rem_client,
 	if (timestamp != 0) {
 		timestamp -= upnp_time();
 	}
-	if (rem_client == NULL) {
-		rem_client = "";
-	}
-	if (desc == NULL) {
-		desc = "";
+
+	fprintf(fd, "%s;%s;%hu;",
+	        proto_itoa(proto), int_client, int_port);
+
+	if (rem_client != NULL) {
+		while (*rem_client) {
+			if (*rem_client >= ' ' && *rem_client != ';')
+				fputc(*rem_client, fd);
+			rem_client++;
+		}
 	}
 
-	fprintf(fd, "%s;%s;%hu;%s;%hu;%u;%u;%s\n",
-	        proto_itoa(proto), int_client, int_port, rem_client, rem_port,
-	        uid, timestamp, desc);
+	fprintf(fd, ";%hu;%u;%u;",
+	        rem_port, uid, timestamp);
+
+	if (desc != NULL) {
+		while (*desc) {
+			if (*desc >= ' ')
+				fputc(*desc, fd);
+			desc++;
+		}
+	}
+	fputc('\n', fd);
 	fclose(fd);
 
 	return 0;
@@ -462,6 +475,7 @@ int reload_from_lease_file6(void)
 	FILE * fd;
 	char * p, * p2;
 	unsigned short int_port, rem_port;
+	int iproto;
 	char * proto;
 	char * int_client;
 	char * desc;
@@ -547,6 +561,19 @@ int reload_from_lease_file6(void)
 		while(isspace(*p) && (p > desc))
 			*(p--) = '\0';
 
+		/* Ensure port is non-privileged and RemoteHost is valid */
+		if (int_port < 1024) {
+		    syslog(LOG_WARNING, "ignoring lease file pinhole with privileged port %hu", int_port);
+		    continue;
+		}
+		if (rem_client && rem_client[0] != '\0' && rem_client[0] != '*') {
+			struct in6_addr rem_addr;
+			if (inet_pton(AF_INET6, rem_client, &rem_addr) != 1) {
+				syslog(LOG_WARNING, "ignoring lease file pinhole with invalid RemoteHost: %s", rem_client);
+				continue;
+			}
+		}
+
 		if(timestamp > 0) {
 			if(timestamp <= (unsigned int)current_unix_time) {
 				syslog(LOG_NOTICE, "already expired lease in lease file");
@@ -559,7 +586,13 @@ int reload_from_lease_file6(void)
 			leaseduration = 0;	/* default value */
 		}
 
-		r = upnp_add_inboundpinhole(rem_client, rem_port, int_client, int_port, proto_atoi(proto),
+		iproto = proto_atoi(proto);
+		if (iproto < 0) {
+			syslog(LOG_WARNING, "unrecognized protocol \"%s\" in lease file", proto);
+			continue;
+		}
+
+		r = upnp_add_inboundpinhole(rem_client, rem_port, int_client, int_port, iproto,
                         		desc, leaseduration, &uid);
 		if(r == -1) {
 			syslog(LOG_ERR, "Failed to add %s:%hu -> %s:%hu protocol %s",
@@ -651,74 +684,34 @@ upnp_add_inboundpinhole(const char * raddr,
 #endif
 }
 
-#if 0
-int
-upnp_add_inboundpinhole_internal(const char * raddr, unsigned short rport,
-                       const char * iaddr, unsigned short iport,
-                       const char * proto, int * uid)
-{
-	int c = 9999;
-	char cmd[256], cmd_raw[256], cuid[42];
-#if 0
-	static const char cmdval_full_udptcp[] = "ip6tables -I %s %d -p %s -i %s -s %s --sport %hu -d %s --dport %hu -j ACCEPT";
-	static const char cmdval_udptcp[] = "ip6tables -I %s %d -p %s -i %s --sport %hu -d %s --dport %hu -j ACCEPT";
-	static const char cmdval_full_udplite[] = "ip6tables -I %s %d -p %s -i %s -s %s -d %s -j ACCEPT";
-	static const char cmdval_udplite[] = "ip6tables -I %s %d -p %s -i %s -d %s -j ACCEPT";
-	// raw table command
-	static const char cmdval_full_udptcp_raw[] = "ip6tables -t raw -I PREROUTING %d -p %s -i %s -s %s --sport %hu -d %s --dport %hu -j TRACE";
-	static const char cmdval_udptcp_raw[] = "ip6tables -t raw -I PREROUTING %d -p %s -i %s --sport %hu -d %s --dport %hu -j TRACE";
-	static const char cmdval_full_udplite_raw[] = "ip6tables -t raw -I PREROUTING %d -p %s -i %s -s %s -d %s -j TRACE";
-	static const char cmdval_udplite_raw[] = "ip6tables -t raw -I PREROUTING %d -p %s -i %s -d %s -j TRACE";
-#endif
-	/*printf("%s\n", raddr);*/
-	if(raddr!=NULL)
-	{
-#ifdef IPPROTO_UDPLITE
-		if(atoi(proto) == IPPROTO_UDPLITE)
-		{
-	/*		snprintf(cmd, sizeof(cmd), cmdval_full_udplite, miniupnpd_forward_chain, line_number, proto, ext_if_name, raddr, iaddr);
-			snprintf(cmd_raw, sizeof(cmd_raw), cmdval_full_udplite_raw, line_number, proto, ext_if_name, raddr, iaddr);*/
-		}
-		else
-#endif
-		{
-	/*		snprintf(cmd, sizeof(cmd), cmdval_full_udptcp, miniupnpd_forward_chain, line_number, proto, ext_if_name, raddr, rport, iaddr, iport);
-			snprintf(cmd_raw, sizeof(cmd_raw), cmdval_full_udptcp_raw, line_number, proto, ext_if_name, raddr, rport, iaddr, iport);*/
-		}
-	}
-	else
-	{
-#ifdef IPPROTO_UDPLITE
-		if(atoi(proto) == IPPROTO_UDPLITE)
-		{
-			/*snprintf(cmd, sizeof(cmd), cmdval_udplite, miniupnpd_forward_chain, line_number, proto, ext_if_name, iaddr);
-			snprintf(cmd_raw, sizeof(cmd_raw), cmdval_udplite_raw, line_number, proto, ext_if_name, iaddr);*/
-		}
-		else
-#endif
-		{
-			/*snprintf(cmd, sizeof(cmd), cmdval_udptcp, miniupnpd_forward_chain, line_number, proto, ext_if_name, rport, iaddr, iport);
-			snprintf(cmd_raw, sizeof(cmd_raw), cmdval_udptcp_raw, line_number, proto, ext_if_name, rport, iaddr, iport);
-*/
-		}
-	}
-#ifdef DEBUG
-	syslog(LOG_INFO, "Adding following ip6tables rule:");
-	syslog(LOG_INFO, "  -> %s", cmd);
-	syslog(LOG_INFO, "  -> %s", cmd_raw);
-#endif
-	/* TODO Add a better checking error.*/
-	if(system(cmd) < 0 || system(cmd_raw) < 0)
-	{
-		return 0;
-	}
-	srand(time(NULL));
-	snprintf(cuid, sizeof(cuid), "%.4d", rand()%c);
-	*uid = atoi(cuid);
-	printf("\t_add_ uid: %s\n", cuid);
-	return 1;
-}
-#endif
+/* reference ip6table commands :
+ * UDP/TCP with remote address :
+ *   ip6tables -I %s %d -p %s -i %s -s %s --sport %hu -d %s --dport %hu -j ACCEPT
+ *   args : miniupnpd_forward_chain, line_number, proto, ext_if_name, raddr, rport, iaddr, iport
+ * UDP/TCP without remote address :
+ *   ip6tables -I %s %d -p %s -i %s --sport %hu -d %s --dport %hu -j ACCEPT
+ *   args : miniupnpd_forward_chain, line_number, proto, ext_if_name, rport, iaddr, iport
+ * UDPLITE with remote address :
+ *   ip6tables -I %s %d -p %s -i %s -s %s -d %s -j ACCEPT
+ *   args : miniupnpd_forward_chain, line_number, proto, ext_if_name, raddr, iaddr
+ * UDPLITE without remote address :
+ *   ip6tables -I %s %d -p %s -i %s -d %s -j ACCEPT
+ *   args : miniupnpd_forward_chain, line_number, proto, ext_if_name, iaddr
+ *
+ * raw table commands
+ * UDP/TCP with remote address :
+ *   ip6tables -t raw -I PREROUTING %d -p %s -i %s -s %s --sport %hu -d %s --dport %hu -j TRACE
+ *   args : line_number, proto, ext_if_name, raddr, rport, iaddr, iport
+ * UDP/TCP without remote address :
+ *   ip6tables -t raw -I PREROUTING %d -p %s -i %s --sport %hu -d %s --dport %hu -j TRACE
+ *   args : line_number, proto, ext_if_name, rport, iaddr, iport
+ * UDPLITE with remote address :
+ *   ip6tables -t raw -I PREROUTING %d -p %s -i %s -s %s -d %s -j TRACE
+ *   args : line_number, proto, ext_if_name, raddr, iaddr
+ * UDPLITE without remote address :
+ *   ip6tables -t raw -I PREROUTING %d -p %s -i %s -d %s -j TRACE
+ *   args : line_number, proto, ext_if_name, iaddr
+ */
 
 /* upnp_get_pinhole_info()
  * return values :

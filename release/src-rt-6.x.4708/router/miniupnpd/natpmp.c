@@ -1,12 +1,13 @@
 /* $Id: natpmp.c,v 1.60 2025/04/06 22:30:24 nanard Exp $ */
 /* MiniUPnP project
- * (c) 2007-2025 Thomas Bernard
+ * (c) 2007-2026 Thomas Bernard
  * http://miniupnp.free.fr/ or https://miniupnp.tuxfamily.org/
  * This software is subject to the conditions detailed
  * in the LICENCE file provided within the distribution */
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdlib.h>
 #include <syslog.h>
 #include <errno.h>
 #include <time.h>
@@ -222,6 +223,7 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 {
 	unsigned char *req=msg_buff;	/* request udp packet */
 	unsigned char resp[32];	/* response udp packet */
+	unsigned char *response = resp;
 	int resplen;
 	int n = len;
 	char senderaddrstr[16];
@@ -275,6 +277,7 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 			char iaddr_old[16];
 			unsigned short iport_old;
 			unsigned int timestamp;
+			char desc[64];
 
 			iport = READNU16(req+4);
 			eport = READNU16(req+6);
@@ -310,8 +313,9 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 					       index, proto2, eport2, iaddr2, iport2, desc);
 					if(0 == strcmp(iaddr2, senderaddrstr)
 					  && 0 == memcmp(desc, "NAT-PMP", 7)) {
-						/* (iport == 0) => remove all the mappings for this client */
-						if((iport == 0) || ((iport == iport2) && (proto == proto2))) {
+						/* (iport == 0) => remove all the mappings for this client
+						 * using the requested protocol (RFC 6886 section 3.4) */
+						if((proto == proto2) && ((iport == 0) || (iport == iport2))) {
 							r = _upnp_delete_redir(eport2, proto2);
 							if(r < 0) {
 								syslog(LOG_ERR, "Failed to remove NAT-PMP mapping eport %hu, protocol %s",
@@ -331,10 +335,33 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 				resp[3] = 2;	/* Not Authorized/Refused */
 			} else { /* iport > 0 && lifetime > 0 */
 				unsigned short eport_first = 0;
+				unsigned short eport_existing = 0;
 				int any_eport_allowed = 0;
-				char desc[64];
-				if(eport==0)	/* if no suggested external port, use same a internal port */
-					eport = iport;
+				uint32_t allowed_eports[65536 / 32];
+				int n_allowed;
+
+				/* RFC 6886 3.3 If a mapping already exists for a given
+				 * internal address and port (whether that mapping was
+				 * created explicitly using NAT-PMP, implicitly as a
+				 * result of an outgoing TCP SYN packet, or manually by
+				 * a human administrator) and that client requests
+				 * another mapping for the same internal port (possibly
+				 * requesting a different external port), then the mapping
+				 * request should succeed, returning the already-assigned
+				 * external port. */
+				if(upnp_get_redirection_infos_by_ituple(iport, senderaddrstr, proto, &eport_existing, NULL, 0, NULL, 0, NULL) == 0) {
+					eport = eport_existing;
+				}
+				if(eport==0) {
+					/* RFC 6886 3.3 : If the client would prefer to have a
+					 * high-numbered "anonymous" external port assigned,
+					 * then it should set the Suggested External Port to zero,
+					 * which indicates to the gateway that it should allocate
+					 * a high-numbered port of its choosing. */
+					eport = 49152 + (random() & 16383);
+				}
+				n_allowed = get_permitted_ext_ports(allowed_eports, upnppermlist, num_upnpperm,
+				                                    senderaddr->sin_addr.s_addr, iport);
 				while(resp[3] == 0) {
 					if(eport_first == 0) { /* first time in loop */
 						eport_first = eport;
@@ -350,7 +377,15 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 						}
 						break;
 					}
-					if(!check_upnp_rule_against_permissions(upnppermlist, num_upnpperm, eport, senderaddr->sin_addr, iport, "NAT-PMP")) {
+					/* ask the rules, which log the rule that matched, for the first port
+					 * and when the bitmap is not exact (n_allowed < 0) or all zero */
+					if((n_allowed > 0 && eport != eport_first)
+					   ? !(allowed_eports[eport / 32] & ((uint32_t)1U << (eport % 32)))
+					   : !check_upnp_rule_against_permissions(upnppermlist, num_upnpperm, eport, senderaddr->sin_addr, iport, "NAT-PMP")) {
+						if(n_allowed == 0) {	/* no eport allowed: end the search */
+							eport = eport_first;
+							continue;
+						}
 						eport++;
 						if(eport == 0) eport++; /* skip port zero */
 						continue;
@@ -367,11 +402,16 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 #endif
 					r = get_redirect_rule(ext_if_name, eport, proto,
 					                      iaddr_old, sizeof(iaddr_old),
-					                      &iport_old, 0, 0, 0, 0,
+					                      &iport_old, desc, sizeof(desc), 0, 0,
 					                      &timestamp, 0, 0);
 					if(r==0) {
 						if(strcmp(senderaddrstr, iaddr_old)==0
 						    && iport==iport_old) {
+							if(0 == strncmp(desc, "PCP ", 4)) {
+								/* Preserve PCP mapping ownership and nonce state. */
+								resp[3] = 2; /* Not Authorized/Refused */
+								break;
+							}
 							/* redirection already existing */
 							syslog(LOG_INFO, "port %hu %s already redirected to %s:%hu, replacing",
 							       eport, (proto==IPPROTO_TCP)?"tcp":"udp", iaddr_old, iport_old);
@@ -401,6 +441,12 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 					break;
 				}
 			}
+			/* RFC 6886 section 3.3: no external port or lifetime was
+			 * assigned when the request failed. */
+			if (resp[3] != 0) {
+				eport = 0;
+				lifetime = 0;
+			}
 			WRITENU16(resp+8, iport);	/* private port */
 			WRITENU16(resp+10, eport);	/* public port */
 			WRITENU32(resp+12, lifetime);	/* Port Mapping lifetime */
@@ -409,8 +455,15 @@ void ProcessIncomingNATPMPPacket(int s, unsigned char *msg_buff, int len,
 		break;
 	default:
 		resp[3] = 5;	/* Unsupported OPCODE */
+		/* RFC 6886 section 3.5: return the entire request, with only
+		 * the response bit of the opcode and the result code set. */
+		if (n > 8) {
+			memcpy(msg_buff, resp, 4);
+			response = msg_buff;
+			resplen = n;
+		}
 	}
-	n = sendto_or_schedule(s, resp, resplen, 0,
+	n = sendto_or_schedule(s, response, resplen, 0,
 	           (struct sockaddr *)senderaddr, sizeof(*senderaddr));
 	if(n<0) {
 		syslog(LOG_ERR, "sendto(natpmp): %m");
@@ -466,7 +519,7 @@ void SendNATPMPPublicAddressChangeNotification(int * sockets, int n_sockets)
 		}
 #endif
 		/* Port to use in 2006 version of the NAT-PMP specification */
-    	sockname.sin_port = htons(NATPMP_PORT);
+		sockname.sin_port = htons(NATPMP_PORT);
 		n = sendto_or_schedule(sockets[j], notif, 12, 0,
 		           (struct sockaddr *)&sockname, sizeof(struct sockaddr_in));
 		if(n < 0)
@@ -476,7 +529,7 @@ void SendNATPMPPublicAddressChangeNotification(int * sockets, int n_sockets)
 			return;
 		}
 		/* Port to use in 2008 version of the NAT-PMP specification */
-    	sockname.sin_port = htons(NATPMP_NOTIF_PORT);
+		sockname.sin_port = htons(NATPMP_NOTIF_PORT);
 		n = sendto_or_schedule(sockets[j], notif, 12, 0,
 		           (struct sockaddr *)&sockname, sizeof(struct sockaddr_in));
 		if(n < 0)

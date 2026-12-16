@@ -1,5 +1,85 @@
 $Id: Changelog.txt,v 1.535 2025/04/26 13:07:53 nanard Exp $
 
+VERSION 2.3.13 : released on 2026/12/14
+
+2026/12/14:
+  AddPinHole : check RemoteHost argument
+
+2026/12/13:
+  AddPortMapping/AddAnyPortMapping : check NewRemoteHost arg.
+
+2026/12/12:
+  stop the PCP and NAT-PMP port search from checking every port
+  add log_level and --log-level and MINIUPNPD_LOG_LEVEL
+
+2026/12/10:
+  remove use of arc4random_uniform() which is not available with musl
+
+VERSION 2.3.12 : released on 2026/12/10
+
+2026/12/09:
+  NAT-PMP: use a high-numbered external port if the suggested one is zero
+  NAT-PMP: improve RFC compliances when responding to unsupported opcodes
+
+2026/12/01:
+  supports UDPLITE only if explicitly enabled via --enable-udplite
+
+2026/11/25:
+  add internal address filtering to upnp_get_portmappings_in_range()
+    and fix DeletePortMappingRange in secure mode.
+  Check that sockets file descriptors are < FD_SETSIZE
+
+2026/11/13:
+  upnpredirect.c: add upnp_get_redirection_infos_by_ituple()
+
+2026/11/12:
+  fix startup_time() with BSD and system_uptime=yes
+
+2026/11/11:
+  open the IPv6 PCP socket only when NAT-PMP/PCP is enabled
+
+2026/11/10:
+  libpfctl: fix error return checks
+
+2026/11/02:
+  netfilter: support DNAT rules rev 2 (iptables 1.8.8+)
+  PCP/NAT-PMP: various fixes
+  check malloc() return in ProcessHTTPPOST_upnphttp()
+  nftables: better handle errors in table_cb()
+
+2026/10/31:
+  pf: fix delete_nat_rule() to match the external port too.
+  netfilter: check calloc() failures in iptables rule builders
+  nftables: support remote host in IPv4 port mappings
+  PCP: fix answer a renewed PCP pinhole with its internal port
+  PCP: give long lifetime errors a lifetime
+
+2026/10/20:
+  pf: fix IPv6 pinhole delete and IPv4 delete_nat_rule()
+
+2026/10/09:
+  nftables: adds a meta nfproto match when the rule family is NFPROTO_INET
+
+2026/10/03:
+  MX: 0 in SSDP is invalid. fixes CVE-2026-107159
+
+2026/09/10:
+  use /etc/debian-version or equivalent
+
+2026/09/03:
+  filter out non printable characters in description and remote host
+    for ipv6 lease file
+
+2026/08/29:
+  added testupnphttp
+  upnphttp: do not call realloc() once per recv()
+  enforce Content-Length / header limit on HTTP receive
+  Support remote host in lease file
+
+2026/08/28:
+  re-enable port forwarding with reserved address when ext_allow_private_ipv4
+  pf: set pool address family
+
 VERSION 2.3.11 : released on 2026/08/12
 
 2026/08/11:

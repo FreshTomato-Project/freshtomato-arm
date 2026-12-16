@@ -1,6 +1,6 @@
 --- miniupnpd/upnpsoap.c
 +++ miniupnpd/upnpsoap.c
-@@ -920,6 +920,16 @@ GetSpecificPortMappingEntry(struct upnphttp * h, const char * action, const char
+@@ -1007,6 +1007,16 @@ GetSpecificPortMappingEntry(struct upnphttp * h, const char * action, const char
  #ifdef ENABLE_PCP
  		hide_pcp_nonce(desc);
  #endif
@@ -17,7 +17,7 @@
  		bodylen = snprintf(body, sizeof(body), resp,
  				action, ns/*SERVICE_TYPE_WANIPC*/,
  				(unsigned int)iport, int_ip, desc, leaseduration,
-@@ -1208,6 +1218,16 @@ GetGenericPortMappingEntry(struct upnphttp * h, const char * action, const char
+@@ -1322,6 +1332,16 @@ GetGenericPortMappingEntry(struct upnphttp * h, const char * action, const char
  #ifdef ENABLE_PCP
  		hide_pcp_nonce(desc);
  #endif

@@ -1,6 +1,6 @@
 --- miniupnpd/configure
 +++ miniupnpd/configure
-@@ -220,11 +220,12 @@
+@@ -223,11 +223,12 @@
  	OS_VERSION=$(cat ./os.astlinux)
  fi
  
@@ -16,7 +16,7 @@
  fi
  
  # OpenEmbedded special case
-@@ -557,19 +558,18 @@
+@@ -562,19 +563,18 @@
  		;;
  	Tomato)
  		OS_FAMILY=Linux
@@ -39,7 +39,7 @@
  		FW=iptables
  		;;
  	Darwin)
-@@ -662,8 +662,14 @@
+@@ -673,8 +673,14 @@
  				fi
  				if [ "$IPTABLES_143" = "1" ] ; then
  					echo "LDLIBS += ${IPTABLESPATH}/libiptc/.libs/libip4tc.o" >> ${CONFIG_MK}
@@ -56,7 +56,7 @@
  				# OpenWrt
 --- miniupnpd/Makefile.linux
 +++ miniupnpd/Makefile.linux
-@@ -37,7 +37,7 @@
+@@ -36,7 +36,7 @@
  CFLAGS ?= -Os
  CFLAGS += -fno-strict-aliasing
  CFLAGS += -fno-common
@@ -65,7 +65,7 @@
  CFLAGS += -Wall
  CFLAGS += -Wextra -Wstrict-prototypes -Wdeclaration-after-statement
  #CFLAGS += -Wno-missing-field-initializers
-@@ -48,7 +48,7 @@
+@@ -47,7 +47,7 @@
  INSTALL = install
  STRIP ?= strip
  CP = cp
@@ -74,7 +74,7 @@
  
  DEPDIR := .depend
  DEPFLAGS = -MMD -MP -MF $(@:%.o=$(DEPDIR)/%.d) -MT $@
-@@ -65,7 +65,7 @@
+@@ -64,7 +64,7 @@
  SYSTEMDUNITDIR = $(LIBDIR)/systemd/system
  
  include config.mk
@@ -83,7 +83,7 @@
  include $(SRCDIR)/objects.mk
  
  # sources in netfilter/ directory
-@@ -80,7 +80,7 @@
+@@ -79,7 +79,7 @@
  
  #LDLIBS += -lnfnetlink
  
@@ -94,7 +94,7 @@
  EXECUTABLES += testupnpdescgen testgetifstats \
 --- miniupnpd/netfilter/iptcrdr.c
 +++ miniupnpd/netfilter/iptcrdr.c
-@@ -14,8 +14,12 @@
+@@ -15,8 +15,12 @@
  #include <netinet/in.h>
  #include <arpa/inet.h>
  #include <dlfcn.h>
@@ -107,7 +107,7 @@
  #include <libiptc/libiptc.h>
  
  #include <linux/version.h>
-@@ -33,7 +37,7 @@
+@@ -34,7 +38,7 @@
  #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]) + __must_be_array(arr))
  #define LIST_POISON2  ((void *) 0x00200200 )
  
@@ -116,7 +116,7 @@
  #include <linux/netfilter/nf_nat.h>
  #else
  #include "tiny_nf_nat.h"
-@@ -46,7 +46,7 @@
+@@ -47,7 +51,7 @@
  #if LINUX_VERSION_CODE < KERNEL_VERSION(2,6,22)
  #include <linux/netfilter_ipv4/ip_nat.h>
  #else
@@ -139,7 +139,7 @@
  #include <libiptc/libip6tc.h>
  #include "tiny_nf_nat.h"
  
-@@ -170,7 +174,11 @@
+@@ -180,7 +184,11 @@
                           struct ip6t_entry * e)
  {
  	IP6TC_HANDLE h;
@@ -151,7 +151,7 @@
  
  	h = ip6tc_init(table);
  	if(!h) {
-@@ -327,7 +335,11 @@
+@@ -344,7 +352,11 @@
  	const struct ip6t_entry_match *match = NULL;
  	/*const struct ip6t_entry_target *target = NULL;*/
  	unsigned int index;

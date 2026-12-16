@@ -2939,7 +2939,10 @@ ngx_ssl_handle_recv(ngx_connection_t *c, int n)
 
         if (c->ssl->saved_write_handler) {
 
-            c->write->handler = c->ssl->saved_write_handler;
+            if (c->write->handler == ngx_ssl_write_handler) {
+                c->write->handler = c->ssl->saved_write_handler;
+            }
+
             c->ssl->saved_write_handler = NULL;
             c->write->ready = 1;
 
@@ -2963,7 +2966,10 @@ ngx_ssl_handle_recv(ngx_connection_t *c, int n)
 
         if (c->ssl->saved_write_handler) {
 
-            c->write->handler = c->ssl->saved_write_handler;
+            if (c->write->handler == ngx_ssl_write_handler) {
+                c->write->handler = c->ssl->saved_write_handler;
+            }
+
             c->ssl->saved_write_handler = NULL;
             c->write->ready = 1;
 
@@ -2993,7 +2999,7 @@ ngx_ssl_handle_recv(ngx_connection_t *c, int n)
          * we do not set the timer because there is already the read event timer
          */
 
-        if (c->ssl->saved_write_handler == NULL) {
+        if (c->write->handler != ngx_ssl_write_handler) {
             c->ssl->saved_write_handler = c->write->handler;
             c->write->handler = ngx_ssl_write_handler;
         }
@@ -3065,6 +3071,44 @@ ngx_ssl_send_chain(ngx_connection_t *c, ngx_chain_t *in, off_t limit)
                 continue;
             }
 
+            if (!ngx_buf_in_memory(in->buf)) {
+                ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                              "bad buf in SSL output chain "
+                              "t:%d r:%d f:%d %p %p-%p %p %O-%O",
+                              in->buf->temporary,
+                              in->buf->recycled,
+                              in->buf->in_file,
+                              in->buf->start,
+                              in->buf->pos,
+                              in->buf->last,
+                              in->buf->file,
+                              in->buf->file_pos,
+                              in->buf->file_last);
+
+                ngx_debug_point();
+
+                return NGX_CHAIN_ERROR;
+            }
+
+            if (in->buf->last < in->buf->pos) {
+                ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                              "negative size buf in SSL output chain "
+                              "t:%d r:%d f:%d %p %p-%p %p %O-%O",
+                              in->buf->temporary,
+                              in->buf->recycled,
+                              in->buf->in_file,
+                              in->buf->start,
+                              in->buf->pos,
+                              in->buf->last,
+                              in->buf->file,
+                              in->buf->file_pos,
+                              in->buf->file_last);
+
+                ngx_debug_point();
+
+                return NGX_CHAIN_ERROR;
+            }
+
             n = ngx_ssl_write(c, in->buf->pos, in->buf->last - in->buf->pos);
 
             if (n == NGX_ERROR) {
@@ -3132,6 +3176,44 @@ ngx_ssl_send_chain(ngx_connection_t *c, ngx_chain_t *in, off_t limit)
             if (in->buf->in_file && c->ssl->sendfile) {
                 flush = 1;
                 break;
+            }
+
+            if (!ngx_buf_in_memory(in->buf)) {
+                ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                              "bad buf in SSL output chain "
+                              "t:%d r:%d f:%d %p %p-%p %p %O-%O",
+                              in->buf->temporary,
+                              in->buf->recycled,
+                              in->buf->in_file,
+                              in->buf->start,
+                              in->buf->pos,
+                              in->buf->last,
+                              in->buf->file,
+                              in->buf->file_pos,
+                              in->buf->file_last);
+
+                ngx_debug_point();
+
+                return NGX_CHAIN_ERROR;
+            }
+
+            if (in->buf->last < in->buf->pos) {
+                ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                              "negative size buf in SSL output chain "
+                              "t:%d r:%d f:%d %p %p-%p %p %O-%O",
+                              in->buf->temporary,
+                              in->buf->recycled,
+                              in->buf->in_file,
+                              in->buf->start,
+                              in->buf->pos,
+                              in->buf->last,
+                              in->buf->file,
+                              in->buf->file_pos,
+                              in->buf->file_last);
+
+                ngx_debug_point();
+
+                return NGX_CHAIN_ERROR;
             }
 
             size = in->buf->last - in->buf->pos;
@@ -3266,7 +3348,10 @@ ngx_ssl_write(ngx_connection_t *c, u_char *data, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3304,7 +3389,10 @@ ngx_ssl_write(ngx_connection_t *c, u_char *data, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3335,7 +3423,7 @@ ngx_ssl_write(ngx_connection_t *c, u_char *data, size_t size)
          * the write event timer
          */
 
-        if (c->ssl->saved_read_handler == NULL) {
+        if (c->read->handler != ngx_ssl_read_handler) {
             c->ssl->saved_read_handler = c->read->handler;
             c->read->handler = ngx_ssl_read_handler;
         }
@@ -3377,7 +3465,10 @@ ngx_ssl_write_early(ngx_connection_t *c, u_char *data, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3411,7 +3502,10 @@ ngx_ssl_write_early(ngx_connection_t *c, u_char *data, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3450,7 +3544,7 @@ ngx_ssl_write_early(ngx_connection_t *c, u_char *data, size_t size)
          * the write event timer
          */
 
-        if (c->ssl->saved_read_handler == NULL) {
+        if (c->read->handler != ngx_ssl_read_handler) {
             c->ssl->saved_read_handler = c->read->handler;
             c->read->handler = ngx_ssl_read_handler;
         }
@@ -3514,7 +3608,10 @@ ngx_ssl_sendfile(ngx_connection_t *c, ngx_buf_t *file, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3582,7 +3679,10 @@ ngx_ssl_sendfile(ngx_connection_t *c, ngx_buf_t *file, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3630,7 +3730,7 @@ ngx_ssl_sendfile(ngx_connection_t *c, ngx_buf_t *file, size_t size)
          * the write event timer
          */
 
-        if (c->ssl->saved_read_handler == NULL) {
+        if (c->read->handler != ngx_ssl_read_handler) {
             c->ssl->saved_read_handler = c->read->handler;
             c->read->handler = ngx_ssl_read_handler;
         }
@@ -5699,6 +5799,15 @@ ngx_ssl_get_curve(ngx_connection_t *c, ngx_pool_t *pool, ngx_str_t *s)
 
     int          nid;
     const char  *name;
+
+#if (OPENSSL_VERSION_NUMBER < 0x30500000L)
+
+    if (SSL_get0_session(c->ssl->connection) == NULL) {
+        s->len = 0;
+        return NGX_OK;
+    }
+
+#endif
 
     nid = SSL_get_negotiated_group(c->ssl->connection);
 

@@ -19,7 +19,7 @@ Specify the first template argument explicitly for Writer as well.
 diff --git transmission-4/libtransmission/variant-json.cc transmission-4/libtransmission/variant-json.cc
 --- transmission-4/libtransmission/variant-json.cc
 +++ transmission-4/libtransmission/variant-json.cc
-@@ -380,7 +380,9 @@ std::string tr_variant_serde::to_json_string(tr_variant const& var) const
+@@ -366,7 +366,9 @@ std::string tr_variant_serde::to_json_string(tr_variant const& var) const
      auto buf = FmtOutputStream{};
      if (compact_)
      {

@@ -9,7 +9,7 @@
  
      if (socket_connection_reset(sock, status))
      {
-@@ -1831,7 +1831,7 @@
+@@ -1840,7 +1840,7 @@
                  socks_preprocess_outgoing_link(c, sock, &to_addr, &size_delta);
  
                  /* Send packet */
@@ -40,7 +40,7 @@
  
      if (e->http_proxy_options)
      {
-@@ -1615,6 +1621,9 @@
+@@ -1617,6 +1623,9 @@
      SHOW_BOOL(bind_ipv6_only);
      SHOW_INT(connect_retry_seconds);
      SHOW_INT(connect_timeout);
@@ -50,7 +50,7 @@
  
      if (o->http_proxy_options)
      {
-@@ -6672,6 +6681,46 @@
+@@ -6658,6 +6667,46 @@
          }
          options->proto_force = proto_force;
      }

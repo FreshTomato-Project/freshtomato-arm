@@ -23,7 +23,7 @@
 -    if libintl_pthread.found() and cc.has_function('ngettext', dependencies : [libintl, libintl_pthread])
 -      libintl_deps += [libintl, libintl_pthread]
 +    libintl_iconv = cc.find_library('iconv', required : false)
-+    if libintl_iconv.found() and cc.has_function('ngettext', args : osx_ldflags, dependencies : [libintl, libintl_iconv])
++    if libintl_iconv.found() and cc.has_function('ngettext', dependencies : [libintl, libintl_iconv], prefix: libintl_prefix)
 +      libintl_deps += [libintl, libintl_iconv]
      else
 -      libintl = disabler()

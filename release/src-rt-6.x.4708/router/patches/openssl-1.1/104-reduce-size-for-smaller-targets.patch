@@ -18,6 +18,33 @@
     our @apps_lib_src =
         ( qw(apps.c opt.c s_cb.c s_socket.c app_rand.c bf_prefix.c),
           split(/\s+/, $target{apps_aux_src}) );
+@@ -43,25 +43,13 @@
+     SOURCE[openssl]=ts.c
+     DEPEND[ts.o]=progs.h
+   ENDIF
+-  IF[{- !$disabled{'dh'} -}]
+-    SOURCE[openssl]=dhparam.c
+-    DEPEND[dhparam.o]=progs.h
+-  ENDIF
+-  IF[{- !$disabled{'dsa'} -}]
+-    SOURCE[openssl]=dsa.c dsaparam.c gendsa.c
+-    DEPEND[dsa.o]=progs.h
+-    DEPEND[dsaparam.o]=progs.h
+-    DEPEND[gendsa.o]=progs.h
+-  ENDIF
+   IF[{- !$disabled{'engine'} -}]
+     SOURCE[openssl]=engine.c
+     DEPEND[engine.o]=progs.h
+   ENDIF
+   IF[{- !$disabled{'rsa'} -}]
+-    SOURCE[openssl]=rsa.c rsautl.c genrsa.c
++    SOURCE[openssl]=rsa.c
+     DEPEND[rsa.o]=progs.h
+-    DEPEND[rsautl.o]=progs.h
+-    DEPEND[genrsa.o]=progs.h
+   ENDIF
+   IF[{- $config{target} =~ /^(?:Cygwin|mingw|VC-)/ -}]
+     GENERATE[openssl.rc]=../util/mkrc.pl openssl
 --- openssl-1.1/apps/openssl.c
 +++ openssl-1.1/apps/openssl.c
 @@ -313,9 +313,11 @@ static void list_missing_help(void)

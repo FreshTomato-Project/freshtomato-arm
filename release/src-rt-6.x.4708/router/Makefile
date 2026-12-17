@@ -1293,6 +1293,7 @@ openssl-3.5/stamp-h1:
 			-ffunction-sections -fdata-sections -Wl,--gc-sections \
 			shared $(OPENSSL_OPTIONS) --api=1.0.0 \
 			no-async no-aria no-sm2 no-sm3 no-sm4 no-cmp \
+			no-srtp $(if $(TCONFIG_KEYGEN),no-dgram no-ts $(if $(filter 1,$(TOMATO_EXPERIMENTAL)),,no-ssl-trace no-filenames)) \
 			no-module no-quic no-thread-pool no-docs no-ml-kem no-ml-dsa no-slh-dsa \
 			-DOPENSSL_PREFER_CHACHA_OVER_GCM
 	@$(MAKE) -C openssl-3.5 clean

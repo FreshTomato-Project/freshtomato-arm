@@ -1,0 +1,12 @@
+--- openssl-3.5/Configurations/unix-Makefile.tmpl
++++ openssl-3.5/Configurations/unix-Makefile.tmpl
+@@ -499,6 +499,9 @@
+                          @{$config{module_ldflags}},
+                          '$(CNF_LDFLAGS)', '$(LDFLAGS)') -}
+ DSO_EX_LIBS=$(CNF_EX_LIBS) $(EX_LIBS)
++# Optimize only the command-line tool and its private helpers for size.
++apps/%.o: CFLAGS += -Os
++
+ BIN_CPPFLAGS={- join(' ', $target{bin_cppflags} || (),
+                           (map { '-D'.$_ } @{$config{bin_defines} || ()}),
+                           @{$config{bin_cppflags}},

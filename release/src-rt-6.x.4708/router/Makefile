@@ -1193,6 +1193,10 @@ ifeq ($(TCONFIG_BCMARM),)
 	$(call unpatch_files,openssl)
 endif # !TCONFIG_BCMARM
 
+ifeq ($(TCONFIG_BCMARM)$(TCONFIG_KEYGEN),)
+openssl-1.1/stamp-h1: OPENSSL_OPTIONS += no-srtp
+endif
+
 openssl-1.1/stamp-h1:
 ifeq ($(TCONFIG_BCMARM),)
 ifeq ($(TCONFIG_KEYGEN),y)

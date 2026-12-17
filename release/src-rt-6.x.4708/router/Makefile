@@ -1119,7 +1119,7 @@ cyassl-clean:
 	@rm -f cyassl/stamp-h1
 
 ifeq ($(TCONFIG_BCMARM)$(TCONFIG_KEYGEN),)
-openssl/stamp-h1: OPENSSL_OPTIONS += no-dtls no-srtp no-dgram
+openssl/stamp-h1: OPENSSL_OPTIONS += no-dtls no-srtp no-dgram no-ts
 # Keep ENGINE for tinc, getdns, Tor, libcurl and nginx.
 ifeq ($(TCONFIG_TINC)$(TCONFIG_STUBBY)$(TCONFIG_TOR)$(TCONFIG_BBT)$(TCONFIG_NGINX)$(TCONFIG_SAMBASRV),)
 openssl/stamp-h1: OPENSSL_OPTIONS += no-engine

@@ -1,0 +1,23 @@
+--- openssl/crypto/err/err_all.c
++++ openssl/crypto/err/err_all.c
+@@ -100,7 +100,9 @@
+ #ifdef OPENSSL_FIPS
+ # include <openssl/fips.h>
+ #endif
+-#include <openssl/ts.h>
++#ifndef OPENSSL_NO_TS
++# include <openssl/ts.h>
++#endif
+ #ifndef OPENSSL_NO_CMS
+ # include <openssl/cms.h>
+ #endif
+@@ -149,7 +151,9 @@
+     ERR_load_PKCS12_strings();
+     ERR_load_RAND_strings();
+     ERR_load_DSO_strings();
++# ifndef OPENSSL_NO_TS
+     ERR_load_TS_strings();
++# endif
+ # ifndef OPENSSL_NO_ENGINE
+     ERR_load_ENGINE_strings();
+ # endif

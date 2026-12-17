@@ -135,3 +135,14 @@
  static int saved_errno;
  
  static void save_errno(void)
+--- openssl-1.1/crypto/sha/sha512.c
++++ openssl-1.1/crypto/sha/sha512.c
+@@ -558,7 +558,7 @@
+     }
+ }
+ 
+-# elif defined(OPENSSL_SMALL_FOOTPRINT)
++# elif defined(OPENSSL_SMALL_FOOTPRINT) || defined(__mips__)
+ 
+ static void sha512_block_data_order(SHA512_CTX *ctx, const void *in,
+                                     size_t num)

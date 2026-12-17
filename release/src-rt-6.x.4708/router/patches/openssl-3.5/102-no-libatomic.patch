@@ -1,0 +1,13 @@
+Use the pthread fallbacks on targets without lock-free 64-bit operations.
+See also 103-atomic-fallbacks.patch.
+
+--- openssl-3.5/Configurations/10-main.conf
++++ openssl-3.5/Configurations/10-main.conf
+@@ -700,7 +700,6 @@
+     },
+     "linux-latomic" => {
+         inherit_from     => [ "linux-generic32" ],
+-        ex_libs          => add(threads("-latomic")),
+     },
+     "linux-generic64" => {
+         inherit_from     => [ "linux-generic32" ],

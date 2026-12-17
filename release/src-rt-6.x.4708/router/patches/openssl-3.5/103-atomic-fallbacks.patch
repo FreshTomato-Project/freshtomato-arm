@@ -1,0 +1,77 @@
+--- openssl-3.5/crypto/threads_pthread.c
++++ openssl-3.5/crypto/threads_pthread.c
+@@ -95,6 +95,11 @@
+  */
+ typedef void *pvoid;
+
++/* RCU uses 64-bit counters even on 32-bit targets. */
++#if !defined(__GCC_ATOMIC_LLONG_LOCK_FREE) || __GCC_ATOMIC_LLONG_LOCK_FREE != 2
++#define USE_ATOMIC_FALLBACKS
++#endif
++
+ #if defined(__GNUC__) && defined(__ATOMIC_ACQUIRE) && !defined(BROKEN_CLANG_ATOMICS) \
+     && !defined(USE_ATOMIC_FALLBACKS)
+ #define ATOMIC_LOAD_N(t, p, o) __atomic_load_n(p, o)
+@@ -774,7 +779,7 @@
+ int CRYPTO_atomic_add(int *val, int amount, int *ret, CRYPTO_RWLOCK *lock)
+ {
+ #if defined(__GNUC__) && defined(__ATOMIC_ACQ_REL) && !defined(BROKEN_CLANG_ATOMICS)
+-    if (__atomic_is_lock_free(sizeof(*val), val)) {
++    if (__atomic_always_lock_free(sizeof(*val), val)) {
+         *ret = __atomic_add_fetch(val, amount, __ATOMIC_ACQ_REL);
+         return 1;
+     }
+@@ -801,7 +806,7 @@
+     CRYPTO_RWLOCK *lock)
+ {
+ #if defined(__GNUC__) && defined(__ATOMIC_ACQ_REL) && !defined(BROKEN_CLANG_ATOMICS)
+-    if (__atomic_is_lock_free(sizeof(*val), val)) {
++    if (__atomic_always_lock_free(sizeof(*val), val)) {
+         *ret = __atomic_add_fetch(val, op, __ATOMIC_ACQ_REL);
+         return 1;
+     }
+@@ -827,7 +832,7 @@
+     CRYPTO_RWLOCK *lock)
+ {
+ #if defined(__GNUC__) && defined(__ATOMIC_ACQ_REL) && !defined(BROKEN_CLANG_ATOMICS)
+-    if (__atomic_is_lock_free(sizeof(*val), val)) {
++    if (__atomic_always_lock_free(sizeof(*val), val)) {
+         *ret = __atomic_and_fetch(val, op, __ATOMIC_ACQ_REL);
+         return 1;
+     }
+@@ -853,7 +858,7 @@
+     CRYPTO_RWLOCK *lock)
+ {
+ #if defined(__GNUC__) && defined(__ATOMIC_ACQ_REL) && !defined(BROKEN_CLANG_ATOMICS)
+-    if (__atomic_is_lock_free(sizeof(*val), val)) {
++    if (__atomic_always_lock_free(sizeof(*val), val)) {
+         *ret = __atomic_or_fetch(val, op, __ATOMIC_ACQ_REL);
+         return 1;
+     }
+@@ -878,7 +883,7 @@
+ int CRYPTO_atomic_load(uint64_t *val, uint64_t *ret, CRYPTO_RWLOCK *lock)
+ {
+ #if defined(__GNUC__) && defined(__ATOMIC_ACQ_REL) && !defined(BROKEN_CLANG_ATOMICS)
+-    if (__atomic_is_lock_free(sizeof(*val), val)) {
++    if (__atomic_always_lock_free(sizeof(*val), val)) {
+         __atomic_load(val, ret, __ATOMIC_ACQUIRE);
+         return 1;
+     }
+@@ -901,7 +906,7 @@
+ int CRYPTO_atomic_store(uint64_t *dst, uint64_t val, CRYPTO_RWLOCK *lock)
+ {
+ #if defined(__GNUC__) && defined(__ATOMIC_ACQ_REL) && !defined(BROKEN_CLANG_ATOMICS)
+-    if (__atomic_is_lock_free(sizeof(*dst), dst)) {
++    if (__atomic_always_lock_free(sizeof(*dst), dst)) {
+         __atomic_store(dst, &val, __ATOMIC_RELEASE);
+         return 1;
+     }
+@@ -924,7 +929,7 @@
+ int CRYPTO_atomic_load_int(int *val, int *ret, CRYPTO_RWLOCK *lock)
+ {
+ #if defined(__GNUC__) && defined(__ATOMIC_ACQ_REL) && !defined(BROKEN_CLANG_ATOMICS)
+-    if (__atomic_is_lock_free(sizeof(*val), val)) {
++    if (__atomic_always_lock_free(sizeof(*val), val)) {
+         __atomic_load(val, ret, __ATOMIC_ACQUIRE);
+         return 1;
+     }

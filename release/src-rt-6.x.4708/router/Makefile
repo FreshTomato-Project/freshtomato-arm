@@ -217,11 +217,12 @@ ifeq ($(TCONFIG_BBT),)
 endif
 
 # openssl options
+USE_OPENSSL3 := $(or $(TCONFIG_OPENSSL35),$(TCONFIG_OPENSSL30))
 OPENSSL_OPTIONS := no-tests no-unit-test no-sse2 no-ssl3 no-comp no-gost no-afalgeng no-devcryptoeng no-nextprotoneg no-capieng no-blake2 no-idea no-mdc2 no-ocb no-seed no-whirlpool no-srp no-cms no-ec2m
-ifneq ($(or $(TCONFIG_OPENSSL30),$(TCONFIG_OPENSSL11)),y)
+ifneq ($(or $(USE_OPENSSL3),$(TCONFIG_OPENSSL11)),y)
  OPENSSL_OPTIONS +=  no-npn
 endif
-ifeq ($(TCONFIG_OPENSSL30),)
+ifeq ($(USE_OPENSSL3),)
  OPENSSL_OPTIONS += no-ssl2 no-heartbeats
 else
  OPENSSL_OPTIONS += no-crypto-mdebug no-fuzz-libfuzzer no-fuzz-afl no-fips no-fips-securitychecks no-padlockeng
@@ -229,15 +230,15 @@ endif
 # remove when built without KEYGEN
 ifeq ($(TCONFIG_KEYGEN),)
  OPENSSL_OPTIONS += no-camellia no-rmd160 no-rfc3779 no-md2 no-zlib no-ssl-trace no-psk no-ui-console no-filenames no-dso
- ifeq ($(TCONFIG_OPENSSL30),)
+ ifeq ($(USE_OPENSSL3),)
   OPENSSL_OPTIONS += no-hw
  endif
- ifeq ($(or $(TCONFIG_OPENSSL30),$(TCONFIG_OPENSSL11)),y)
+ ifeq ($(or $(USE_OPENSSL3),$(TCONFIG_OPENSSL11)),y)
   OPENSSL_OPTIONS += no-engine no-rc2 no-cast no-md4 no-cmac no-scrypt no-siphash no-rc5 no-dtls no-dtls1 no-dtls1_2 \
                      no-ts no-ocsp no-multiblock no-ct no-sctp no-ubsan no-rdrand no-dgram
  else
   OPENSSL_OPTIONS += no-engines no-sha0 no-smime no-krb5 no-ripemd no-gms no-gmp no-jpake no-libunbound no-store no-dtls1 enable-rc5
- endif # TCONFIG_OPENSSL30 || TCONFIG_OPENSSL11
+ endif # USE_OPENSSL3 || TCONFIG_OPENSSL11
 endif # !TCONFIG_KEYGEN
 # build with err only for beta
 ifneq ($(TOMATO_EXPERIMENTAL),1)
@@ -298,14 +299,14 @@ obj-$(TCONFIG_HAVEGED)		+= haveged
 ifeq ($(TCONFIG_WOLFSSL),y)
  export SSL_TARGET = wolfssl
 else
- ifeq ($(TCONFIG_OPENSSL30),y)
+ ifeq ($(TCONFIG_OPENSSL35),y)
+  export OPENSSLDIR = openssl-3.5
+ else ifeq ($(TCONFIG_OPENSSL30),y)
   export OPENSSLDIR = openssl-3.0
+ else ifeq ($(TCONFIG_OPENSSL11),y)
+  export OPENSSLDIR = openssl-1.1
  else
-  ifeq ($(TCONFIG_OPENSSL11),y)
-   export OPENSSLDIR = openssl-1.1
-  else
-   export OPENSSLDIR = openssl
-  endif
+  export OPENSSLDIR = openssl
  endif
  export SSL_TARGET = $(OPENSSLDIR)
 endif
@@ -326,7 +327,7 @@ ifeq ($(TCONFIG_OPENVPN),y)
  obj-y				+= openvpn_plugin_auth_nvram
 endif
 
-ifeq ($(TCONFIG_OPENSSL30),y)
+ifeq ($(USE_OPENSSL3),y)
  export LIBCURL_TARGET = libcurl
 else
  export LIBCURL_TARGET = libcurl-8.17
@@ -1267,6 +1268,46 @@ openssl-3.0-clean:
 	@rm -f openssl-3.0/stamp-h1
 	@rm -rf openssl-3.0/staged
 	$(call unpatch_files,openssl-3.0)
+
+# Keep the legacy provider in libcrypto when enabled (KEYGEN).
+openssl-3.5/stamp-h1:
+	$(call patch_files,openssl-3.5)
+	cd openssl-3.5 && \
+		CC=$(CC:$(CROSS_COMPILE)%=%) \
+		AR=$(AR:$(CROSS_COMPILE)%=%) \
+		NM=$(NM:$(CROSS_COMPILE)%=%) \
+		RANLIB=$(RANLIB:$(CROSS_COMPILE)%=%) \
+		./Configure $(HOSTCONFIG)-freshtomato $(if $(TCONFIG_OPTIMIZE_SIZE),-Os,-O3) --prefix=/usr --openssldir=/etc/ssl --libdir=lib \
+			-ffunction-sections -fdata-sections -Wl,--gc-sections \
+			shared $(OPENSSL_OPTIONS) --api=1.0.0 \
+			no-async no-aria no-sm2 no-sm3 no-sm4 no-cmp \
+			no-module no-quic no-thread-pool no-docs no-ml-kem no-ml-dsa no-slh-dsa \
+			-DOPENSSL_PREFER_CHACHA_OVER_GCM
+	@$(MAKE) -C openssl-3.5 clean
+	@touch $@
+
+openssl-3.5: openssl-3.5/stamp-h1
+	$(SEP)
+	$(MAKE) -C $@ $(PARALLEL_BUILD) build_sw
+	$(MAKE) -C $@ DESTDIR=$(TOP)/openssl-3.5/staged install_sw
+
+openssl-3.5-install:
+	install -D openssl-3.5/libcrypto.so.3 $(INSTALLDIR)/openssl-3.5/usr/lib/libcrypto.so.3
+	install -D openssl-3.5/libssl.so.3 $(INSTALLDIR)/openssl-3.5/usr/lib/libssl.so.3
+	$(STRIP) $(INSTALLDIR)/openssl-3.5/usr/lib/libssl.so.3
+	$(STRIP) $(INSTALLDIR)/openssl-3.5/usr/lib/libcrypto.so.3
+	install -D openssl-3.5/apps/openssl $(INSTALLDIR)/openssl-3.5/usr/sbin/openssl35
+	$(STRIP) $(INSTALLDIR)/openssl-3.5/usr/sbin/openssl35
+	chmod 0500 $(INSTALLDIR)/openssl-3.5/usr/sbin/openssl35
+	cd $(INSTALLDIR)/openssl-3.5/usr/lib && ln -sf libcrypto.so.3 libcrypto.so
+	cd $(INSTALLDIR)/openssl-3.5/usr/lib && ln -sf libssl.so.3 libssl.so
+	cd $(INSTALLDIR)/openssl-3.5/usr/sbin && ln -sf openssl35 openssl
+
+openssl-3.5-clean:
+	-@$(MAKE) -C openssl-3.5 clean
+	@rm -f openssl-3.5/stamp-h1
+	@rm -rf openssl-3.5/staged
+	$(call unpatch_files,openssl-3.5)
 
 wolfssl/stamp-h1:
 	$(call patch_files,wolfssl)
@@ -3575,7 +3616,7 @@ getdns/build/Makefile:
 			-DCMAKE_INSTALL_PREFIX=/usr \
 			-DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_SKIP_RPATH=TRUE \
 			-DCMAKE_C_FLAGS="-Wall $(EXTRACFLAGS) -DNDEBUG $(GCC_CMODE) -ffunction-sections -fdata-sections -I$(TOP)/$(OPENSSLDIR)/staged/usr/include -I$(TOP)/libyaml/include" \
-			-DCMAKE_EXE_LINKER_FLAGS="-Wl,--gc-sections $(if $(or $(TCONFIG_OPENSSL11),$(TCONFIG_OPENSSL30)),-lpthread,) -L$(TOP)/$(OPENSSLDIR)/staged/usr/lib -L$(TOP)/libyaml/src/.libs -lssl -lcrypto -lyaml" \
+			-DCMAKE_EXE_LINKER_FLAGS="-Wl,--gc-sections $(if $(or $(TCONFIG_OPENSSL11),$(USE_OPENSSL3)),-lpthread,) -L$(TOP)/$(OPENSSLDIR)/staged/usr/lib -L$(TOP)/libyaml/src/.libs -lssl -lcrypto -lyaml" \
 			-DENABLE_STATIC=TRUE -DENABLE_SHARED=FALSE -DENABLE_GOST=FALSE \
 			-DBUILD_GETDNS_QUERY=FALSE \
 			-DBUILD_GETDNS_SERVER_MON=FALSE \

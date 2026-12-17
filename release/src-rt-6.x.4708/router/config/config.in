@@ -234,6 +234,9 @@ choice
 	prompt "TLS/SSL provider"
 	optional
 
+config TCONFIG_OPENSSL35
+	bool "OpenSSL 3.5.x"
+
 config TCONFIG_OPENSSL30
 	bool "OpenSSL 3.0.x"
 

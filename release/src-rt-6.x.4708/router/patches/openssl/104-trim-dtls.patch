@@ -1,0 +1,185 @@
+--- openssl/apps/s_client.c
++++ openssl/apps/s_client.c
+@@ -380,9 +380,13 @@ static void sc_usage(void)
+     BIO_printf(bio_err, " -tls1_2       - just use TLSv1.2\n");
+     BIO_printf(bio_err, " -tls1_1       - just use TLSv1.1\n");
+     BIO_printf(bio_err, " -tls1         - just use TLSv1\n");
++#ifndef OPENSSL_NO_DTLS
+     BIO_printf(bio_err, " -dtls1        - just use DTLSv1\n");
++#endif
+     BIO_printf(bio_err, " -fallback_scsv - send TLS_FALLBACK_SCSV\n");
++#ifndef OPENSSL_NO_DTLS
+     BIO_printf(bio_err, " -mtu          - set the link layer MTU\n");
++#endif
+     BIO_printf(bio_err,
+                " -no_tls1_2/-no_tls1_1/-no_tls1/-no_ssl3/-no_ssl2 - turn off that protocol\n");
+     BIO_printf(bio_err,
+@@ -694,7 +698,10 @@ int MAIN(int argc, char **argv)
+     BIO *sbio;
+     char *inrand = NULL;
+     int mbuf_len = 0;
+-    struct timeval timeout, *timeoutp;
++    struct timeval *timeoutp;
++#ifndef OPENSSL_NO_DTLS
++    struct timeval timeout;
++#endif
+     char *engine_id = NULL;
+     ENGINE *e = NULL;
+ #ifndef OPENSSL_NO_ENGINE
+@@ -720,11 +727,15 @@ int MAIN(int argc, char **argv)
+ #endif
+     char *sess_in = NULL;
+     char *sess_out = NULL;
++#ifndef OPENSSL_NO_DTLS
+     struct sockaddr peer;
+     int peerlen = sizeof(peer);
++#endif
+     int fallback_scsv = 0;
++#ifndef OPENSSL_NO_DTLS
+     int enable_timeouts = 0;
+     long socket_mtu = 0;
++#endif
+ #ifndef OPENSSL_NO_JPAKE
+     static char *jpake_secret = NULL;
+ # define no_jpake !jpake_secret
+@@ -1469,6 +1480,7 @@ int MAIN(int argc, char **argv)
+     if (c_Pause & 0x01)
+         SSL_set_debug(con, 1);
+ 
++#ifndef OPENSSL_NO_DTLS
+     if (socket_type == SOCK_DGRAM) {
+ 
+         sbio = BIO_new_dgram(s, BIO_NOCLOSE);
+@@ -1508,6 +1520,7 @@ int MAIN(int argc, char **argv)
+             /* want to do MTU discovery */
+             BIO_ctrl(sbio, BIO_CTRL_DGRAM_MTU_DISCOVER, 0, NULL);
+     } else
++#endif
+         sbio = BIO_new_socket(s, BIO_NOCLOSE);
+ 
+     if (nbio_test) {
+@@ -1685,10 +1698,12 @@ int MAIN(int argc, char **argv)
+         FD_ZERO(&readfds);
+         FD_ZERO(&writefds);
+ 
++#ifndef OPENSSL_NO_DTLS
+         if ((SSL_version(con) == DTLS1_VERSION) &&
+             DTLSv1_get_timeout(con, &timeout))
+             timeoutp = &timeout;
+         else
++#endif
+             timeoutp = NULL;
+ 
+         if (SSL_in_init(con) && !SSL_total_renegotiations(con)) {
+@@ -1852,10 +1867,12 @@ int MAIN(int argc, char **argv)
+             }
+         }
+ 
++#ifndef OPENSSL_NO_DTLS
+         if ((SSL_version(con) == DTLS1_VERSION)
+             && DTLSv1_handle_timeout(con) > 0) {
+             BIO_printf(bio_err, "TIMEOUT occured\n");
+         }
++#endif
+ 
+         if (!ssl_pending && FD_ISSET(SSL_get_fd(con), &writefds)) {
+             k = SSL_write(con, &(cbuf[cbuf_off]), (unsigned int)cbuf_len);
+--- openssl/ssl/Makefile
++++ openssl/ssl/Makefile
+@@ -44,6 +44,11 @@ LIBOBJ= \
+ 	ssl_asn1.o ssl_txt.o ssl_algs.o ssl_conf.o \
+ 	bio_ssl.o ssl_err.o kssl.o t1_reneg.o tls_srp.o t1_trce.o ssl_utst.o
+ 
++ifneq ($(filter -DOPENSSL_NO_DTLS,$(DEPFLAG)),)
++LIBOBJ := $(filter-out d1_%.o,$(LIBOBJ))
++LIBSRC := $(filter-out d1_%.c,$(LIBSRC))
++endif
++
+ SRC= $(LIBSRC)
+ 
+ EXHEADER= ssl.h ssl2.h ssl3.h ssl23.h tls1.h dtls1.h kssl.h srtp.h
+--- openssl/ssl/s3_clnt.c
++++ openssl/ssl/s3_clnt.c
+@@ -703,6 +703,7 @@ int ssl3_client_hello(SSL *s)
+             if (!ssl_get_new_session(s, 0))
+                 goto err;
+         }
++#ifndef OPENSSL_NO_DTLS
+         if (s->method->version == DTLS_ANY_VERSION) {
+             /* Determine which DTLS version to use */
+             int options = s->options;
+@@ -735,6 +736,7 @@ int ssl3_client_hello(SSL *s)
+             }
+             s->client_version = s->version;
+         }
++#endif
+         /* else use the pre-loaded session */
+ 
+         p = s->s3->client_random;
+@@ -943,6 +945,7 @@ int ssl3_get_server_hello(SSL *s)
+     }
+ 
+     d = p = (unsigned char *)s->init_msg;
++#ifndef OPENSSL_NO_DTLS
+     if (s->method->version == DTLS_ANY_VERSION) {
+         /* Work out correct protocol version to use */
+         int hversion = (p[0] << 8) | p[1];
+@@ -965,6 +968,7 @@ int ssl3_get_server_hello(SSL *s)
+         }
+         s->session->ssl_version = s->version = s->method->version;
+     }
++#endif
+ 
+     if ((p[0] != (s->version >> 8)) || (p[1] != (s->version & 0xff))) {
+         SSLerr(SSL_F_SSL3_GET_SERVER_HELLO, SSL_R_WRONG_SSL_VERSION);
+--- openssl/ssl/s3_srvr.c
++++ openssl/ssl/s3_srvr.c
+@@ -1114,6 +1114,7 @@ int ssl3_get_client_hello(SSL *s)
+         }
+ 
+         p += cookie_len;
++#ifndef OPENSSL_NO_DTLS
+         if (s->method->version == DTLS_ANY_VERSION) {
+             /* Select version to use */
+             if (s->client_version <= DTLS1_2_VERSION &&
+@@ -1139,6 +1140,7 @@ int ssl3_get_client_hello(SSL *s)
+             }
+             s->session->ssl_version = s->version;
+         }
++#endif
+     }
+ 
+     if ((d + n ) - p < 2) {
+--- openssl/ssl/ssl.h
++++ openssl/ssl/ssl.h
+@@ -2376,6 +2376,7 @@ const SSL_METHOD *TLSv1_2_method(void); /* TLSv1.2 */
+ const SSL_METHOD *TLSv1_2_server_method(void); /* TLSv1.2 */
+ const SSL_METHOD *TLSv1_2_client_method(void); /* TLSv1.2 */
+ 
++#ifndef OPENSSL_NO_DTLS
+ const SSL_METHOD *DTLSv1_method(void); /* DTLSv1.0 */
+ const SSL_METHOD *DTLSv1_server_method(void); /* DTLSv1.0 */
+ const SSL_METHOD *DTLSv1_client_method(void); /* DTLSv1.0 */
+@@ -2387,6 +2388,7 @@ const SSL_METHOD *DTLSv1_2_client_method(void); /* DTLSv1.2 */
+ const SSL_METHOD *DTLS_method(void); /* DTLS 1.0 and 1.2 */
+ const SSL_METHOD *DTLS_server_method(void); /* DTLS 1.0 and 1.2 */
+ const SSL_METHOD *DTLS_client_method(void); /* DTLS 1.0 and 1.2 */
++#endif
+ 
+ STACK_OF(SSL_CIPHER) *SSL_get_ciphers(const SSL *s);
+ 
+--- openssl/ssl/ssl_locl.h
++++ openssl/ssl/ssl_locl.h
+@@ -470,7 +470,11 @@
+ # define SSL_C_EXPORT_PKEYLENGTH(c)      SSL_EXPORT_PKEYLENGTH((c)->algo_strength)
+ 
+ /* Check if an SSL structure is using DTLS */
+-# define SSL_IS_DTLS(s)  (s->method->ssl3_enc->enc_flags & SSL_ENC_FLAG_DTLS)
++# ifdef OPENSSL_NO_DTLS
++#  define SSL_IS_DTLS(s)  0
++# else
++#  define SSL_IS_DTLS(s)  (s->method->ssl3_enc->enc_flags & SSL_ENC_FLAG_DTLS)
++# endif
+ /* See if we need explicit IV */
+ # define SSL_USE_EXPLICIT_IV(s)  \
+                 (s->method->ssl3_enc->enc_flags & SSL_ENC_FLAG_EXPLICIT_IV)

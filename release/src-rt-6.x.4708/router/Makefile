@@ -1118,6 +1118,10 @@ cyassl-clean:
 	-@$(MAKE) -C cyassl clean
 	@rm -f cyassl/stamp-h1
 
+ifeq ($(TCONFIG_BCMARM)$(TCONFIG_KEYGEN),)
+openssl/stamp-h1: OPENSSL_OPTIONS += no-dtls no-srtp no-dgram
+endif
+
 openssl/stamp-h1:
 ifeq ($(TCONFIG_BCMARM),)
 ifeq ($(TCONFIG_KEYGEN),y)

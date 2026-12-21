@@ -51,6 +51,13 @@ version 2.94
 	reporting this and for much assistance on authoring and testing
 	the fix.
 
+        Add --sandbox. On Linux this uses Landlock, once start-up is
+        complete, to limit the running daemon to reading the files it
+        re-reads (hosts, resolv.conf, hostsdir, TFTP root etc.), writing
+        its log file and nothing else, and stops it running programs.
+        The dhcp-script helper is not affected. This limits what an
+        attacker can do with a memory-safety bug in the main process.
+
 	
 version 2.93
 	Fix a corner-case in DNSSEC validation with wildcards. If we have

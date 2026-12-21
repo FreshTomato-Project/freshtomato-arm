@@ -187,6 +187,35 @@ Specifying
 .B --group
 without an argument inhibits any change to the gid of the process, even to the defaults.
 .TP
+.B --sandbox
+(Linux only) Once start-up is complete, use Landlock to restrict which
+files the running daemon can use. It can then only read the files and
+directories which it re-reads while running (/etc/hosts, the
+.B --addn-hosts,
+.B --hostsdir,
+.B --dhcp-hostsfile,
+.B --dhcp-optsfile,
+.B --dhcp-hostsdir,
+.B --dhcp-optsdir,
+.B --servers-file
+and resolv.conf files,
+/etc/ethers with
+.B --read-ethers
+and the TFTP root directories), write to the
+.B --log-facility
+file, and remove the pid file. It cannot run any program. Since files such as
+/etc/hosts are often replaced rather than changed in place, read access is
+given to all files in the directory that holds each of them. Files that dnsmasq
+keeps open, such as the lease file and the
+.B --dumpfile,
+are not affected. The script helper used by
+.B --dhcp-script
+is forked before the sandbox is applied and is not restricted. If TFTP is
+enabled without
+.B --tftp-root
+then any file can still be read. On kernels without Landlock a warning is
+logged and dnsmasq runs as usual. Network access is not restricted.
+.TP
 .B \-v, --version
 Print the version number.
 .TP

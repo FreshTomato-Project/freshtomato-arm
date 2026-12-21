@@ -5,6 +5,144 @@ FreshTomato-ARM Changelog
 
 
 
+2026.6          2026.12.24
+---------------------------
+
+Kernel:
+- kernel: add fix CVE-2026-139281
+- kernel: add fix for CVE-2023-53032
+- kernel: fix for CVE-2023-6932
+- kernel: fix for CVE-2026-31495
+- kernel: fix for CVE-2026-43037
+- kernel: fix for CVE-2026-53002
+- kernel: fix for CVE-2026-74597
+- kernel: bound NVRAM read buffers and avoid high-order allocations
+- kernel: use a page buffer for Broadcom NAND MTD reads
+
+Updates:
+- adminer: update to adminneo-5.9.1
+- ctrld: update to 1.5.13
+- dnsmasq: update to v2.93-457b402 (2026-12-16) snapshot
+- dropbear: update to 2026.95
+- expat: update to 2.11.0
+- iperf: update to 3.22.1
+- libcap-ng: update to 1.0
+- libcurl: update to 8.24.0
+- libffi: update to 3.8.3
+- libyaml: update to 0.2.7
+- lz4: update to 1.11.1
+- miniupnpd: update to 2.3.13
+- nginx: update to 1.31.11
+- ntfs-3g: update to 2026.11.30
+- openvpn: update to 2.7.10
+- pcre2: update to 10.50
+- php: update to 8.3.38
+- sqlite: update to 3.55.0
+- tor: update to 0.4.9.18
+- transmission: update to 4.1.5
+- usb-modeswitch-data: update to 20261111
+- usb-modeswitch: update to 2.6.3
+- xl2tpd: update to 1.3.21
+
+GUI / WWW:
+- GUI: admin-access.asp: enhance verification for UI files path changes
+- GUI: introduce Advanced Ping tool with selectable chart layouts
+- www: add an on-demand Tinc mesh topology view
+- www: add ctrld settings to DHCP/DNS GUI
+- www: advanced-dhcpdns.asp: decouple DoT/DoQ firewall rules from DoH discovery
+- www: invalidate DDNS cache on address source changes
+- www: preserve wireless settings when scanning for an uplink
+- www: reboot.asp: fix margin of text message (closes #341)
+- www: reboot.asp: show spinner while waiting for router reboot
+- www: report the active encrypted DNS resolver consistently
+- www: status-overview.asp: check the DHCP range of each bridge
+- www: use Git commit hash for static asset cache busting
+- www: use themed buttons for file selection
+
+Build:
+- build: add OpenSSL 3.5.10 source to the tree
+- build: add optional ctrld DNS resolver
+- build: add support for OpenSSL 3.5 LTS
+- build: change AIO target for Huawei WS880 to AIO_Lite because of size (closes #344)
+- build: enable ctrld for ac3200-128z image (Asus RT-AC3200)
+- build: remove unused wolfSSL sources
+- build: switch from OpenSSL 3.0 to 3.5 LTS
+- build: make UPnP optional via TCONFIG_UPNP and NO_UPNP
+
+Other:
+- adblock: remove insecure script self-updater
+- adblock-v2: avoid 32-bit overflow in percentage calculations
+- Add inline SSID and BSSID scanning to wireless settings
+- Add mtu_probe.sh for MTU size probing
+- busybox: enable FLOAT_DURATION
+- ctrld: build with GOARM=7,softfloat
+- ddns: add active WAN IPv4 failover support
+- ddns: centralize the maximum number of DDNS clients
+- ddns: check the WAN selected by an external IP source
+- dnscrypt: add automatic resolver list updates and retain the selection across reboots
+- dnscrypt: authenticate DNSCrypt resolver lists with libsodium
+- dnscrypt: restore missing context in 102-skip-oversized-txt.patch
+- dnscrypt: skip oversized TXT records during certificate retrieval
+- dnsmasq: fix dnsmasq commit cc32bce779f2 ("connect() UDP sockets to upstream DNS servers to mitigate SAD DNS attack.") as a patch
+- docs: add FreshTomato development instructions by component
+- firewall: block DoT and DoQ with private DNS override
+- gencert.sh: fix HTTPS certificate generation with a read-only HOME
+- glib2: fix libintl detection with libiconv
+- Highlight logs recorded before clock synchronization
+- httpd: httpd.c: use actual listener port for GUI session tracking and logging
+- httpd: prevent reflected XSS in ASP CGI parameters
+- httpd: protect custom CGI execution and NoCat splash uploads
+- httpd: wl.c: skip chanim_state on a disabled radio
+- httpd/www: decode GUI refresh replies without eval()
+- Kill-Switch: add interface to logged rules
+- Kill-Switch: harden FQDN handling and reduce DNS overhead
+- libffi: explicitly link against libpthread
+- libjson-c: add two fixes as a patch
+- libshared: misc.c: fix WAN port detection for Buffalo WZR-1750DHP
+- libshared: misc.c: fix WAN port detection for Netgear routers
+- mdu: avoid waiting on concurrent MultiWAN host routes
+- mdu: determine PPP routing from WAN protocol
+- mdu: keep the socket route lease until the request finishes
+- mdu: reclaim orphaned host routes under the destination lock
+- mdu: use the effective WAN count
+- minidlna: fix missing namespace in Samsung device description
+- openssl-1.1: add fix for CVE-2026-107496
+- openssl-1.1: add fix for CVE-2026-84786 and CVE-2026-107493
+- openssl-1.1: omit SRTP on small MIPS builds without DTLS
+- openssl-1.1: trim six CLI commands from small MIPS builds
+- openssl-1.1: use the compact SHA-512 loop on small MIPS builds
+- openssl-3.5: optimize the command-line tool for size
+- openssl-3.5: trim datagram and timestamp support
+- openssl: backport security fixes for MIPS 1.0.2u builds
+- openssl: drop DTLS and SRTP from small MIPS 1.0.2u builds
+- openssl: harden ECDSA scalar handling and DTLS on MIPS 1.0.2u
+- openssl: omit RFC 3161 time stamping from small MIPS 1.0.2u builds
+- openssl: omit the ENGINE API on minimal MIPS 1.0.2u builds
+- openvpn: make the server protocol choices do what they say
+- others: adblock-v2: harden list rebuilds and process locking
+- others: generate the HTTPS certificate directly with an EC key
+- others: prevent concurrent modem and VPN routing operations
+- pcre2: preserve public symbol visibility for libfoo.pl
+- rc: ctrld.c: add ctrld stop logging
+- rc: ddns.c: fix DDNS cron detection on start
+- rc: dhcp.c: refresh MultiWAN DNS rules after DHCP DNS changes
+- rc: dnsmasq.c: fix sdhcp_lease size and initialization
+- rc: enforce encrypted DNS backend exclusivity
+- rc: enumerate ARM interfaces for VLAN setup and Ethernet QoS
+- rc: extract network service stop and start sequences
+- rc: handle sparse LAN bridges and close the setup socket
+- rc: integrate ctrld as optional encrypted DNS backend
+- rc: keep MultiWAN DNS rules consistent with No-Resolv
+- rc: mwan.c: count all IPv4 mask bits in MultiWAN CIDR
+- rc: mwan.c: log MultiWAN failover only on state transitions
+- rc: nfs.c: treat a blank client as all hosts
+- rc: openvpn.c: open the server port only for the families it listens on
+- rc: pbr.c: avoid incomplete CONNMARK updates
+- rc: pbr.c: fix uninitialized source match in PBR rules
+- rom: refresh the bundled DNSCrypt resolver list
+- router: document the shared Kconfig catalogue and image overrides
+
+
 2026.5          2026.11.08
 ---------------------------
 

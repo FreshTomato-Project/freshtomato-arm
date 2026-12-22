@@ -1,0 +1,79 @@
+name: Bug report
+description: Report a problem with FreshTomato firmware or a build.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping us track this down! A good title tells us what broke and when.
+        **Example** — RT-AC3200 loses DNS after switching back from LTE
+
+        Please search existing issues first. Keep sensitive security reports private.
+        Never post passwords, keys, tokens, full NVRAM dumps or configuration backups.
+  - type: input
+    id: device
+    attributes:
+      label: Router model and hardware revision
+      description: Check the label if unsure. For a build failure, give the intended model or build target.
+      placeholder: "e.g. Linksys E1200 v2"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Exact FreshTomato version and image
+      description: |
+        Copy the full version from Status -> Overview or paste the firmware filename.
+        For a custom build, include the branch, commit and target. “Latest” has a short shelf life.
+      placeholder: "e.g. freshtomato-R7000-K26ARM-2026.5-AIO-64K.zip"
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: What was configured when it happened?
+      description: |
+        Only include details relevant to this issue. If you used the defaults, say so.
+        For GUI problems include the page and browser version. For build failures include the host, toolchain and make command.
+      placeholder: "WAN0 uses DHCP. WAN1 is an LTE backup. LAN clients use the router for DNS. Stubby is enabled."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: |
+        Start just before the problem appears. Does it happen every time?
+        For intermittent problems, describe the last occurrence and how often it happens.
+      placeholder: |
+        1. Start with both WANs connected.
+        2. Unplug the WAN0 cable and wait for LTE to take over.
+        3. Reconnect WAN0 and wait until it is active again.
+        Happens on three out of four attempts.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what actually happened?
+      description: Include the exact error, what still worked and anything that restored normal operation.
+      placeholder: |
+        Expected — DNS keeps working after WAN0 returns.
+        Actual — Clients can ping 1.1.1.1 but cannot resolve names.
+        Restarting dnsmasq restores DNS until the next failover.
+    validations:
+      required: true
+  - type: textarea
+    id: history
+    attributes:
+      label: Did this work before?
+      description: |
+        If known, give the last working and first affected versions. Mention whether you kept settings,
+        restored a backup or configured from scratch. No factory reset is required to file a report.
+      placeholder: "Worked on 2026.4. First seen after upgrading to 2026.5 with settings retained."
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Relevant logs or screenshots
+      description: |
+        A short syslog excerpt around the event is usually enough. For build failures, include the first
+        error and nearby lines. Check text and screenshots for secrets and personal data before posting.

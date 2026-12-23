@@ -254,6 +254,9 @@ list:
 
 		/* lanX */
 		if (in_arr(k, chk_lan_vars, ASIZE(chk_lan_vars), 1)) { /* check needed prefixes */
+			if (strcmp(k, "lan_invert") == 0 && LAN_INVERT_FIXED())
+				web_puts("\t'lan_invert_fixed': 1,\n");
+
 			if (in_arr(k, skip_lan_vars, ASIZE(skip_lan_vars), 0)) /* do not display these vars for other lans */
 				continue;
 

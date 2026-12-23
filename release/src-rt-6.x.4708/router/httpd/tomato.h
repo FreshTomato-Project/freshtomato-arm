@@ -33,6 +33,13 @@
 // #define BLACKHOLE		/* for testing */
 
 
+/* WNR3500L v1 has fixed VLAN columns for LAN PHYs 4, 3, 2, 1. */
+#ifndef TCONFIG_BCMARM
+#define LAN_INVERT_FIXED() (get_model() == MODEL_WNR3500L)
+#else
+#define LAN_INVERT_FIXED() 0
+#endif
+
 extern int rboot;
 
 extern void exec_service(const char *action);

@@ -686,7 +686,7 @@ void asp_etherstates(int argc, char **argv)
 	pclose(f);
 
 	/* check if we need to invert port order */
-	if (nvram_get_int("lan_invert") == 1) {
+	if (LAN_INVERT_FIXED() || nvram_get_int("lan_invert") == 1) {
 #ifdef TCONFIG_EXTSW
 		/* for extended switch: sort ports 0-3 in reverse, then add port 5 */
 

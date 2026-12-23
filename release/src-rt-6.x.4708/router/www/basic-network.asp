@@ -487,7 +487,7 @@ function verifyFields(focused, quiet) {
 
 	n = E('_f_lan_state').checked;
 	E('_f_lan_desc').disabled = !n;
-	E('_f_lan_invert').disabled = !n;
+	E('_f_lan_invert').disabled = !n || (nvram.lan_invert_fixed == 1);
 
 	var mwan = E('_mwan_num');
 	if (mwan.options[(mwan.selectedIndex)].disabled)
@@ -1794,7 +1794,10 @@ function save() {
 
 	fom.lan_state.value = fom.f_lan_state.checked ? 1 : 0;
 	fom.lan_desc.value = fom.f_lan_desc.checked ? 1 : 0;
-	fom.lan_invert.value = fom.f_lan_invert.checked ? 1 : 0;
+	if (nvram.lan_invert_fixed)
+		fom.lan_invert.disabled = true;
+	else
+		fom.lan_invert.value = fom.f_lan_invert.checked ? 1 : 0;
 /* BSD-BEGIN */
 	fom.smart_connect_x.value = fom.f_smart_connect_x.checked ? 1 : 0;
 /* BSD-END */
@@ -2216,7 +2219,7 @@ function init() {
 	createFieldTable('', [
 		{ title: 'Enable Ports State', name: 'f_lan_state', type: 'checkbox', value: (nvram.lan_state == 1) },
 		{ title: 'Show Speed Info', indent: 2, name: 'f_lan_desc', type: 'checkbox', value: (nvram.lan_desc == 1) },
-		{ title: 'Invert Ports Order', indent: 2, name: 'f_lan_invert', type: 'checkbox', value: (nvram.lan_invert == 1) }
+		{ title: 'Invert Ports Order', indent: 2, name: 'f_lan_invert', type: 'checkbox', value: (nvram.lan_invert_fixed == 1 || nvram.lan_invert == 1) }
 	]);
 </script>
 </div>

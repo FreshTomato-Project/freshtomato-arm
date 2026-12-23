@@ -1092,7 +1092,7 @@ function save() {
 		fom['lan'+j+'_ifnames'].value = '';
 		var l = nvram['lan'+j+'_ifnames'].split(' ');
 		for (var k = 0 ; k < l.length; ++k) {
-			if (l[k].indexOf('vlan') != -1)
+			if (l[k].indexOf('vlan') != -1 || (/^eth[0-9]+$/.test(l[k]) && wl_ifidx(l[k]) < 0))
 				fom['lan'+j+'_ifnames'].value += l[k]+' ';
 		}
 		fom['lan'+j+'_ifnames'].value = fom['lan'+j+'_ifnames'].value.trim();
@@ -1126,7 +1126,13 @@ REMOVE-END */
 			continue;
 		}
 
-		if (E('_f_wl'+u+'_mode').value != 'sta' && vifs_defined[vif][11]*1 != bridgeNone) {
+		wmode = E('_f_wl'+u+'_mode').value;
+/* BCMWL6-NO-BEGIN */
+		/* Legacy start_lan() configures the client radio from lan_ifnames. */
+		if (wmode == 'sta' && u.indexOf('.') < 0)
+			fom['lan_ifnames'].value = (fom['lan_ifnames'].value+' '+vifs_defined[vif][1]).trim();
+/* BCMWL6-NO-END */
+		if (wmode != 'sta' && vifs_defined[vif][11]*1 != bridgeNone) {
 			var x = (vifs_defined[vif][11] == '0') ? '' : vifs_defined[vif][11].toString();
 			fom['lan'+x+'_ifnames'].value += ' '+vifs_defined[vif][1];
 			fom['lan'+x+'_ifnames'].value = fom['lan'+x+'_ifnames'].value.trim();
@@ -1150,7 +1156,6 @@ REMOVE-END */
 		else
 			E('_wl'+u+'_ifname').value = nvram['wl'+u+'_ifname'] || 'wl'+u;
 
-		wmode = E('_f_wl'+u+'_mode').value;
 		sm2 = E('_wl'+u+'_security_mode').value;
 		wradio = E('_f_wl'+u+'_radio').checked;
 /* RTNPLUS-BEGIN */

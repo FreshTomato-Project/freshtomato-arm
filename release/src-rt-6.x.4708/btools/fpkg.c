@@ -437,12 +437,32 @@ int create_asus(const char *optarg)
 	return 1;
 }
 
+/* Report TRX fit for a flash/CFE pair in MiB/KiB, reserving one erase block for NVRAM. */
+static void report_trx_size(unsigned flash_mib, unsigned cfe_kib, unsigned len)
+{
+	const unsigned eb = 64 * 1024;
+	unsigned limit, delta;
+
+	limit = flash_mib * 1024 * 1024 - cfe_kib * 1024 - eb;
+	printf("  %2uMB, %uK CFE : ", flash_mib, cfe_kib);
+	if (len > limit) {
+		delta = len - limit;
+		printf("OVERSIZED by %u bytes (%.1f KiB)\n", delta, delta / 1024.0);
+	}
+	else if (len == limit)
+		printf("EXACT FIT (0 bytes free)\n");
+	else {
+		delta = limit - len;
+		printf("%u bytes free (%.1f KiB), full erase blocks: %u\n", delta, delta / 1024.0, delta / eb);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	char s[256];
 	char *p, *e;
 	int o;
-	unsigned l, j;
+	unsigned l;
 
 	printf("\n");
 	
@@ -509,29 +529,11 @@ int main(int argc, char **argv)
 		printf("   Images ...... : %u (0x%08x)\n", l , l);
 		printf("   Padding ..... : %d\n", trx_padding);
 
-		printf(" Avail. for jffs :\n");
-
-		/* Reserved: 2 EBs for pmon, 1 EB for nvram. */
-		l = trx->length;
-		if (l < (4 * 1024 * 1024) - (3 * 64 * 1024))
-			j = (4 * 1024 * 1024) - (3 * 64 * 1024) - l;
-		else
-			j = 0;
-		printf("   4MB, 128K CFE : %d EBs + %d\n", j / (64*1024), j % (64*1024));
-
-		/* Reserved: 4 EBs for pmon, 1 EB for nvram. */
-		if (l < (4 * 1024 * 1024) - (5 * 64 * 1024))
-			j = (4 * 1024 * 1024) - (5 * 64 * 1024) - l;
-		else
-			j = 0;
-		printf("   4MB, 256K CFE : %d EBs + %d\n", j / (64*1024), j % (64*1024));
-
-		if (l < (8 * 1024 * 1024) - (5 * 64 * 1024))
-			j = (8 * 1024 * 1024) - (5 * 64 * 1024) - l;
-		else
-			j = 0;
-		printf("   8MB, 256K CFE : %d EBs + %d\n", j / (64*1024), j % (64*1024));
-
+		printf(" TRX size by flash layout (64 KiB EBs, 1 EB for NVRAM):\n");
+		report_trx_size(4, 128, trx->length);
+		report_trx_size(4, 256, trx->length);
+		report_trx_size(8, 256, trx->length);
+		report_trx_size(16, 256, trx->length);
 		printf("            Note : Netgear routers have 6 EBs less available!\n");
 
 		printf(" CRC-32 ........ : %8X\n", trx->crc32);

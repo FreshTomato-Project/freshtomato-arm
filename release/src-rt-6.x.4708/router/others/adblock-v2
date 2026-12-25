@@ -860,6 +860,35 @@ discardProbedBlockfile() {
 	discardFailedBlockfile
 }
 
+# Log the main daemon after a successful restart. Missing stats are harmless.
+dnsmasqStats() {
+	local pid stats rss vsz elapsed bytes lines
+	[ "$LOGL" -ge 4 ] || return 0
+	read -r pid 2>/dev/null < /var/run/dnsmasq.pid || return 0
+	case "$pid" in
+		''|0|*[!0-9]*) return 0 ;;
+	esac
+	stats=$(awk '
+		/^Name:/ { name=$2 }
+		/^VmRSS:/ { rss=$2 }
+		/^VmSize:/ { vsz=$2 }
+		END { if (name=="dnsmasq" && rss!="" && vsz!="") print rss, vsz }
+	' "/proc/$pid/status" 2>/dev/null)
+	[ -n "$stats" ] || return 0
+	rss=${stats% *}
+	vsz=${stats#* }
+	if [ "$LOGL" -ge 6 ]; then
+		elapsed=$(awk -v start="$pr" '{printf "%.2f", $1-start}' /proc/uptime)
+		bytes=$(wc -c < "$FINAL") || return 0
+		lines=$(wc -l < "$FINAL") || return 0
+		logi "Dnsmasq pid=$pid restart_check=${elapsed}s blockfile=${bytes}B lines=$lines VmSize=${vsz}KiB VmRSS=${rss}KiB"
+	fi
+	if [ "$rss" -gt 65536 ]; then
+		logw "Dnsmasq VmRSS=${rss}KiB exceeds 64 MiB. Consider reducing the blockfile size if the router is unstable."
+	fi
+	return 0
+}
+
 safeDnsmasqRestart() {
 	[ "$1" -eq 0 ] && { # Run only for update
 		logi "Checking $FINAL syntax"
@@ -883,6 +912,7 @@ safeDnsmasqRestart() {
 	logi "Invoking safeDnsmasqRestart()"
 	dnsrestart
 	[ "$(countdownDnsmasq)" -eq 0 ] && {
+		dnsmasqStats
 		logi "safeDnsmasqRestart() completed smoothly with $FINAL = $(wc -l < "$FINAL"|number) lines in $(wc -c < "$FINAL"|number) Bytes."
 		return 0
 	}
@@ -925,6 +955,7 @@ safeDnsmasqRestart() {
 
 	dnsrestart
 	[ "$(countdownDnsmasq)" -eq 0 ] && {
+		dnsmasqStats
 		logo "Dnsmasq recovered with the original adblock list on retry. No blockfile trimming was necessary."
 		return 0
 	}
@@ -949,6 +980,7 @@ safeDnsmasqRestart() {
 
 		dnsrestart
 		[ "$(countdownDnsmasq)" -eq 0 ] && {
+			dnsmasqStats
 			FINAL_LINES=$(wc -l < "$FINAL")
 			REMOVED=$((SIZE-FINAL_LINES))
 			# Use awk floating-point arithmetic: BusyBox ash can overflow when

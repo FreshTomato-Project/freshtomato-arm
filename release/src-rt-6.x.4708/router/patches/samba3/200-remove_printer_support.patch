@@ -49,33 +49,6 @@
  	if (argc == 0) {
  		if (c->display_usage) {
  			d_printf(_("Usage:\n"));
---- samba3/source3/smbd/reply.c
-+++ samba3/source3/smbd/reply.c
-@@ -5255,7 +5255,11 @@ void reply_printopen(struct smb_request
- 		return;
- 	}
- 
--	if (!CAN_PRINT(conn)) {
-+
-+#ifdef PRINTER_SUPPORT
-+	if (!CAN_PRINT(conn))
-+#endif
-+	{
- 		reply_nterror(req, NT_STATUS_ACCESS_DENIED);
- 		END_PROFILE(SMBsplopen);
- 		return;
-@@ -5361,7 +5365,10 @@ void reply_printqueue(struct smb_request
- 	   is really quite gross and only worked when there was only
- 	   one printer - I think we should now only accept it if they
- 	   get it right (tridge) */
--	if (!CAN_PRINT(conn)) {
-+#ifdef PRINTER_SUPPORT
-+	if (!CAN_PRINT(conn))
-+#endif
-+	{
- 		reply_nterror(req, NT_STATUS_ACCESS_DENIED);
- 		END_PROFILE(SMBsplretq);
- 		return;
 --- samba3/source3/smbd/lanman.c
 +++ samba3/source3/smbd/lanman.c
 @@ -784,6 +784,10 @@ static bool api_DosPrintQGetInfo(struct

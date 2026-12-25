@@ -1,0 +1,55 @@
+--- dropbear/localoptions.h
++++ dropbear/localoptions.h
+@@ -0,0 +1,40 @@
++/* Override SSH 2.0 ident */
++#define LOCAL_IDENT "SSH-2.0-dropbear"
++
++#define DROPBEAR_X11FWD 0
++#define INETD_MODE 0
++#define DROPBEAR_CLI_LOCALTCPFWD 0
++#define DROPBEAR_CLI_REMOTETCPFWD 0
++
++#ifndef NO_OPTSIZE
++
++#define DROPBEAR_SFTPSERVER 0
++#define DROPBEAR_SVR_LOCALTCPFWD 0
++#define DROPBEAR_SVR_REMOTETCPFWD 0
++#define DROPBEAR_SVR_AGENTFWD 0
++#define DROPBEAR_CLI_AGENTFWD 0
++
++/* encryption/hostkey/public-key algo (only RSA, AES128) */
++#define DROPBEAR_ECDSA 0
++#define DROPBEAR_ED25519 0
++#define DROPBEAR_SK_KEYS 0
++#define DROPBEAR_CHACHA20POLY1305 0
++
++#else /* NO_OPTSIZE */
++
++#define XAUTH_COMMAND "/opt/X11R6/X11/xauth -q"
++#define SFTPSERVER_PATH "/opt/libexec/sftp-server"
++
++#endif /* NO_OPTSIZE */
++
++/* post-quantum kex */
++#define DROPBEAR_SNTRUP761 0
++#define DROPBEAR_MLKEM768 0
++
++#define DEFAULT_PATH "/bin:/usr/bin:/sbin:/usr/sbin:/opt/bin:/opt/sbin:/opt/usr/bin:/opt/usr/sbin"
++#define DEFAULT_ROOT_PATH "/bin:/usr/bin:/sbin:/usr/sbin:/opt/bin:/opt/sbin:/opt/usr/bin:/opt/usr/sbin"
++
++#define MAX_UNAUTH_PER_IP 2  /* default 5 */
++#define MAX_UNAUTH_CLIENTS 5 /* default 30 */
++#define MAX_AUTH_TRIES 2     /* default 10 */
++#define AUTH_TIMEOUT 60      /* default 300 */
+--- dropbear/src/sysoptions.h
++++ dropbear/src/sysoptions.h
+@@ -11,7 +11,9 @@
+ #ifndef IDENT_VERSION_PART
+ #define IDENT_VERSION_PART "_" DROPBEAR_VERSION
+ #endif
++#ifndef LOCAL_IDENT
+ #define LOCAL_IDENT "SSH-2.0-dropbear" IDENT_VERSION_PART
++#endif
+ #define PROGNAME "dropbear"
+ 
+ #ifndef DROPBEAR_CLIENT

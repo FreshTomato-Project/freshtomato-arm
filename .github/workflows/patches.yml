@@ -11,11 +11,13 @@ on:
   push:
     branches: [arm-master, mips-master, mips-RT-AC]
     paths:
+      - 'release/*/router/patches/series.mk'
       - 'release/*/router/patches/*/*.patch'
       - '.github/workflows/patches.yml'
       - 'tools/ci/check-patches.py'
   pull_request:
     paths:
+      - 'release/*/router/patches/series.mk'
       - 'release/*/router/patches/*/*.patch'
       - '.github/workflows/patches.yml'
       - 'tools/ci/check-patches.py'
@@ -35,6 +37,7 @@ jobs:
           sparse-checkout: |
             /tools/ci/check-patches.py
             /release/src*/router/Makefile
+            /release/src*/router/patches/series.mk
       - name: Select packages and check patch series
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

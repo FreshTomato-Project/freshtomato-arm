@@ -1,0 +1,2536 @@
+Remaining differences from the original MIPS 101-tomato-specific.patch
+after applying the shared Samba series. Keep this last. Includes the
+legacy top-level Makefile and generated NDR files for source parity.
+
+diff --git samba3/Makefile samba3/Makefile
+new file mode 100644
+index 0000000..8a08f44
+--- /dev/null
++++ samba3/Makefile
+@@ -0,0 +1,188 @@
++include ../common.mak
++
++#srcdir=source
++srcdir=source3
++
++export PARALLEL_BUILD := -j`grep -c '^processor' /proc/cpuinfo`
++
++SMBCFLAGS = $(EXTRACFLAGS) $(CFLAG_OPTIMIZE) -ffunction-sections -fdata-sections $(OPTSIZE_FLAG) $(if $(or $(TCONFIG_BCMARM),$(TCONFIG_NGINX)),-I$(TOP)/libiconv/staged/usr/include,) -I$(TOP)/zlib/staged/usr/include
++SMBLDFLAGS = -ffunction-sections -fdata-sections -Wl,--gc-sections $(if $(or $(TCONFIG_BCMARM),$(TCONFIG_NGINX)),-L$(TOP)/libiconv/staged/usr/lib,) -L$(TOP)/zlib/staged/usr/lib
++
++SMB_USE_MULTICALL=1
++
++ifeq ($(TCONFIG_BCMARM), y)
++SMBCFLAGS += -DBCMARM
++SMBLDFLAGS += -lgcc_s
++endif
++
++SMBLDFLAGS += -ldl -lpthread
++
++ifneq ($(CONFIG_LINUX26),y)
++SMBCFLAGS += -DMAX_DEBUG_LEVEL="-1"
++endif
++
++ifeq ($(TCONFIG_BCMARM),y)
++HOST = arm
++else
++HOST = mips
++endif
++
++all: .conf apps
++
++apps: .conf
++	mkdir -p $(srcdir)/bin
++	$(MAKE) -C $(srcdir) all $(PARALLEL_BUILD)
++
++.conf:
++	cd $(srcdir) && \
++	ac_cv_lib_resolv_dn_expand=no \
++	ac_cv_lib_resolv__dn_expand=no \
++	ac_cv_lib_resolv___dn_expand=no \
++	ac_cv_func_prctl=no \
++	ac_cv_file__proc_sys_kernel_core_pattern=yes \
++	SMB_BUILD_CC_NEGATIVE_ENUM_VALUES=yes \
++	linux_getgrouplist_ok=no \
++	samba_cv_fpie=no \
++	samba_cv_have_longlong=yes \
++	samba_cv_HAVE_INO64_T=yes \
++	samba_cv_HAVE_OFF64_T=yes \
++	samba_cv_HAVE_STRUCT_FLOCK64=yes \
++	samba_cv_SIZEOF_OFF_T=yes \
++	samba_cv_HAVE_MMAP=yes \
++	samba_cv_HAVE_FTRUNCATE_EXTEND=yes \
++	samba_cv_REPLACE_READDIR=no \
++	samba_cv_HAVE_BROKEN_LINUX_SENDFILE=no \
++	$(if $(TCONFIG_BCMARM),samba_cv_HAVE_SENDFILE=yes,samba_cv_HAVE_SENDFILE=no) \
++	samba_cv_HAVE_WRFILE_KEYTAB=yes \
++	samba_cv_HAVE_KERNEL_OPLOCKS_LINUX=yes \
++	samba_cv_HAVE_IFACE_IFCONF=yes \
++	samba_cv_have_setresgid=yes \
++	samba_cv_have_setresuid=yes \
++	samba_cv_USE_SETRESUID=yes \
++	samba_cv_USE_SETREUID=yes \
++	samba_cv_HAVE_GETTIMEOFDAY_TZ=yes \
++	samba_cv_REALPATH_TAKES_NULL=yes \
++	samba_cv_HAVE_FCNTL_LOCK=yes \
++	samba_cv_HAVE_SECURE_MKSTEMP=yes \
++	samba_cv_HAVE_NATIVE_ICONV=no \
++	samba_cv_HAVE_BROKEN_FCNTL64_LOCKS=no \
++	samba_cv_HAVE_BROKEN_GETGROUPS=no \
++	samba_cv_HAVE_BROKEN_READDIR_NAME=no \
++	samba_cv_HAVE_C99_VSNPRINTF=yes \
++	samba_cv_HAVE_DEV64_T=no \
++	samba_cv_HAVE_DEVICE_MAJOR_FN=yes \
++	samba_cv_HAVE_DEVICE_MINOR_FN=yes \
++	samba_cv_HAVE_IFACE_AIX=no \
++	samba_cv_HAVE_KERNEL_CHANGE_NOTIFY=yes \
++	samba_cv_HAVE_KERNEL_SHARE_MODES=yes \
++	samba_cv_HAVE_MAKEDEV=yes \
++	samba_cv_HAVE_TRUNCATED_SALT=no \
++	samba_cv_HAVE_UNSIGNED_CHAR=no \
++	samba_cv_HAVE_WORKING_AF_LOCAL=yes \
++	samba_cv_HAVE_Werror=yes \
++	samba_cv_REPLACE_INET_NTOA=no \
++	samba_cv_SIZEOF_DEV_T=yes \
++	samba_cv_SIZEOF_INO_T=yes \
++	samba_cv_SIZEOF_TIME_T=no \
++	samba_cv_CC_NEGATIVE_ENUM_VALUES=yes \
++	CPPFLAGS="-DNDEBUG -DSHMEM_SIZE=524288 -Dfcntl=fcntl64 -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE=1 -D_LARGEFILE64_SOURCE=1 -D_LARGE_FILES=1" \
++	CFLAGS="$(SMBCFLAGS)" LDFLAGS="$(SMBLDFLAGS)" CC=$(CC) LD=$(LD) AR=$(AR) RANLIB=$(RANLIB) \
++	$(CONFIGURE) \
++		--prefix=/usr \
++		--bindir=/usr/bin \
++		--sbindir=/usr/sbin \
++		--libdir=/etc \
++		--localstatedir=/var \
++		--host=$(HOST)-linux \
++		$(if $(or $(TCONFIG_BCMARM),$(TCONFIG_NGINX)),--with-libiconv=$(TOP)/libiconv/staged/usr,) \
++		--with-configdir=/etc/samba \
++		--with-rootsbindir=/usr/sbin \
++		--with-piddir=/var/run/samba \
++		--with-privatedir=/etc/samba \
++		--with-lockdir=/var/lock \
++		--with-syslog \
++		--with-included-popt=no \
++		--with-krb5=no \
++		--with-shared-modules=MODULES \
++		--with-included-iniparser \
++		--with-logfilebase=/var/log \
++		--with-nmbdsocketdir=/var/nmbd \
++		$(if $(TCONFIG_BCMARM),--with-sendfile-support,) \
++		--disable-avahi \
++		--disable-swat \
++		--disable-shared-libs \
++		--disable-static \
++		--disable-cups \
++		--disable-iprint \
++		--disable-pie \
++		--disable-fam \
++		--disable-dmalloc \
++		--disable-krb5developer \
++		--disable-developer \
++		--disable-debug \
++		--enable-largefile \
++		$(if $(TCONFIG_BCMARM),--with-codepagedir=/usr/share/samba/codepages,) \
++		--without-ads \
++		--without-krb5 \
++		--without-pam \
++		--without-libtdb \
++		--without-libnetapi \
++		--without-libsmbsharemodes \
++		--without-acl-support \
++		--without-ldap \
++		--without-cluster-support \
++		--without-utmp \
++		--without-winbind \
++		--without-quotas \
++		--without-libtalloc \
++		--without-libtevent \
++		--without-sys-quotas \
++		--without-dnsupdate
++	touch .conf
++	mkdir -p $(srcdir)/bin
++
++clean:
++	-$(MAKE) -C $(srcdir) distclean
++	@rm -f auth/*.o
++	@rm -f .conf
++
++distclean: clean
++	@find $(srcdir) -name config.h | xargs rm -f
++	@find $(srcdir) -name Makefile | xargs rm -f
++	@find $(srcdir) -name config.status | xargs rm -f
++	@find $(srcdir) -name config.cache | xargs rm -f
++
++install: all
++	@install -d $(INSTALLDIR)/usr/bin/
++	@install -d $(INSTALLDIR)/usr/sbin/
++	@install -d $(INSTALLDIR)/usr/lib/
++ifeq ($(SMB_USE_MULTICALL), 1)
++	@install -D $(srcdir)/bin/samba_multicall $(INSTALLDIR)/usr/bin/samba_multicall
++	@ln -sf ../bin/samba_multicall $(INSTALLDIR)/usr/sbin/smbd
++	@ln -sf ../bin/samba_multicall $(INSTALLDIR)/usr/sbin/nmbd
++	@ln -sf samba_multicall $(INSTALLDIR)/usr/bin/smbpasswd
++else
++	@install -D $(srcdir)/bin/smbd $(INSTALLDIR)/usr/sbin/smbd
++	@install -D $(srcdir)/bin/nmbd $(INSTALLDIR)/usr/sbin/nmbd
++	@install -D $(srcdir)/bin/smbpasswd $(INSTALLDIR)/usr/bin/smbpasswd
++endif
++ifeq ($(TCONFIG_BCMARM),y)
++	install -D codepages/lowcase.dat $(INSTALLDIR)/usr/share/samba/codepages/lowcase.dat
++	install -D codepages/upcase.dat $(INSTALLDIR)/usr/share/samba/codepages/upcase.dat
++endif
++
++#	@install -D $(srcdir)/bin/libsmbclient.so.0 $(INSTALLDIR)/usr/lib/libsmbclient.so.0
++#	@ln -sf libsmbclient.so.0 $(INSTALLDIR)/usr/lib/libsmbclient.so
++#	@install -D $(srcdir)/bin/libbigballofmud.so $(INSTALLDIR)/usr/lib/libbigballofmud.so
++###############################Charles Modify##########	
++
++ifeq ($(SMB_USE_MULTICALL), 1)
++	$(STRIP) -s $(INSTALLDIR)/usr/bin/samba_multicall
++else
++	$(STRIP) -s $(INSTALLDIR)/usr/sbin/smbd
++	$(STRIP) -s $(INSTALLDIR)/usr/sbin/nmbd
++	$(STRIP) -s $(INSTALLDIR)/usr/bin/smbpasswd
++endif
++#	$(STRIP) -s $(INSTALLDIR)/usr/lib/libsmbclient.so.0
++	# do not strip shared library, it will be optimized by libfoo.pl
++	# $(STRIP) -s $(INSTALLDIR)/usr/lib/libbigballofmud.so
+diff --git samba3/lib/replace/system/network.h samba3/lib/replace/system/network.h
+index a4e6a7e..f7c1bcf 100644
+--- samba3/lib/replace/system/network.h
++++ samba3/lib/replace/system/network.h
+@@ -331,6 +331,8 @@ typedef unsigned short int sa_family_t;
+      * which might return 512 or bigger
+      */
+ #   define IOV_MAX 512
++#  else
++#   error IOV_MAX and UIO_MAXIOV undefined
+ #  endif
+ # endif
+ #endif
+diff --git samba3/librpc/ndr/libndr.h samba3/librpc/ndr/libndr.h
+index 62e6156..7414282 100644
+--- samba3/librpc/ndr/libndr.h
++++ samba3/librpc/ndr/libndr.h
+@@ -662,5 +662,6 @@ _PUBLIC_ enum ndr_err_code ndr_push_enum_uint32(struct ndr_push *ndr, int ndr_fl
+ _PUBLIC_ enum ndr_err_code ndr_push_enum_uint1632(struct ndr_push *ndr, int ndr_flags, uint16_t v);
+ 
+ _PUBLIC_ void ndr_print_bool(struct ndr_print *ndr, const char *name, const bool b);
++_PUBLIC_ void ndr_print_disabled(struct ndr_print *ndr, const char *name, int flags, void *r);
+ 
+ #endif /* __LIBNDR_H__ */
+diff --git samba3/source3/Makefile.in samba3/source3/Makefile.in
+index c2928ff..91d76cc 100644
+--- samba3/source3/Makefile.in
++++ samba3/source3/Makefile.in
+@@ -63,18 +63,18 @@ PIDL_ARGS=@PIDL_ARGS@
+ TERMLDFLAGS=@TERMLDFLAGS@
+ TERMLIBS=@TERMLIBS@
+ PRINT_LIBS=@PRINT_LIBS@
+-ZLIB_LIBS=@ZLIB_LIBS@
++ZLIB_LIBS=@ZLIB_LIBS@ -ldl
+ AUTH_LIBS=@AUTH_LIBS@
+ ACL_LIBS=@ACL_LIBS@
+ PASSDB_LIBS=@PASSDB_LIBS@
+ IDMAP_LIBS=@IDMAP_LIBS@
+ KRB5LIBS=@KRB5_LIBS@
+ LDAP_LIBS=@LDAP_LIBS@
+-NSCD_LIBS=@NSCD_LIBS@
++NSCD_LIBS=@NSCD_LIBS@ -ldl
+ UUID_LIBS=@UUID_LIBS@
+ LIBWBCLIENT=@LIBWBCLIENT_STATIC@ @LIBWBCLIENT_SHARED@
+ LIBWBCLIENT_LIBS=@LIBWBCLIENT_STATIC@
+-PTHREAD_LDFLAGS=@PTHREAD_LDFLAGS@
++PTHREAD_LDFLAGS=@PTHREAD_LDFLAGS@ -ldl
+ PTHREAD_CFLAGS=@PTHREAD_CFLAGS@
+ DNSSD_LIBS=@DNSSD_LIBS@
+ AVAHI_LIBS=@AVAHI_LIBS@
+@@ -3520,7 +3520,7 @@ clean:: cleanlibs
+ 	-rm -f smbd/build_options.c
+ 	-rm -f $(PRECOMPILED_HEADER)
+ 	-rm -f core */*~ *~ \
+-		*/*.o */*/*.o */*/*/*.o */*/*/*/*.o \
++		*.o */*.o */*/*.o */*/*/*.o */*/*/*/*.o \
+ 		../testsuite/*/*.o \
+ 		../nsswitch/*.o ../nsswitch/*/*.o ../nsswitch/*/*/*.o ../nsswitch/*.@SHLIBEXT@ \
+ 		../client/*.o \
+diff --git samba3/source3/auth/auth_util.c samba3/source3/auth/auth_util.c
+index 98bbbef..1199c1c 100644
+--- samba3/source3/auth/auth_util.c
++++ samba3/source3/auth/auth_util.c
+@@ -1123,7 +1123,7 @@ static NTSTATUS check_account(TALLOC_CTX *mem_ctx, const char *domain,
+ 				"%s%c%s",
+ 				domain,
+ 				*lp_winbind_separator(),
+-				lower_username);
++				username);
+ 	if (!orig_dom_user) {
+ 		return NT_STATUS_NO_MEMORY;
+ 	}
+diff --git samba3/source3/librpc/gen_ndr/dcerpc.h samba3/source3/librpc/gen_ndr/dcerpc.h
+index dab23ee..6de050d 100644
+--- samba3/source3/librpc/gen_ndr/dcerpc.h
++++ samba3/source3/librpc/gen_ndr/dcerpc.h
+@@ -30,14 +30,8 @@ extern const uint8_t DCERPC_SEC_VT_MAGIC[8];
+ #define DCERPC_FAULT_TODO	( 0x00000042 )
+ #define DCERPC_AUTH_LEVEL_DEFAULT	( DCERPC_AUTH_LEVEL_CONNECT )
+ #define DCERPC_AUTH_TRAILER_LENGTH	( 8 )
+-#define DCERPC_PFC_FLAG_FIRST	( 0x01 )
+-#define DCERPC_PFC_FLAG_LAST	( 0x02 )
+-#define DCERPC_PFC_FLAG_PENDING_CANCEL	( 0x04 )
+-#define DCERPC_PFC_FLAG_SUPPORT_HEADER_SIGN	( DCERPC_PFC_FLAG_PENDING_CANCEL )
+-#define DCERPC_PFC_FLAG_CONC_MPX	( 0x10 )
+-#define DCERPC_PFC_FLAG_DID_NOT_EXECUTE	( 0x20 )
+-#define DCERPC_PFC_FLAG_MAYBE	( 0x40 )
+-#define DCERPC_PFC_FLAG_OBJECT_UUID	( 0x80 )
++#define DCERPC_PFC_FLAG_PENDING_CANCEL	( DCERPC_PFC_FLAG_PENDING_CANCEL_OR_HDR_SIGNING )
++#define DCERPC_PFC_FLAG_SUPPORT_HEADER_SIGN	( DCERPC_PFC_FLAG_PENDING_CANCEL_OR_HDR_SIGNING )
+ #define DCERPC_PFC_OFFSET	( 3 )
+ #define DCERPC_DREP_OFFSET	( 4 )
+ #define DCERPC_FRAG_LEN_OFFSET	( 8 )
+diff --git samba3/source3/librpc/gen_ndr/libnet_join.h samba3/source3/librpc/gen_ndr/libnet_join.h
+index c070bd5..9122cf3 100644
+--- samba3/source3/librpc/gen_ndr/libnet_join.h
++++ samba3/source3/librpc/gen_ndr/libnet_join.h
+@@ -68,7 +68,7 @@ struct libnet_UnjoinCtx {
+ 		struct ads_struct *ads;/* [unique] */
+ 		uint8_t debug;
+ 		uint8_t use_kerberos;
+-		struct messaging_context *msg_ctx;/* [ref,noprint] */
++		struct messaging_context *msg_ctx;/* [noprint,ref] */
+ 	} in;
+ 
+ 	struct {
+diff --git samba3/source3/librpc/gen_ndr/libnetapi.h samba3/source3/librpc/gen_ndr/libnetapi.h
+index a553c01..fd47ba3 100644
+--- samba3/source3/librpc/gen_ndr/libnetapi.h
++++ samba3/source3/librpc/gen_ndr/libnetapi.h
+@@ -1706,7 +1706,7 @@ struct NetQueryDisplayInformation {
+ 
+ 	struct {
+ 		uint32_t *entries_read;/* [ref] */
+-		void **buffer;/* [ref,noprint] */
++		void **buffer;/* [noprint,ref] */
+ 		enum NET_API_STATUS result;
+ 	} out;
+ 
+diff --git samba3/source3/librpc/gen_ndr/ndr_dcerpc.c samba3/source3/librpc/gen_ndr/ndr_dcerpc.c
+index e3ec5b8..039ff58 100644
+--- samba3/source3/librpc/gen_ndr/ndr_dcerpc.c
++++ samba3/source3/librpc/gen_ndr/ndr_dcerpc.c
+@@ -3025,6 +3025,34 @@ _PUBLIC_ void ndr_print_dcerpc_payload(struct ndr_print *ndr, const char *name,
+ 	}
+ }
+ 
++static enum ndr_err_code ndr_push_dcerpc_pfc_flags(struct ndr_push *ndr, int ndr_flags, uint8_t r)
++{
++	NDR_CHECK(ndr_push_uint8(ndr, NDR_SCALARS, r));
++	return NDR_ERR_SUCCESS;
++}
++
++static enum ndr_err_code ndr_pull_dcerpc_pfc_flags(struct ndr_pull *ndr, int ndr_flags, uint8_t *r)
++{
++	uint8_t v;
++	NDR_CHECK(ndr_pull_uint8(ndr, NDR_SCALARS, &v));
++	*r = v;
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_pfc_flags(struct ndr_print *ndr, const char *name, uint8_t r)
++{
++	ndr_print_uint8(ndr, name, r);
++	ndr->depth++;
++	ndr_print_bitmap_flag(ndr, sizeof(uint8_t), "DCERPC_PFC_FLAG_FIRST", DCERPC_PFC_FLAG_FIRST, r);
++	ndr_print_bitmap_flag(ndr, sizeof(uint8_t), "DCERPC_PFC_FLAG_LAST", DCERPC_PFC_FLAG_LAST, r);
++	ndr_print_bitmap_flag(ndr, sizeof(uint8_t), "DCERPC_PFC_FLAG_PENDING_CANCEL_OR_HDR_SIGNING", DCERPC_PFC_FLAG_PENDING_CANCEL_OR_HDR_SIGNING, r);
++	ndr_print_bitmap_flag(ndr, sizeof(uint8_t), "DCERPC_PFC_FLAG_CONC_MPX", DCERPC_PFC_FLAG_CONC_MPX, r);
++	ndr_print_bitmap_flag(ndr, sizeof(uint8_t), "DCERPC_PFC_FLAG_DID_NOT_EXECUTE", DCERPC_PFC_FLAG_DID_NOT_EXECUTE, r);
++	ndr_print_bitmap_flag(ndr, sizeof(uint8_t), "DCERPC_PFC_FLAG_MAYBE", DCERPC_PFC_FLAG_MAYBE, r);
++	ndr_print_bitmap_flag(ndr, sizeof(uint8_t), "DCERPC_PFC_FLAG_OBJECT_UUID", DCERPC_PFC_FLAG_OBJECT_UUID, r);
++	ndr->depth--;
++}
++
+ _PUBLIC_ enum ndr_err_code ndr_push_ncacn_packet(struct ndr_push *ndr, int ndr_flags, const struct ncacn_packet *r)
+ {
+ 	if (ndr_flags & NDR_SCALARS) {
+@@ -3032,7 +3060,7 @@ _PUBLIC_ enum ndr_err_code ndr_push_ncacn_packet(struct ndr_push *ndr, int ndr_f
+ 		NDR_CHECK(ndr_push_uint8(ndr, NDR_SCALARS, r->rpc_vers));
+ 		NDR_CHECK(ndr_push_uint8(ndr, NDR_SCALARS, r->rpc_vers_minor));
+ 		NDR_CHECK(ndr_push_dcerpc_pkt_type(ndr, NDR_SCALARS, r->ptype));
+-		NDR_CHECK(ndr_push_uint8(ndr, NDR_SCALARS, r->pfc_flags));
++		NDR_CHECK(ndr_push_dcerpc_pfc_flags(ndr, NDR_SCALARS, r->pfc_flags));
+ 		NDR_CHECK(ndr_push_array_uint8(ndr, NDR_SCALARS, r->drep, 4));
+ 		NDR_CHECK(ndr_push_uint16(ndr, NDR_SCALARS, r->frag_length));
+ 		NDR_CHECK(ndr_push_uint16(ndr, NDR_SCALARS, r->auth_length));
+@@ -3055,7 +3083,7 @@ _PUBLIC_ enum ndr_err_code ndr_pull_ncacn_packet(struct ndr_pull *ndr, int ndr_f
+ 		NDR_CHECK(ndr_pull_uint8(ndr, NDR_SCALARS, &r->rpc_vers));
+ 		NDR_CHECK(ndr_pull_uint8(ndr, NDR_SCALARS, &r->rpc_vers_minor));
+ 		NDR_CHECK(ndr_pull_dcerpc_pkt_type(ndr, NDR_SCALARS, &r->ptype));
+-		NDR_CHECK(ndr_pull_uint8(ndr, NDR_SCALARS, &r->pfc_flags));
++		NDR_CHECK(ndr_pull_dcerpc_pfc_flags(ndr, NDR_SCALARS, &r->pfc_flags));
+ 		size_drep_0 = 4;
+ 		NDR_CHECK(ndr_pull_array_uint8(ndr, NDR_SCALARS, r->drep, size_drep_0));
+ 		NDR_CHECK(ndr_pull_uint16(ndr, NDR_SCALARS, &r->frag_length));
+@@ -3079,7 +3107,7 @@ _PUBLIC_ void ndr_print_ncacn_packet(struct ndr_print *ndr, const char *name, co
+ 	ndr_print_uint8(ndr, "rpc_vers", r->rpc_vers);
+ 	ndr_print_uint8(ndr, "rpc_vers_minor", r->rpc_vers_minor);
+ 	ndr_print_dcerpc_pkt_type(ndr, "ptype", r->ptype);
+-	ndr_print_uint8(ndr, "pfc_flags", r->pfc_flags);
++	ndr_print_dcerpc_pfc_flags(ndr, "pfc_flags", r->pfc_flags);
+ 	ndr_print_array_uint8(ndr, "drep", r->drep, 4);
+ 	ndr_print_uint16(ndr, "frag_length", r->frag_length);
+ 	ndr_print_uint16(ndr, "auth_length", r->auth_length);
+@@ -3186,3 +3214,417 @@ _PUBLIC_ void ndr_print_ncadg_packet(struct ndr_print *ndr, const char *name, co
+ 	ndr->depth--;
+ }
+ 
++static enum ndr_err_code ndr_push_dcerpc_sec_vt_command(struct ndr_push *ndr, int ndr_flags, uint16_t r)
++{
++	NDR_CHECK(ndr_push_uint16(ndr, NDR_SCALARS, r));
++	return NDR_ERR_SUCCESS;
++}
++
++static enum ndr_err_code ndr_pull_dcerpc_sec_vt_command(struct ndr_pull *ndr, int ndr_flags, uint16_t *r)
++{
++	uint16_t v;
++	NDR_CHECK(ndr_pull_uint16(ndr, NDR_SCALARS, &v));
++	*r = v;
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_sec_vt_command(struct ndr_print *ndr, const char *name, uint16_t r)
++{
++	ndr_print_uint16(ndr, name, r);
++	ndr->depth++;
++	ndr_print_bitmap_flag(ndr, sizeof(uint16_t), "DCERPC_SEC_VT_COMMAND_ENUM", DCERPC_SEC_VT_COMMAND_ENUM, r);
++	ndr_print_bitmap_flag(ndr, sizeof(uint16_t), "DCERPC_SEC_VT_COMMAND_END", DCERPC_SEC_VT_COMMAND_END, r);
++	ndr_print_bitmap_flag(ndr, sizeof(uint16_t), "DCERPC_SEC_VT_MUST_PROCESS", DCERPC_SEC_VT_MUST_PROCESS, r);
++	ndr->depth--;
++}
++
++static enum ndr_err_code ndr_push_dcerpc_sec_vt_bitmask1(struct ndr_push *ndr, int ndr_flags, uint32_t r)
++{
++	NDR_CHECK(ndr_push_uint32(ndr, NDR_SCALARS, r));
++	return NDR_ERR_SUCCESS;
++}
++
++static enum ndr_err_code ndr_pull_dcerpc_sec_vt_bitmask1(struct ndr_pull *ndr, int ndr_flags, uint32_t *r)
++{
++	uint32_t v;
++	NDR_CHECK(ndr_pull_uint32(ndr, NDR_SCALARS, &v));
++	*r = v;
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_sec_vt_bitmask1(struct ndr_print *ndr, const char *name, uint32_t r)
++{
++	ndr_print_uint32(ndr, name, r);
++	ndr->depth++;
++	ndr_print_bitmap_flag(ndr, sizeof(uint32_t), "DCERPC_SEC_VT_CLIENT_SUPPORTS_HEADER_SIGNING", DCERPC_SEC_VT_CLIENT_SUPPORTS_HEADER_SIGNING, r);
++	ndr->depth--;
++}
++
++static enum ndr_err_code ndr_push_dcerpc_sec_vt_pcontext(struct ndr_push *ndr, int ndr_flags, const struct dcerpc_sec_vt_pcontext *r)
++{
++	if (ndr_flags & NDR_SCALARS) {
++		NDR_CHECK(ndr_push_align(ndr, 4));
++		NDR_CHECK(ndr_push_ndr_syntax_id(ndr, NDR_SCALARS, &r->abstract_syntax));
++		NDR_CHECK(ndr_push_ndr_syntax_id(ndr, NDR_SCALARS, &r->transfer_syntax));
++		NDR_CHECK(ndr_push_trailer_align(ndr, 4));
++	}
++	if (ndr_flags & NDR_BUFFERS) {
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++static enum ndr_err_code ndr_pull_dcerpc_sec_vt_pcontext(struct ndr_pull *ndr, int ndr_flags, struct dcerpc_sec_vt_pcontext *r)
++{
++	if (ndr_flags & NDR_SCALARS) {
++		NDR_CHECK(ndr_pull_align(ndr, 4));
++		NDR_CHECK(ndr_pull_ndr_syntax_id(ndr, NDR_SCALARS, &r->abstract_syntax));
++		NDR_CHECK(ndr_pull_ndr_syntax_id(ndr, NDR_SCALARS, &r->transfer_syntax));
++		NDR_CHECK(ndr_pull_trailer_align(ndr, 4));
++	}
++	if (ndr_flags & NDR_BUFFERS) {
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_sec_vt_pcontext(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_vt_pcontext *r)
++{
++	ndr_print_struct(ndr, name, "dcerpc_sec_vt_pcontext");
++	if (r == NULL) { ndr_print_null(ndr); return; }
++	ndr->depth++;
++	ndr_print_ndr_syntax_id(ndr, "abstract_syntax", &r->abstract_syntax);
++	ndr_print_ndr_syntax_id(ndr, "transfer_syntax", &r->transfer_syntax);
++	ndr->depth--;
++}
++
++static enum ndr_err_code ndr_push_dcerpc_sec_vt_header2(struct ndr_push *ndr, int ndr_flags, const struct dcerpc_sec_vt_header2 *r)
++{
++	if (ndr_flags & NDR_SCALARS) {
++		NDR_CHECK(ndr_push_align(ndr, 4));
++		NDR_CHECK(ndr_push_dcerpc_pkt_type(ndr, NDR_SCALARS, r->ptype));
++		NDR_CHECK(ndr_push_uint8(ndr, NDR_SCALARS, 0));
++		NDR_CHECK(ndr_push_uint16(ndr, NDR_SCALARS, 0));
++		NDR_CHECK(ndr_push_array_uint8(ndr, NDR_SCALARS, r->drep, 4));
++		NDR_CHECK(ndr_push_uint32(ndr, NDR_SCALARS, r->call_id));
++		NDR_CHECK(ndr_push_uint16(ndr, NDR_SCALARS, r->context_id));
++		NDR_CHECK(ndr_push_uint16(ndr, NDR_SCALARS, r->opnum));
++		NDR_CHECK(ndr_push_trailer_align(ndr, 4));
++	}
++	if (ndr_flags & NDR_BUFFERS) {
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++static enum ndr_err_code ndr_pull_dcerpc_sec_vt_header2(struct ndr_pull *ndr, int ndr_flags, struct dcerpc_sec_vt_header2 *r)
++{
++	uint32_t size_drep_0 = 0;
++	if (ndr_flags & NDR_SCALARS) {
++		NDR_CHECK(ndr_pull_align(ndr, 4));
++		NDR_CHECK(ndr_pull_dcerpc_pkt_type(ndr, NDR_SCALARS, &r->ptype));
++		NDR_CHECK(ndr_pull_uint8(ndr, NDR_SCALARS, &r->reserved1));
++		NDR_CHECK(ndr_pull_uint16(ndr, NDR_SCALARS, &r->reserved2));
++		size_drep_0 = 4;
++		NDR_CHECK(ndr_pull_array_uint8(ndr, NDR_SCALARS, r->drep, size_drep_0));
++		NDR_CHECK(ndr_pull_uint32(ndr, NDR_SCALARS, &r->call_id));
++		NDR_CHECK(ndr_pull_uint16(ndr, NDR_SCALARS, &r->context_id));
++		NDR_CHECK(ndr_pull_uint16(ndr, NDR_SCALARS, &r->opnum));
++		NDR_CHECK(ndr_pull_trailer_align(ndr, 4));
++	}
++	if (ndr_flags & NDR_BUFFERS) {
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_sec_vt_header2(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_vt_header2 *r)
++{
++	ndr_print_struct(ndr, name, "dcerpc_sec_vt_header2");
++	if (r == NULL) { ndr_print_null(ndr); return; }
++	ndr->depth++;
++	ndr_print_dcerpc_pkt_type(ndr, "ptype", r->ptype);
++	ndr_print_uint8(ndr, "reserved1", (ndr->flags & LIBNDR_PRINT_SET_VALUES)?0:r->reserved1);
++	ndr_print_uint16(ndr, "reserved2", (ndr->flags & LIBNDR_PRINT_SET_VALUES)?0:r->reserved2);
++	ndr_print_array_uint8(ndr, "drep", r->drep, 4);
++	ndr_print_uint32(ndr, "call_id", r->call_id);
++	ndr_print_uint16(ndr, "context_id", r->context_id);
++	ndr_print_uint16(ndr, "opnum", r->opnum);
++	ndr->depth--;
++}
++
++static enum ndr_err_code ndr_push_dcerpc_sec_vt_union(struct ndr_push *ndr, int ndr_flags, const union dcerpc_sec_vt_union *r)
++{
++	if (ndr_flags & NDR_SCALARS) {
++		uint32_t level = ndr_push_get_switch_value(ndr, r);
++		NDR_CHECK(ndr_push_union_align(ndr, 4));
++		switch (level) {
++			case DCERPC_SEC_VT_COMMAND_BITMASK1: {
++				NDR_CHECK(ndr_push_dcerpc_sec_vt_bitmask1(ndr, NDR_SCALARS, r->bitmask1));
++			break; }
++
++			case DCERPC_SEC_VT_COMMAND_PCONTEXT: {
++				NDR_CHECK(ndr_push_dcerpc_sec_vt_pcontext(ndr, NDR_SCALARS, &r->pcontext));
++			break; }
++
++			case DCERPC_SEC_VT_COMMAND_HEADER2: {
++				NDR_CHECK(ndr_push_dcerpc_sec_vt_header2(ndr, NDR_SCALARS, &r->header2));
++			break; }
++
++			default: {
++				{
++					uint32_t _flags_save_DATA_BLOB = ndr->flags;
++					ndr_set_flags(&ndr->flags, LIBNDR_FLAG_REMAINING);
++					NDR_CHECK(ndr_push_DATA_BLOB(ndr, NDR_SCALARS, r->_unknown));
++					ndr->flags = _flags_save_DATA_BLOB;
++				}
++			break; }
++
++		}
++	}
++	if (ndr_flags & NDR_BUFFERS) {
++		uint32_t level = ndr_push_get_switch_value(ndr, r);
++		switch (level) {
++			case DCERPC_SEC_VT_COMMAND_BITMASK1:
++			break;
++
++			case DCERPC_SEC_VT_COMMAND_PCONTEXT:
++			break;
++
++			case DCERPC_SEC_VT_COMMAND_HEADER2:
++			break;
++
++			default:
++			break;
++
++		}
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++static enum ndr_err_code ndr_pull_dcerpc_sec_vt_union(struct ndr_pull *ndr, int ndr_flags, union dcerpc_sec_vt_union *r)
++{
++	uint32_t level;
++	level = ndr_pull_get_switch_value(ndr, r);
++	if (ndr_flags & NDR_SCALARS) {
++		NDR_CHECK(ndr_pull_union_align(ndr, 4));
++		switch (level) {
++			case DCERPC_SEC_VT_COMMAND_BITMASK1: {
++				NDR_CHECK(ndr_pull_dcerpc_sec_vt_bitmask1(ndr, NDR_SCALARS, &r->bitmask1));
++			break; }
++
++			case DCERPC_SEC_VT_COMMAND_PCONTEXT: {
++				NDR_CHECK(ndr_pull_dcerpc_sec_vt_pcontext(ndr, NDR_SCALARS, &r->pcontext));
++			break; }
++
++			case DCERPC_SEC_VT_COMMAND_HEADER2: {
++				NDR_CHECK(ndr_pull_dcerpc_sec_vt_header2(ndr, NDR_SCALARS, &r->header2));
++			break; }
++
++			default: {
++				{
++					uint32_t _flags_save_DATA_BLOB = ndr->flags;
++					ndr_set_flags(&ndr->flags, LIBNDR_FLAG_REMAINING);
++					NDR_CHECK(ndr_pull_DATA_BLOB(ndr, NDR_SCALARS, &r->_unknown));
++					ndr->flags = _flags_save_DATA_BLOB;
++				}
++			break; }
++
++		}
++	}
++	if (ndr_flags & NDR_BUFFERS) {
++		switch (level) {
++			case DCERPC_SEC_VT_COMMAND_BITMASK1:
++			break;
++
++			case DCERPC_SEC_VT_COMMAND_PCONTEXT:
++			break;
++
++			case DCERPC_SEC_VT_COMMAND_HEADER2:
++			break;
++
++			default:
++			break;
++
++		}
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_sec_vt_union(struct ndr_print *ndr, const char *name, const union dcerpc_sec_vt_union *r)
++{
++	uint32_t level;
++	level = ndr_print_get_switch_value(ndr, r);
++	ndr_print_union(ndr, name, level, "dcerpc_sec_vt_union");
++	switch (level) {
++		case DCERPC_SEC_VT_COMMAND_BITMASK1:
++			ndr_print_dcerpc_sec_vt_bitmask1(ndr, "bitmask1", r->bitmask1);
++		break;
++
++		case DCERPC_SEC_VT_COMMAND_PCONTEXT:
++			ndr_print_dcerpc_sec_vt_pcontext(ndr, "pcontext", &r->pcontext);
++		break;
++
++		case DCERPC_SEC_VT_COMMAND_HEADER2:
++			ndr_print_dcerpc_sec_vt_header2(ndr, "header2", &r->header2);
++		break;
++
++		default:
++			ndr_print_DATA_BLOB(ndr, "_unknown", r->_unknown);
++		break;
++
++	}
++}
++
++static enum ndr_err_code ndr_push_dcerpc_sec_vt(struct ndr_push *ndr, int ndr_flags, const struct dcerpc_sec_vt *r)
++{
++	if (ndr_flags & NDR_SCALARS) {
++		NDR_CHECK(ndr_push_align(ndr, 2));
++		NDR_CHECK(ndr_push_dcerpc_sec_vt_command(ndr, NDR_SCALARS, r->command));
++		{
++			uint32_t _flags_save_dcerpc_sec_vt_union = ndr->flags;
++			ndr_set_flags(&ndr->flags, LIBNDR_FLAG_SUBCONTEXT_NO_UNREAD_BYTES);
++			{
++				struct ndr_push *_ndr_u;
++				NDR_CHECK(ndr_push_subcontext_start(ndr, &_ndr_u, 2, -1));
++				NDR_CHECK(ndr_push_set_switch_value(_ndr_u, &r->u, r->command & DCERPC_SEC_VT_COMMAND_ENUM));
++				NDR_CHECK(ndr_push_dcerpc_sec_vt_union(_ndr_u, NDR_SCALARS, &r->u));
++				NDR_CHECK(ndr_push_subcontext_end(ndr, _ndr_u, 2, -1));
++			}
++			ndr->flags = _flags_save_dcerpc_sec_vt_union;
++		}
++		NDR_CHECK(ndr_push_trailer_align(ndr, 2));
++	}
++	if (ndr_flags & NDR_BUFFERS) {
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++static enum ndr_err_code ndr_pull_dcerpc_sec_vt(struct ndr_pull *ndr, int ndr_flags, struct dcerpc_sec_vt *r)
++{
++	if (ndr_flags & NDR_SCALARS) {
++		NDR_CHECK(ndr_pull_align(ndr, 2));
++		NDR_CHECK(ndr_pull_dcerpc_sec_vt_command(ndr, NDR_SCALARS, &r->command));
++		{
++			uint32_t _flags_save_dcerpc_sec_vt_union = ndr->flags;
++			ndr_set_flags(&ndr->flags, LIBNDR_FLAG_SUBCONTEXT_NO_UNREAD_BYTES);
++			{
++				struct ndr_pull *_ndr_u;
++				NDR_CHECK(ndr_pull_subcontext_start(ndr, &_ndr_u, 2, -1));
++				NDR_CHECK(ndr_pull_set_switch_value(_ndr_u, &r->u, r->command & DCERPC_SEC_VT_COMMAND_ENUM));
++				NDR_CHECK(ndr_pull_dcerpc_sec_vt_union(_ndr_u, NDR_SCALARS, &r->u));
++				NDR_CHECK(ndr_pull_subcontext_end(ndr, _ndr_u, 2, -1));
++			}
++			ndr->flags = _flags_save_dcerpc_sec_vt_union;
++		}
++		NDR_CHECK(ndr_pull_trailer_align(ndr, 2));
++	}
++	if (ndr_flags & NDR_BUFFERS) {
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_sec_vt(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_vt *r)
++{
++	ndr_print_struct(ndr, name, "dcerpc_sec_vt");
++	if (r == NULL) { ndr_print_null(ndr); return; }
++	ndr->depth++;
++	ndr_print_dcerpc_sec_vt_command(ndr, "command", r->command);
++	ndr_print_set_switch_value(ndr, &r->u, r->command & DCERPC_SEC_VT_COMMAND_ENUM);
++	ndr_print_dcerpc_sec_vt_union(ndr, "u", &r->u);
++	ndr->depth--;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_sec_vt_count(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_vt_count *r)
++{
++	ndr_print_struct(ndr, name, "dcerpc_sec_vt_count");
++	if (r == NULL) { ndr_print_null(ndr); return; }
++	ndr->depth++;
++	ndr_print_uint16(ndr, "count", r->count);
++	ndr->depth--;
++}
++
++_PUBLIC_ enum ndr_err_code ndr_push_dcerpc_sec_verification_trailer(struct ndr_push *ndr, int ndr_flags, const struct dcerpc_sec_verification_trailer *r)
++{
++	uint32_t cntr_commands_0;
++	{
++		uint32_t _flags_save_STRUCT = ndr->flags;
++		ndr_set_flags(&ndr->flags, LIBNDR_PRINT_ARRAY_HEX);
++		if (ndr_flags & NDR_SCALARS) {
++			NDR_CHECK(ndr_push_align(ndr, 4));
++			{
++				uint32_t _flags_save_DATA_BLOB = ndr->flags;
++				ndr_set_flags(&ndr->flags, LIBNDR_FLAG_ALIGN4);
++				NDR_CHECK(ndr_push_DATA_BLOB(ndr, NDR_SCALARS, r->_pad));
++				ndr->flags = _flags_save_DATA_BLOB;
++			}
++			NDR_CHECK(ndr_push_array_uint8(ndr, NDR_SCALARS, DCERPC_SEC_VT_MAGIC, 8));
++			NDR_CHECK(ndr_push_dcerpc_sec_vt_count(ndr, NDR_SCALARS, &r->count));
++			for (cntr_commands_0 = 0; cntr_commands_0 < r->count.count; cntr_commands_0++) {
++				NDR_CHECK(ndr_push_dcerpc_sec_vt(ndr, NDR_SCALARS, &r->commands[cntr_commands_0]));
++			}
++			NDR_CHECK(ndr_push_trailer_align(ndr, 4));
++		}
++		if (ndr_flags & NDR_BUFFERS) {
++		}
++		ndr->flags = _flags_save_STRUCT;
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ enum ndr_err_code ndr_pull_dcerpc_sec_verification_trailer(struct ndr_pull *ndr, int ndr_flags, struct dcerpc_sec_verification_trailer *r)
++{
++	uint32_t size_magic_0 = 0;
++	uint32_t size_commands_0 = 0;
++	uint32_t cntr_commands_0;
++	TALLOC_CTX *_mem_save_commands_0;
++	{
++		uint32_t _flags_save_STRUCT = ndr->flags;
++		ndr_set_flags(&ndr->flags, LIBNDR_PRINT_ARRAY_HEX);
++		if (ndr_flags & NDR_SCALARS) {
++			NDR_CHECK(ndr_pull_align(ndr, 4));
++			{
++				uint32_t _flags_save_DATA_BLOB = ndr->flags;
++				ndr_set_flags(&ndr->flags, LIBNDR_FLAG_ALIGN4);
++				NDR_CHECK(ndr_pull_DATA_BLOB(ndr, NDR_SCALARS, &r->_pad));
++				ndr->flags = _flags_save_DATA_BLOB;
++			}
++			size_magic_0 = 8;
++			NDR_CHECK(ndr_pull_array_uint8(ndr, NDR_SCALARS, r->magic, size_magic_0));
++			NDR_CHECK(ndr_pull_dcerpc_sec_vt_count(ndr, NDR_SCALARS, &r->count));
++			size_commands_0 = r->count.count;
++			NDR_PULL_ALLOC_N(ndr, r->commands, size_commands_0);
++			_mem_save_commands_0 = NDR_PULL_GET_MEM_CTX(ndr);
++			NDR_PULL_SET_MEM_CTX(ndr, r->commands, 0);
++			for (cntr_commands_0 = 0; cntr_commands_0 < size_commands_0; cntr_commands_0++) {
++				NDR_CHECK(ndr_pull_dcerpc_sec_vt(ndr, NDR_SCALARS, &r->commands[cntr_commands_0]));
++			}
++			NDR_PULL_SET_MEM_CTX(ndr, _mem_save_commands_0, 0);
++			NDR_CHECK(ndr_pull_trailer_align(ndr, 4));
++		}
++		if (ndr_flags & NDR_BUFFERS) {
++		}
++		ndr->flags = _flags_save_STRUCT;
++	}
++	return NDR_ERR_SUCCESS;
++}
++
++_PUBLIC_ void ndr_print_dcerpc_sec_verification_trailer(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_verification_trailer *r)
++{
++	uint32_t cntr_commands_0;
++	ndr_print_struct(ndr, name, "dcerpc_sec_verification_trailer");
++	if (r == NULL) { ndr_print_null(ndr); return; }
++	{
++		uint32_t _flags_save_STRUCT = ndr->flags;
++		ndr_set_flags(&ndr->flags, LIBNDR_PRINT_ARRAY_HEX);
++		ndr->depth++;
++		ndr_print_DATA_BLOB(ndr, "_pad", r->_pad);
++		ndr_print_array_uint8(ndr, "magic", (ndr->flags & LIBNDR_PRINT_SET_VALUES)?DCERPC_SEC_VT_MAGIC:r->magic, 8);
++		ndr_print_dcerpc_sec_vt_count(ndr, "count", &r->count);
++		ndr->print(ndr, "%s: ARRAY(%d)", "commands", (int)r->count.count);
++		ndr->depth++;
++		for (cntr_commands_0=0;cntr_commands_0<r->count.count;cntr_commands_0++) {
++			ndr_print_dcerpc_sec_vt(ndr, "commands", &r->commands[cntr_commands_0]);
++		}
++		ndr->depth--;
++		ndr->depth--;
++		ndr->flags = _flags_save_STRUCT;
++	}
++}
++
+diff --git samba3/source3/librpc/gen_ndr/ndr_dcerpc.h samba3/source3/librpc/gen_ndr/ndr_dcerpc.h
+index d35e6b7..81cf047 100644
+--- samba3/source3/librpc/gen_ndr/ndr_dcerpc.h
++++ samba3/source3/librpc/gen_ndr/ndr_dcerpc.h
+@@ -130,10 +130,23 @@ enum ndr_err_code ndr_pull_dcerpc_rts(struct ndr_pull *ndr, int ndr_flags, struc
+ void ndr_print_dcerpc_rts(struct ndr_print *ndr, const char *name, const struct dcerpc_rts *r);
+ void ndr_print_dcerpc_pkt_type(struct ndr_print *ndr, const char *name, enum dcerpc_pkt_type r);
+ void ndr_print_dcerpc_payload(struct ndr_print *ndr, const char *name, const union dcerpc_payload *r);
++void ndr_print_dcerpc_pfc_flags(struct ndr_print *ndr, const char *name, uint8_t r);
+ enum ndr_err_code ndr_push_ncacn_packet(struct ndr_push *ndr, int ndr_flags, const struct ncacn_packet *r);
+ enum ndr_err_code ndr_pull_ncacn_packet(struct ndr_pull *ndr, int ndr_flags, struct ncacn_packet *r);
+ void ndr_print_ncacn_packet(struct ndr_print *ndr, const char *name, const struct ncacn_packet *r);
+ enum ndr_err_code ndr_push_ncadg_packet(struct ndr_push *ndr, int ndr_flags, const struct ncadg_packet *r);
+ enum ndr_err_code ndr_pull_ncadg_packet(struct ndr_pull *ndr, int ndr_flags, struct ncadg_packet *r);
+ void ndr_print_ncadg_packet(struct ndr_print *ndr, const char *name, const struct ncadg_packet *r);
++void ndr_print_dcerpc_sec_vt_command(struct ndr_print *ndr, const char *name, uint16_t r);
++void ndr_print_dcerpc_sec_vt_bitmask1(struct ndr_print *ndr, const char *name, uint32_t r);
++void ndr_print_dcerpc_sec_vt_pcontext(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_vt_pcontext *r);
++void ndr_print_dcerpc_sec_vt_header2(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_vt_header2 *r);
++void ndr_print_dcerpc_sec_vt_union(struct ndr_print *ndr, const char *name, const union dcerpc_sec_vt_union *r);
++void ndr_print_dcerpc_sec_vt(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_vt *r);
++enum ndr_err_code ndr_push_dcerpc_sec_vt_count(struct ndr_push *ndr, int ndr_flags, const struct dcerpc_sec_vt_count *r);
++enum ndr_err_code ndr_pull_dcerpc_sec_vt_count(struct ndr_pull *ndr, int ndr_flags, struct dcerpc_sec_vt_count *r);
++void ndr_print_dcerpc_sec_vt_count(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_vt_count *r);
++enum ndr_err_code ndr_push_dcerpc_sec_verification_trailer(struct ndr_push *ndr, int ndr_flags, const struct dcerpc_sec_verification_trailer *r);
++enum ndr_err_code ndr_pull_dcerpc_sec_verification_trailer(struct ndr_pull *ndr, int ndr_flags, struct dcerpc_sec_verification_trailer *r);
++void ndr_print_dcerpc_sec_verification_trailer(struct ndr_print *ndr, const char *name, const struct dcerpc_sec_verification_trailer *r);
+ #endif /* _HEADER_NDR_dcerpc */
+diff --git samba3/source3/librpc/gen_ndr/ndr_libnetapi_c.c samba3/source3/librpc/gen_ndr/ndr_libnetapi_c.c
+index 50f5cf0..1919a4b 100644
+--- samba3/source3/librpc/gen_ndr/ndr_libnetapi_c.c
++++ samba3/source3/librpc/gen_ndr/ndr_libnetapi_c.c
+@@ -4814,7 +4814,7 @@ struct tevent_req *dcerpc_NetQueryDisplayInformation_send(TALLOC_CTX *mem_ctx,
+ 							  uint32_t _entries_requested /* [in]  */,
+ 							  uint32_t _prefmaxlen /* [in]  */,
+ 							  uint32_t *_entries_read /* [out] [ref] */,
+-							  void **_buffer /* [out] [ref,noprint] */)
++							  void **_buffer /* [out] [noprint,ref] */)
+ {
+ 	struct tevent_req *req;
+ 	struct dcerpc_NetQueryDisplayInformation_state *state;
+@@ -4924,7 +4924,7 @@ NTSTATUS dcerpc_NetQueryDisplayInformation(struct dcerpc_binding_handle *h,
+ 					   uint32_t _entries_requested /* [in]  */,
+ 					   uint32_t _prefmaxlen /* [in]  */,
+ 					   uint32_t *_entries_read /* [out] [ref] */,
+-					   void **_buffer /* [out] [ref,noprint] */,
++					   void **_buffer /* [out] [noprint,ref] */,
+ 					   enum NET_API_STATUS *result)
+ {
+ 	struct NetQueryDisplayInformation r;
+diff --git samba3/source3/librpc/gen_ndr/ndr_libnetapi_c.h samba3/source3/librpc/gen_ndr/ndr_libnetapi_c.h
+index 305ce35..612e28f 100644
+--- samba3/source3/librpc/gen_ndr/ndr_libnetapi_c.h
++++ samba3/source3/librpc/gen_ndr/ndr_libnetapi_c.h
+@@ -548,7 +548,7 @@ struct tevent_req *dcerpc_NetQueryDisplayInformation_send(TALLOC_CTX *mem_ctx,
+ 							  uint32_t _entries_requested /* [in]  */,
+ 							  uint32_t _prefmaxlen /* [in]  */,
+ 							  uint32_t *_entries_read /* [out] [ref] */,
+-							  void **_buffer /* [out] [ref,noprint] */);
++							  void **_buffer /* [out] [noprint,ref] */);
+ NTSTATUS dcerpc_NetQueryDisplayInformation_recv(struct tevent_req *req,
+ 						TALLOC_CTX *mem_ctx,
+ 						enum NET_API_STATUS *result);
+@@ -560,7 +560,7 @@ NTSTATUS dcerpc_NetQueryDisplayInformation(struct dcerpc_binding_handle *h,
+ 					   uint32_t _entries_requested /* [in]  */,
+ 					   uint32_t _prefmaxlen /* [in]  */,
+ 					   uint32_t *_entries_read /* [out] [ref] */,
+-					   void **_buffer /* [out] [ref,noprint] */,
++					   void **_buffer /* [out] [noprint,ref] */,
+ 					   enum NET_API_STATUS *result);
+ 
+ struct tevent_req *dcerpc_NetGroupAdd_r_send(TALLOC_CTX *mem_ctx,
+diff --git samba3/source3/librpc/gen_ndr/ndr_wbint.c samba3/source3/librpc/gen_ndr/ndr_wbint.c
+index 25568b8..5e4d00a 100644
+--- samba3/source3/librpc/gen_ndr/ndr_wbint.c
++++ samba3/source3/librpc/gen_ndr/ndr_wbint.c
+@@ -2696,7 +2696,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_Ping),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_Ping,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_Ping,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_Ping,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2705,7 +2705,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_LookupSid),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_LookupSid,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_LookupSid,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_LookupSid,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2714,7 +2714,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_LookupSids),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_LookupSids,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_LookupSids,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_LookupSids,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2723,7 +2723,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_LookupName),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_LookupName,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_LookupName,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_LookupName,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2732,7 +2732,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_Sid2Uid),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_Sid2Uid,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_Sid2Uid,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_Sid2Uid,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2741,7 +2741,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_Sid2Gid),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_Sid2Gid,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_Sid2Gid,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_Sid2Gid,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2750,7 +2750,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_Sids2UnixIDs),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_Sids2UnixIDs,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_Sids2UnixIDs,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_Sids2UnixIDs,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2759,7 +2759,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_Uid2Sid),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_Uid2Sid,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_Uid2Sid,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_Uid2Sid,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2768,7 +2768,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_Gid2Sid),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_Gid2Sid,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_Gid2Sid,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_Gid2Sid,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2777,7 +2777,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_AllocateUid),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_AllocateUid,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_AllocateUid,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_AllocateUid,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2786,7 +2786,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_AllocateGid),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_AllocateGid,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_AllocateGid,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_AllocateGid,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2795,7 +2795,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_QueryUser),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_QueryUser,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_QueryUser,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_QueryUser,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2804,7 +2804,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_LookupUserAliases),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_LookupUserAliases,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_LookupUserAliases,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_LookupUserAliases,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2813,7 +2813,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_LookupUserGroups),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_LookupUserGroups,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_LookupUserGroups,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_LookupUserGroups,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2822,7 +2822,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_QuerySequenceNumber),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_QuerySequenceNumber,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_QuerySequenceNumber,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_QuerySequenceNumber,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2831,7 +2831,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_LookupGroupMembers),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_LookupGroupMembers,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_LookupGroupMembers,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_LookupGroupMembers,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2840,7 +2840,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_QueryUserList),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_QueryUserList,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_QueryUserList,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_QueryUserList,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2849,7 +2849,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_QueryGroupList),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_QueryGroupList,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_QueryGroupList,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_QueryGroupList,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2858,7 +2858,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_DsGetDcName),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_DsGetDcName,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_DsGetDcName,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_DsGetDcName,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2867,7 +2867,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_LookupRids),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_LookupRids,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_LookupRids,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_LookupRids,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2876,7 +2876,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_CheckMachineAccount),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_CheckMachineAccount,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_CheckMachineAccount,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_CheckMachineAccount,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2885,7 +2885,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_ChangeMachineAccount),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_ChangeMachineAccount,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_ChangeMachineAccount,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_ChangeMachineAccount,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+@@ -2894,7 +2894,7 @@ static const struct ndr_interface_call wbint_calls[] = {
+ 		sizeof(struct wbint_PingDc),
+ 		(ndr_push_flags_fn_t) ndr_push_wbint_PingDc,
+ 		(ndr_pull_flags_fn_t) ndr_pull_wbint_PingDc,
+-		(ndr_print_function_t) ndr_print_disabled,
++		(ndr_print_function_t) ndr_print_wbint_PingDc,
+ 		{ 0, NULL },
+ 		{ 0, NULL },
+ 	},
+diff --git samba3/source3/librpc/gen_ndr/ndr_wbint_c.c samba3/source3/librpc/gen_ndr/ndr_wbint_c.c
+index 5e424a4..5116268 100644
+--- samba3/source3/librpc/gen_ndr/ndr_wbint_c.c
++++ samba3/source3/librpc/gen_ndr/ndr_wbint_c.c
+@@ -307,8 +307,8 @@ struct tevent_req *dcerpc_wbint_LookupSid_send(TALLOC_CTX *mem_ctx,
+ 					       struct dcerpc_binding_handle *h,
+ 					       struct dom_sid *_sid /* [in] [ref] */,
+ 					       enum lsa_SidType *_type /* [out] [ref] */,
+-					       const char **_domain /* [out] [charset(UTF8),ref] */,
+-					       const char **_name /* [out] [charset(UTF8),ref] */)
++					       const char **_domain /* [out] [ref,charset(UTF8)] */,
++					       const char **_name /* [out] [ref,charset(UTF8)] */)
+ {
+ 	struct tevent_req *req;
+ 	struct dcerpc_wbint_LookupSid_state *state;
+@@ -412,8 +412,8 @@ NTSTATUS dcerpc_wbint_LookupSid(struct dcerpc_binding_handle *h,
+ 				TALLOC_CTX *mem_ctx,
+ 				struct dom_sid *_sid /* [in] [ref] */,
+ 				enum lsa_SidType *_type /* [out] [ref] */,
+-				const char **_domain /* [out] [charset(UTF8),ref] */,
+-				const char **_name /* [out] [charset(UTF8),ref] */,
++				const char **_domain /* [out] [ref,charset(UTF8)] */,
++				const char **_name /* [out] [ref,charset(UTF8)] */,
+ 				NTSTATUS *result)
+ {
+ 	struct wbint_LookupSid r;
+@@ -752,7 +752,7 @@ static void dcerpc_wbint_LookupName_done(struct tevent_req *subreq);
+ struct tevent_req *dcerpc_wbint_LookupName_send(TALLOC_CTX *mem_ctx,
+ 						struct tevent_context *ev,
+ 						struct dcerpc_binding_handle *h,
+-						const char *_domain /* [in] [charset(UTF8),ref] */,
++						const char *_domain /* [in] [ref,charset(UTF8)] */,
+ 						const char *_name /* [in] [ref,charset(UTF8)] */,
+ 						uint32_t _flags /* [in]  */,
+ 						enum lsa_SidType *_type /* [out] [ref] */,
+@@ -858,7 +858,7 @@ NTSTATUS dcerpc_wbint_LookupName_recv(struct tevent_req *req,
+ 
+ NTSTATUS dcerpc_wbint_LookupName(struct dcerpc_binding_handle *h,
+ 				 TALLOC_CTX *mem_ctx,
+-				 const char *_domain /* [in] [charset(UTF8),ref] */,
++				 const char *_domain /* [in] [ref,charset(UTF8)] */,
+ 				 const char *_name /* [in] [ref,charset(UTF8)] */,
+ 				 uint32_t _flags /* [in]  */,
+ 				 enum lsa_SidType *_type /* [out] [ref] */,
+@@ -981,7 +981,7 @@ static void dcerpc_wbint_Sid2Uid_done(struct tevent_req *subreq);
+ struct tevent_req *dcerpc_wbint_Sid2Uid_send(TALLOC_CTX *mem_ctx,
+ 					     struct tevent_context *ev,
+ 					     struct dcerpc_binding_handle *h,
+-					     const char *_dom_name /* [in] [charset(UTF8),unique] */,
++					     const char *_dom_name /* [in] [unique,charset(UTF8)] */,
+ 					     struct dom_sid *_sid /* [in] [ref] */,
+ 					     uint64_t *_uid /* [out] [ref] */)
+ {
+@@ -1082,7 +1082,7 @@ NTSTATUS dcerpc_wbint_Sid2Uid_recv(struct tevent_req *req,
+ 
+ NTSTATUS dcerpc_wbint_Sid2Uid(struct dcerpc_binding_handle *h,
+ 			      TALLOC_CTX *mem_ctx,
+-			      const char *_dom_name /* [in] [charset(UTF8),unique] */,
++			      const char *_dom_name /* [in] [unique,charset(UTF8)] */,
+ 			      struct dom_sid *_sid /* [in] [ref] */,
+ 			      uint64_t *_uid /* [out] [ref] */,
+ 			      NTSTATUS *result)
+@@ -1201,7 +1201,7 @@ static void dcerpc_wbint_Sid2Gid_done(struct tevent_req *subreq);
+ struct tevent_req *dcerpc_wbint_Sid2Gid_send(TALLOC_CTX *mem_ctx,
+ 					     struct tevent_context *ev,
+ 					     struct dcerpc_binding_handle *h,
+-					     const char *_dom_name /* [in] [charset(UTF8),unique] */,
++					     const char *_dom_name /* [in] [unique,charset(UTF8)] */,
+ 					     struct dom_sid *_sid /* [in] [ref] */,
+ 					     uint64_t *_gid /* [out] [ref] */)
+ {
+@@ -1302,7 +1302,7 @@ NTSTATUS dcerpc_wbint_Sid2Gid_recv(struct tevent_req *req,
+ 
+ NTSTATUS dcerpc_wbint_Sid2Gid(struct dcerpc_binding_handle *h,
+ 			      TALLOC_CTX *mem_ctx,
+-			      const char *_dom_name /* [in] [charset(UTF8),unique] */,
++			      const char *_dom_name /* [in] [unique,charset(UTF8)] */,
+ 			      struct dom_sid *_sid /* [in] [ref] */,
+ 			      uint64_t *_gid /* [out] [ref] */,
+ 			      NTSTATUS *result)
+diff --git samba3/source3/librpc/gen_ndr/ndr_wbint_c.h samba3/source3/librpc/gen_ndr/ndr_wbint_c.h
+index 3cdaeba..a9c713c 100644
+--- samba3/source3/librpc/gen_ndr/ndr_wbint_c.h
++++ samba3/source3/librpc/gen_ndr/ndr_wbint_c.h
+@@ -34,8 +34,8 @@ struct tevent_req *dcerpc_wbint_LookupSid_send(TALLOC_CTX *mem_ctx,
+ 					       struct dcerpc_binding_handle *h,
+ 					       struct dom_sid *_sid /* [in] [ref] */,
+ 					       enum lsa_SidType *_type /* [out] [ref] */,
+-					       const char **_domain /* [out] [charset(UTF8),ref] */,
+-					       const char **_name /* [out] [charset(UTF8),ref] */);
++					       const char **_domain /* [out] [ref,charset(UTF8)] */,
++					       const char **_name /* [out] [ref,charset(UTF8)] */);
+ NTSTATUS dcerpc_wbint_LookupSid_recv(struct tevent_req *req,
+ 				     TALLOC_CTX *mem_ctx,
+ 				     NTSTATUS *result);
+@@ -43,8 +43,8 @@ NTSTATUS dcerpc_wbint_LookupSid(struct dcerpc_binding_handle *h,
+ 				TALLOC_CTX *mem_ctx,
+ 				struct dom_sid *_sid /* [in] [ref] */,
+ 				enum lsa_SidType *_type /* [out] [ref] */,
+-				const char **_domain /* [out] [charset(UTF8),ref] */,
+-				const char **_name /* [out] [charset(UTF8),ref] */,
++				const char **_domain /* [out] [ref,charset(UTF8)] */,
++				const char **_name /* [out] [ref,charset(UTF8)] */,
+ 				NTSTATUS *result);
+ 
+ struct tevent_req *dcerpc_wbint_LookupSids_r_send(TALLOC_CTX *mem_ctx,
+@@ -78,7 +78,7 @@ NTSTATUS dcerpc_wbint_LookupName_r(struct dcerpc_binding_handle *h, TALLOC_CTX *
+ struct tevent_req *dcerpc_wbint_LookupName_send(TALLOC_CTX *mem_ctx,
+ 						struct tevent_context *ev,
+ 						struct dcerpc_binding_handle *h,
+-						const char *_domain /* [in] [charset(UTF8),ref] */,
++						const char *_domain /* [in] [ref,charset(UTF8)] */,
+ 						const char *_name /* [in] [ref,charset(UTF8)] */,
+ 						uint32_t _flags /* [in]  */,
+ 						enum lsa_SidType *_type /* [out] [ref] */,
+@@ -88,7 +88,7 @@ NTSTATUS dcerpc_wbint_LookupName_recv(struct tevent_req *req,
+ 				      NTSTATUS *result);
+ NTSTATUS dcerpc_wbint_LookupName(struct dcerpc_binding_handle *h,
+ 				 TALLOC_CTX *mem_ctx,
+-				 const char *_domain /* [in] [charset(UTF8),ref] */,
++				 const char *_domain /* [in] [ref,charset(UTF8)] */,
+ 				 const char *_name /* [in] [ref,charset(UTF8)] */,
+ 				 uint32_t _flags /* [in]  */,
+ 				 enum lsa_SidType *_type /* [out] [ref] */,
+@@ -104,7 +104,7 @@ NTSTATUS dcerpc_wbint_Sid2Uid_r(struct dcerpc_binding_handle *h, TALLOC_CTX *mem
+ struct tevent_req *dcerpc_wbint_Sid2Uid_send(TALLOC_CTX *mem_ctx,
+ 					     struct tevent_context *ev,
+ 					     struct dcerpc_binding_handle *h,
+-					     const char *_dom_name /* [in] [charset(UTF8),unique] */,
++					     const char *_dom_name /* [in] [unique,charset(UTF8)] */,
+ 					     struct dom_sid *_sid /* [in] [ref] */,
+ 					     uint64_t *_uid /* [out] [ref] */);
+ NTSTATUS dcerpc_wbint_Sid2Uid_recv(struct tevent_req *req,
+@@ -112,7 +112,7 @@ NTSTATUS dcerpc_wbint_Sid2Uid_recv(struct tevent_req *req,
+ 				   NTSTATUS *result);
+ NTSTATUS dcerpc_wbint_Sid2Uid(struct dcerpc_binding_handle *h,
+ 			      TALLOC_CTX *mem_ctx,
+-			      const char *_dom_name /* [in] [charset(UTF8),unique] */,
++			      const char *_dom_name /* [in] [unique,charset(UTF8)] */,
+ 			      struct dom_sid *_sid /* [in] [ref] */,
+ 			      uint64_t *_uid /* [out] [ref] */,
+ 			      NTSTATUS *result);
+@@ -126,7 +126,7 @@ NTSTATUS dcerpc_wbint_Sid2Gid_r(struct dcerpc_binding_handle *h, TALLOC_CTX *mem
+ struct tevent_req *dcerpc_wbint_Sid2Gid_send(TALLOC_CTX *mem_ctx,
+ 					     struct tevent_context *ev,
+ 					     struct dcerpc_binding_handle *h,
+-					     const char *_dom_name /* [in] [charset(UTF8),unique] */,
++					     const char *_dom_name /* [in] [unique,charset(UTF8)] */,
+ 					     struct dom_sid *_sid /* [in] [ref] */,
+ 					     uint64_t *_gid /* [out] [ref] */);
+ NTSTATUS dcerpc_wbint_Sid2Gid_recv(struct tevent_req *req,
+@@ -134,7 +134,7 @@ NTSTATUS dcerpc_wbint_Sid2Gid_recv(struct tevent_req *req,
+ 				   NTSTATUS *result);
+ NTSTATUS dcerpc_wbint_Sid2Gid(struct dcerpc_binding_handle *h,
+ 			      TALLOC_CTX *mem_ctx,
+-			      const char *_dom_name /* [in] [charset(UTF8),unique] */,
++			      const char *_dom_name /* [in] [unique,charset(UTF8)] */,
+ 			      struct dom_sid *_sid /* [in] [ref] */,
+ 			      uint64_t *_gid /* [out] [ref] */,
+ 			      NTSTATUS *result);
+diff --git samba3/source3/librpc/gen_ndr/py_dcerpc.c samba3/source3/librpc/gen_ndr/py_dcerpc.c
+index fcf3b93..a69e241 100644
+--- samba3/source3/librpc/gen_ndr/py_dcerpc.c
++++ samba3/source3/librpc/gen_ndr/py_dcerpc.c
+@@ -52,10 +52,15 @@ staticforward PyTypeObject dcerpc_rts_cmd_Type;
+ staticforward PyTypeObject dcerpc_rts_Type;
+ staticforward PyTypeObject ncacn_packet_Type;
+ staticforward PyTypeObject ncadg_packet_Type;
+-
+-void initdcerpc(void);static PyTypeObject *Object_Type;
++staticforward PyTypeObject dcerpc_sec_vt_pcontext_Type;
++staticforward PyTypeObject dcerpc_sec_vt_header2_Type;
++staticforward PyTypeObject dcerpc_sec_vt_Type;
++staticforward PyTypeObject dcerpc_sec_vt_count_Type;
++staticforward PyTypeObject dcerpc_sec_verification_trailer_Type;
++
++void initdcerpc(void);static PyTypeObject *ndr_syntax_id_Type;
++static PyTypeObject *Object_Type;
+ static PyTypeObject *GUID_Type;
+-static PyTypeObject *ndr_syntax_id_Type;
+ 
+ static PyObject *py_dcerpc_ctx_list_get_context_id(PyObject *obj, void *closure)
+ {
+@@ -5068,8 +5073,15 @@ static PyObject *py_ncacn_packet_get_pfc_flags(PyObject *obj, void *closure)
+ static int py_ncacn_packet_set_pfc_flags(PyObject *py_obj, PyObject *value, void *closure)
+ {
+ 	struct ncacn_packet *object = (struct ncacn_packet *)py_talloc_get_ptr(py_obj);
+-	PY_CHECK_TYPE(&PyInt_Type, value, return -1;);
+-	object->pfc_flags = PyInt_AsLong(value);
++	if (PyLong_Check(value)) {
++		object->pfc_flags = PyLong_AsLongLong(value);
++	} else if (PyInt_Check(value)) {
++		object->pfc_flags = PyInt_AsLong(value);
++	} else {
++		PyErr_Format(PyExc_TypeError, "Expected type %s or %s",\
++		  PyInt_Type.tp_name, PyLong_Type.tp_name);
++		return -1;
++	}
+ 	return 0;
+ }
+ 
+@@ -5709,113 +5721,753 @@ static PyTypeObject ncadg_packet_Type = {
+ 	.tp_new = py_ncadg_packet_new,
+ };
+ 
+-static PyMethodDef dcerpc_methods[] = {
+-	{ NULL, NULL, 0, NULL }
+-};
+ 
+-void initdcerpc(void)
++static PyObject *py_dcerpc_sec_vt_pcontext_get_abstract_syntax(PyObject *obj, void *closure)
+ {
+-	PyObject *m;
+-	PyObject *dep_samba_dcerpc_misc;
+-	PyObject *dep_talloc;
++	struct dcerpc_sec_vt_pcontext *object = (struct dcerpc_sec_vt_pcontext *)py_talloc_get_ptr(obj);
++	PyObject *py_abstract_syntax;
++	py_abstract_syntax = py_talloc_reference_ex(ndr_syntax_id_Type, py_talloc_get_mem_ctx(obj), &object->abstract_syntax);
++	return py_abstract_syntax;
++}
+ 
+-	dep_samba_dcerpc_misc = PyImport_ImportModule("samba.dcerpc.misc");
+-	if (dep_samba_dcerpc_misc == NULL)
+-		return;
++static int py_dcerpc_sec_vt_pcontext_set_abstract_syntax(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_pcontext *object = (struct dcerpc_sec_vt_pcontext *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(ndr_syntax_id_Type, value, return -1;);
++	if (talloc_reference(py_talloc_get_mem_ctx(py_obj), py_talloc_get_mem_ctx(value)) == NULL) {
++		PyErr_NoMemory();
++		return -1;
++	}
++	object->abstract_syntax = *(struct ndr_syntax_id *)py_talloc_get_ptr(value);
++	return 0;
++}
+ 
+-	dep_talloc = PyImport_ImportModule("talloc");
+-	if (dep_talloc == NULL)
+-		return;
++static PyObject *py_dcerpc_sec_vt_pcontext_get_transfer_syntax(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_pcontext *object = (struct dcerpc_sec_vt_pcontext *)py_talloc_get_ptr(obj);
++	PyObject *py_transfer_syntax;
++	py_transfer_syntax = py_talloc_reference_ex(ndr_syntax_id_Type, py_talloc_get_mem_ctx(obj), &object->transfer_syntax);
++	return py_transfer_syntax;
++}
+ 
+-	Object_Type = (PyTypeObject *)PyObject_GetAttrString(dep_talloc, "Object");
+-	if (Object_Type == NULL)
+-		return;
++static int py_dcerpc_sec_vt_pcontext_set_transfer_syntax(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_pcontext *object = (struct dcerpc_sec_vt_pcontext *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(ndr_syntax_id_Type, value, return -1;);
++	if (talloc_reference(py_talloc_get_mem_ctx(py_obj), py_talloc_get_mem_ctx(value)) == NULL) {
++		PyErr_NoMemory();
++		return -1;
++	}
++	object->transfer_syntax = *(struct ndr_syntax_id *)py_talloc_get_ptr(value);
++	return 0;
++}
+ 
+-	GUID_Type = (PyTypeObject *)PyObject_GetAttrString(dep_samba_dcerpc_misc, "GUID");
+-	if (GUID_Type == NULL)
+-		return;
++static PyGetSetDef py_dcerpc_sec_vt_pcontext_getsetters[] = {
++	{ discard_const_p(char, "abstract_syntax"), py_dcerpc_sec_vt_pcontext_get_abstract_syntax, py_dcerpc_sec_vt_pcontext_set_abstract_syntax },
++	{ discard_const_p(char, "transfer_syntax"), py_dcerpc_sec_vt_pcontext_get_transfer_syntax, py_dcerpc_sec_vt_pcontext_set_transfer_syntax },
++	{ NULL }
++};
+ 
+-	ndr_syntax_id_Type = (PyTypeObject *)PyObject_GetAttrString(dep_samba_dcerpc_misc, "ndr_syntax_id");
+-	if (ndr_syntax_id_Type == NULL)
+-		return;
++static PyObject *py_dcerpc_sec_vt_pcontext_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
++{
++	return py_talloc_new(struct dcerpc_sec_vt_pcontext, type);
++}
+ 
+-	dcerpc_ctx_list_Type.tp_base = Object_Type;
+ 
+-	dcerpc_bind_Type.tp_base = Object_Type;
++static PyTypeObject dcerpc_sec_vt_pcontext_Type = {
++	PyObject_HEAD_INIT(NULL) 0,
++	.tp_name = "dcerpc.sec_vt_pcontext",
++	.tp_getset = py_dcerpc_sec_vt_pcontext_getsetters,
++	.tp_methods = NULL,
++	.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
++	.tp_basicsize = sizeof(py_talloc_Object),
++	.tp_new = py_dcerpc_sec_vt_pcontext_new,
++};
+ 
+-	dcerpc_empty_Type.tp_base = Object_Type;
+ 
+-	dcerpc_request_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_header2_get_ptype(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(obj);
++	PyObject *py_ptype;
++	py_ptype = PyInt_FromLong(object->ptype);
++	return py_ptype;
++}
+ 
+-	dcerpc_ack_ctx_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_header2_set_ptype(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(py_obj);
++	if (PyLong_Check(value)) {
++		object->ptype = PyLong_AsLongLong(value);
++	} else if (PyInt_Check(value)) {
++		object->ptype = PyInt_AsLong(value);
++	} else {
++		PyErr_Format(PyExc_TypeError, "Expected type %s or %s",\
++		  PyInt_Type.tp_name, PyLong_Type.tp_name);
++		return -1;
++	}
++	return 0;
++}
+ 
+-	dcerpc_bind_ack_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_header2_get_reserved1(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(obj);
++	PyObject *py_reserved1;
++	py_reserved1 = PyInt_FromLong(object->reserved1);
++	return py_reserved1;
++}
+ 
+-	dcerpc_bind_nak_versions_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_header2_set_reserved1(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyInt_Type, value, return -1;);
++	object->reserved1 = PyInt_AsLong(value);
++	return 0;
++}
+ 
+-	dcerpc_bind_nak_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_header2_get_reserved2(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(obj);
++	PyObject *py_reserved2;
++	py_reserved2 = PyInt_FromLong(object->reserved2);
++	return py_reserved2;
++}
+ 
+-	dcerpc_response_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_header2_set_reserved2(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyInt_Type, value, return -1;);
++	object->reserved2 = PyInt_AsLong(value);
++	return 0;
++}
+ 
+-	dcerpc_fault_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_header2_get_drep(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(obj);
++	PyObject *py_drep;
++	py_drep = PyList_New(4);
++	if (py_drep == NULL) {
++		return NULL;
++	}
++	{
++		int drep_cntr_0;
++		for (drep_cntr_0 = 0; drep_cntr_0 < 4; drep_cntr_0++) {
++			PyObject *py_drep_0;
++			py_drep_0 = PyInt_FromLong(object->drep[drep_cntr_0]);
++			PyList_SetItem(py_drep, drep_cntr_0, py_drep_0);
++		}
++	}
++	return py_drep;
++}
+ 
+-	dcerpc_auth_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_header2_set_drep(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyList_Type, value, return -1;);
++	{
++		int drep_cntr_0;
++		for (drep_cntr_0 = 0; drep_cntr_0 < PyList_GET_SIZE(value); drep_cntr_0++) {
++			PY_CHECK_TYPE(&PyInt_Type, PyList_GET_ITEM(value, drep_cntr_0), return -1;);
++			object->drep[drep_cntr_0] = PyInt_AsLong(PyList_GET_ITEM(value, drep_cntr_0));
++		}
++	}
++	return 0;
++}
+ 
+-	dcerpc_auth3_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_header2_get_call_id(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(obj);
++	PyObject *py_call_id;
++	py_call_id = PyInt_FromLong(object->call_id);
++	return py_call_id;
++}
+ 
+-	dcerpc_orphaned_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_header2_set_call_id(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyInt_Type, value, return -1;);
++	object->call_id = PyInt_AsLong(value);
++	return 0;
++}
+ 
+-	dcerpc_co_cancel_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_header2_get_context_id(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(obj);
++	PyObject *py_context_id;
++	py_context_id = PyInt_FromLong(object->context_id);
++	return py_context_id;
++}
+ 
+-	dcerpc_cl_cancel_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_header2_set_context_id(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyInt_Type, value, return -1;);
++	object->context_id = PyInt_AsLong(value);
++	return 0;
++}
+ 
+-	dcerpc_cancel_ack_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_header2_get_opnum(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(obj);
++	PyObject *py_opnum;
++	py_opnum = PyInt_FromLong(object->opnum);
++	return py_opnum;
++}
+ 
+-	dcerpc_fack_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_header2_set_opnum(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_header2 *object = (struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyInt_Type, value, return -1;);
++	object->opnum = PyInt_AsLong(value);
++	return 0;
++}
+ 
+-	dcerpc_ack_Type.tp_base = Object_Type;
++static PyGetSetDef py_dcerpc_sec_vt_header2_getsetters[] = {
++	{ discard_const_p(char, "ptype"), py_dcerpc_sec_vt_header2_get_ptype, py_dcerpc_sec_vt_header2_set_ptype },
++	{ discard_const_p(char, "reserved1"), py_dcerpc_sec_vt_header2_get_reserved1, py_dcerpc_sec_vt_header2_set_reserved1 },
++	{ discard_const_p(char, "reserved2"), py_dcerpc_sec_vt_header2_get_reserved2, py_dcerpc_sec_vt_header2_set_reserved2 },
++	{ discard_const_p(char, "drep"), py_dcerpc_sec_vt_header2_get_drep, py_dcerpc_sec_vt_header2_set_drep },
++	{ discard_const_p(char, "call_id"), py_dcerpc_sec_vt_header2_get_call_id, py_dcerpc_sec_vt_header2_set_call_id },
++	{ discard_const_p(char, "context_id"), py_dcerpc_sec_vt_header2_get_context_id, py_dcerpc_sec_vt_header2_set_context_id },
++	{ discard_const_p(char, "opnum"), py_dcerpc_sec_vt_header2_get_opnum, py_dcerpc_sec_vt_header2_set_opnum },
++	{ NULL }
++};
+ 
+-	dcerpc_ping_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_header2_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
++{
++	return py_talloc_new(struct dcerpc_sec_vt_header2, type);
++}
+ 
+-	dcerpc_shutdown_Type.tp_base = Object_Type;
+ 
+-	dcerpc_working_Type.tp_base = Object_Type;
++static PyTypeObject dcerpc_sec_vt_header2_Type = {
++	PyObject_HEAD_INIT(NULL) 0,
++	.tp_name = "dcerpc.sec_vt_header2",
++	.tp_getset = py_dcerpc_sec_vt_header2_getsetters,
++	.tp_methods = NULL,
++	.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
++	.tp_basicsize = sizeof(py_talloc_Object),
++	.tp_new = py_dcerpc_sec_vt_header2_new,
++};
+ 
+-	RTSCookie_Type.tp_base = Object_Type;
++PyObject *py_import_dcerpc_sec_vt_union(TALLOC_CTX *mem_ctx, int level, union dcerpc_sec_vt_union *in)
++{
++	PyObject *ret;
+ 
+-	ClientAddress_Type.tp_base = Object_Type;
++	switch (level) {
++		case DCERPC_SEC_VT_COMMAND_BITMASK1:
++			ret = PyInt_FromLong(in->bitmask1);
++			return ret;
+ 
+-	FlowControlAcknowledgment_Type.tp_base = Object_Type;
++		case DCERPC_SEC_VT_COMMAND_PCONTEXT:
++			ret = py_talloc_reference_ex(&dcerpc_sec_vt_pcontext_Type, mem_ctx, &in->pcontext);
++			return ret;
+ 
+-	dcerpc_rts_cmd_ReceiveWindowSize_Type.tp_base = Object_Type;
++		case DCERPC_SEC_VT_COMMAND_HEADER2:
++			ret = py_talloc_reference_ex(&dcerpc_sec_vt_header2_Type, mem_ctx, &in->header2);
++			return ret;
+ 
+-	dcerpc_rts_cmd_FlowControlAck_Type.tp_base = Object_Type;
++		default:
++			ret = PyString_FromStringAndSize((char *)(in->_unknown).data, (in->_unknown).length);
++			return ret;
+ 
+-	dcerpc_rts_cmd_ConnectionTimeout_Type.tp_base = Object_Type;
++	}
++	PyErr_SetString(PyExc_TypeError, "unknown union level");
++	return NULL;
++}
+ 
+-	dcerpc_rts_cmd_Cookie_Type.tp_base = Object_Type;
++union dcerpc_sec_vt_union *py_export_dcerpc_sec_vt_union(TALLOC_CTX *mem_ctx, int level, PyObject *in)
++{
++	union dcerpc_sec_vt_union *ret = talloc_zero(mem_ctx, union dcerpc_sec_vt_union);
++	switch (level) {
++		case DCERPC_SEC_VT_COMMAND_BITMASK1:
++			if (PyLong_Check(in)) {
++				ret->bitmask1 = PyLong_AsLongLong(in);
++			} else if (PyInt_Check(in)) {
++				ret->bitmask1 = PyInt_AsLong(in);
++			} else {
++				PyErr_Format(PyExc_TypeError, "Expected type %s or %s",\
++				  PyInt_Type.tp_name, PyLong_Type.tp_name);
++				talloc_free(ret); return NULL;
++			}
++			break;
+ 
+-	dcerpc_rts_cmd_ChannelLifetime_Type.tp_base = Object_Type;
++		case DCERPC_SEC_VT_COMMAND_PCONTEXT:
++			PY_CHECK_TYPE(&dcerpc_sec_vt_pcontext_Type, in, talloc_free(ret); return NULL;);
++			if (talloc_reference(mem_ctx, py_talloc_get_mem_ctx(in)) == NULL) {
++				PyErr_NoMemory();
++				talloc_free(ret); return NULL;
++			}
++			ret->pcontext = *(struct dcerpc_sec_vt_pcontext *)py_talloc_get_ptr(in);
++			break;
+ 
+-	dcerpc_rts_cmd_ClientKeepalive_Type.tp_base = Object_Type;
++		case DCERPC_SEC_VT_COMMAND_HEADER2:
++			PY_CHECK_TYPE(&dcerpc_sec_vt_header2_Type, in, talloc_free(ret); return NULL;);
++			if (talloc_reference(mem_ctx, py_talloc_get_mem_ctx(in)) == NULL) {
++				PyErr_NoMemory();
++				talloc_free(ret); return NULL;
++			}
++			ret->header2 = *(struct dcerpc_sec_vt_header2 *)py_talloc_get_ptr(in);
++			break;
+ 
+-	dcerpc_rts_cmd_Version_Type.tp_base = Object_Type;
++		default:
++			ret->_unknown = data_blob_talloc(mem_ctx, PyString_AS_STRING(in), PyString_GET_SIZE(in));
++			break;
+ 
+-	dcerpc_rts_cmd_Empty_Type.tp_base = Object_Type;
++	}
+ 
+-	dcerpc_rts_cmd_Padding_Type.tp_base = Object_Type;
++	return ret;
++}
+ 
+-	dcerpc_rts_cmd_NegativeANCE_Type.tp_base = Object_Type;
+ 
+-	dcerpc_rts_cmd_ANCE_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_get_command(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt *object = (struct dcerpc_sec_vt *)py_talloc_get_ptr(obj);
++	PyObject *py_command;
++	py_command = PyInt_FromLong(object->command);
++	return py_command;
++}
+ 
+-	dcerpc_rts_cmd_ClientAddress_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_set_command(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt *object = (struct dcerpc_sec_vt *)py_talloc_get_ptr(py_obj);
++	if (PyLong_Check(value)) {
++		object->command = PyLong_AsLongLong(value);
++	} else if (PyInt_Check(value)) {
++		object->command = PyInt_AsLong(value);
++	} else {
++		PyErr_Format(PyExc_TypeError, "Expected type %s or %s",\
++		  PyInt_Type.tp_name, PyLong_Type.tp_name);
++		return -1;
++	}
++	return 0;
++}
+ 
+-	dcerpc_rts_cmd_AssociationGroupId_Type.tp_base = Object_Type;
++static PyObject *py_dcerpc_sec_vt_get_u(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt *object = (struct dcerpc_sec_vt *)py_talloc_get_ptr(obj);
++	PyObject *py_u;
++	py_u = py_import_dcerpc_sec_vt_union(py_talloc_get_mem_ctx(obj), object->command & DCERPC_SEC_VT_COMMAND_ENUM, &object->u);
++	if (py_u == NULL) {
++		return NULL;
++	}
++	return py_u;
++}
+ 
+-	dcerpc_rts_cmd_Destination_Type.tp_base = Object_Type;
++static int py_dcerpc_sec_vt_set_u(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt *object = (struct dcerpc_sec_vt *)py_talloc_get_ptr(py_obj);
++	{
++		union dcerpc_sec_vt_union *u_switch_1;
++		u_switch_1 = py_export_dcerpc_sec_vt_union(py_talloc_get_mem_ctx(py_obj), object->command & DCERPC_SEC_VT_COMMAND_ENUM, value);
++		if (u_switch_1 == NULL) {
++			return -1;
++		}
++		object->u = *u_switch_1;
++	}
++	return 0;
++}
+ 
+-	dcerpc_rts_cmd_PingTrafficSentNotify_Type.tp_base = Object_Type;
++static PyGetSetDef py_dcerpc_sec_vt_getsetters[] = {
++	{ discard_const_p(char, "command"), py_dcerpc_sec_vt_get_command, py_dcerpc_sec_vt_set_command },
++	{ discard_const_p(char, "u"), py_dcerpc_sec_vt_get_u, py_dcerpc_sec_vt_set_u },
++	{ NULL }
++};
++
++static PyObject *py_dcerpc_sec_vt_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
++{
++	return py_talloc_new(struct dcerpc_sec_vt, type);
++}
++
++
++static PyTypeObject dcerpc_sec_vt_Type = {
++	PyObject_HEAD_INIT(NULL) 0,
++	.tp_name = "dcerpc.sec_vt",
++	.tp_getset = py_dcerpc_sec_vt_getsetters,
++	.tp_methods = NULL,
++	.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
++	.tp_basicsize = sizeof(py_talloc_Object),
++	.tp_new = py_dcerpc_sec_vt_new,
++};
++
++
++static PyObject *py_dcerpc_sec_vt_count_get_count(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_vt_count *object = (struct dcerpc_sec_vt_count *)py_talloc_get_ptr(obj);
++	PyObject *py_count;
++	py_count = PyInt_FromLong(object->count);
++	return py_count;
++}
++
++static int py_dcerpc_sec_vt_count_set_count(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_vt_count *object = (struct dcerpc_sec_vt_count *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyInt_Type, value, return -1;);
++	object->count = PyInt_AsLong(value);
++	return 0;
++}
++
++static PyGetSetDef py_dcerpc_sec_vt_count_getsetters[] = {
++	{ discard_const_p(char, "count"), py_dcerpc_sec_vt_count_get_count, py_dcerpc_sec_vt_count_set_count },
++	{ NULL }
++};
++
++static PyObject *py_dcerpc_sec_vt_count_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
++{
++	return py_talloc_new(struct dcerpc_sec_vt_count, type);
++}
++
++static PyObject *py_dcerpc_sec_vt_count_ndr_pack(PyObject *py_obj)
++{
++	struct dcerpc_sec_vt_count *object = (struct dcerpc_sec_vt_count *)py_talloc_get_ptr(py_obj);
++	DATA_BLOB blob;
++	enum ndr_err_code err;
++	err = ndr_push_struct_blob(&blob, py_talloc_get_mem_ctx(py_obj), object, (ndr_push_flags_fn_t)ndr_push_dcerpc_sec_vt_count);
++	if (err != NDR_ERR_SUCCESS) {
++		PyErr_SetNdrError(err);
++		return NULL;
++	}
++
++	return PyString_FromStringAndSize((char *)blob.data, blob.length);
++}
++
++static PyObject *py_dcerpc_sec_vt_count_ndr_unpack(PyObject *py_obj, PyObject *args)
++{
++	struct dcerpc_sec_vt_count *object = (struct dcerpc_sec_vt_count *)py_talloc_get_ptr(py_obj);
++	DATA_BLOB blob;
++	enum ndr_err_code err;
++	if (!PyArg_ParseTuple(args, "s#:__ndr_unpack__", &blob.data, &blob.length))
++		return NULL;
++
++	err = ndr_pull_struct_blob_all(&blob, py_talloc_get_mem_ctx(py_obj), object, (ndr_pull_flags_fn_t)ndr_pull_dcerpc_sec_vt_count);
++	if (err != NDR_ERR_SUCCESS) {
++		PyErr_SetNdrError(err);
++		return NULL;
++	}
++
++	Py_RETURN_NONE;
++}
++
++static PyObject *py_dcerpc_sec_vt_count_ndr_print(PyObject *py_obj)
++{
++	struct dcerpc_sec_vt_count *object = (struct dcerpc_sec_vt_count *)py_talloc_get_ptr(py_obj);
++	PyObject *ret;
++	char *retstr;
++
++	retstr = ndr_print_struct_string(py_talloc_get_mem_ctx(py_obj), (ndr_print_fn_t)ndr_print_dcerpc_sec_vt_count, "dcerpc_sec_vt_count", object);
++	ret = PyString_FromString(retstr);
++	talloc_free(retstr);
++
++	return ret;
++}
++
++static PyMethodDef py_dcerpc_sec_vt_count_methods[] = {
++	{ "__ndr_pack__", (PyCFunction)py_dcerpc_sec_vt_count_ndr_pack, METH_NOARGS, "S.ndr_pack(object) -> blob\nNDR pack" },
++	{ "__ndr_unpack__", (PyCFunction)py_dcerpc_sec_vt_count_ndr_unpack, METH_VARARGS, "S.ndr_unpack(class, blob) -> None\nNDR unpack" },
++	{ "__ndr_print__", (PyCFunction)py_dcerpc_sec_vt_count_ndr_print, METH_VARARGS, "S.ndr_print(object) -> None\nNDR print" },
++	{ NULL, NULL, 0, NULL }
++};
++
++
++static PyTypeObject dcerpc_sec_vt_count_Type = {
++	PyObject_HEAD_INIT(NULL) 0,
++	.tp_name = "dcerpc.sec_vt_count",
++	.tp_getset = py_dcerpc_sec_vt_count_getsetters,
++	.tp_methods = py_dcerpc_sec_vt_count_methods,
++	.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
++	.tp_basicsize = sizeof(py_talloc_Object),
++	.tp_new = py_dcerpc_sec_vt_count_new,
++};
++
++
++static PyObject *py_dcerpc_sec_verification_trailer_get__pad(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(obj);
++	PyObject *py__pad;
++	py__pad = PyString_FromStringAndSize((char *)(object->_pad).data, (object->_pad).length);
++	return py__pad;
++}
++
++static int py_dcerpc_sec_verification_trailer_set__pad(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(py_obj);
++	object->_pad = data_blob_talloc(py_talloc_get_mem_ctx(py_obj), PyString_AS_STRING(value), PyString_GET_SIZE(value));
++	return 0;
++}
++
++static PyObject *py_dcerpc_sec_verification_trailer_get_magic(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(obj);
++	PyObject *py_magic;
++	py_magic = PyList_New(8);
++	if (py_magic == NULL) {
++		return NULL;
++	}
++	{
++		int magic_cntr_0;
++		for (magic_cntr_0 = 0; magic_cntr_0 < 8; magic_cntr_0++) {
++			PyObject *py_magic_0;
++			py_magic_0 = PyInt_FromLong(object->magic[magic_cntr_0]);
++			PyList_SetItem(py_magic, magic_cntr_0, py_magic_0);
++		}
++	}
++	return py_magic;
++}
++
++static int py_dcerpc_sec_verification_trailer_set_magic(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyList_Type, value, return -1;);
++	{
++		int magic_cntr_0;
++		for (magic_cntr_0 = 0; magic_cntr_0 < PyList_GET_SIZE(value); magic_cntr_0++) {
++			PY_CHECK_TYPE(&PyInt_Type, PyList_GET_ITEM(value, magic_cntr_0), return -1;);
++			object->magic[magic_cntr_0] = PyInt_AsLong(PyList_GET_ITEM(value, magic_cntr_0));
++		}
++	}
++	return 0;
++}
++
++static PyObject *py_dcerpc_sec_verification_trailer_get_count(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(obj);
++	PyObject *py_count;
++	py_count = py_talloc_reference_ex(&dcerpc_sec_vt_count_Type, py_talloc_get_mem_ctx(obj), &object->count);
++	return py_count;
++}
++
++static int py_dcerpc_sec_verification_trailer_set_count(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&dcerpc_sec_vt_count_Type, value, return -1;);
++	if (talloc_reference(py_talloc_get_mem_ctx(py_obj), py_talloc_get_mem_ctx(value)) == NULL) {
++		PyErr_NoMemory();
++		return -1;
++	}
++	object->count = *(struct dcerpc_sec_vt_count *)py_talloc_get_ptr(value);
++	return 0;
++}
++
++static PyObject *py_dcerpc_sec_verification_trailer_get_commands(PyObject *obj, void *closure)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(obj);
++	PyObject *py_commands;
++	py_commands = PyList_New(object->count.count);
++	if (py_commands == NULL) {
++		return NULL;
++	}
++	{
++		int commands_cntr_0;
++		for (commands_cntr_0 = 0; commands_cntr_0 < object->count.count; commands_cntr_0++) {
++			PyObject *py_commands_0;
++			py_commands_0 = py_talloc_reference_ex(&dcerpc_sec_vt_Type, object->commands, &object->commands[commands_cntr_0]);
++			PyList_SetItem(py_commands, commands_cntr_0, py_commands_0);
++		}
++	}
++	return py_commands;
++}
++
++static int py_dcerpc_sec_verification_trailer_set_commands(PyObject *py_obj, PyObject *value, void *closure)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(py_obj);
++	PY_CHECK_TYPE(&PyList_Type, value, return -1;);
++	{
++		int commands_cntr_0;
++		object->commands = talloc_array_ptrtype(py_talloc_get_mem_ctx(py_obj), object->commands, PyList_GET_SIZE(value));
++		if (!object->commands) { return -1;; }
++		talloc_set_name_const(object->commands, "ARRAY: object->commands");
++		for (commands_cntr_0 = 0; commands_cntr_0 < PyList_GET_SIZE(value); commands_cntr_0++) {
++			PY_CHECK_TYPE(&dcerpc_sec_vt_Type, PyList_GET_ITEM(value, commands_cntr_0), return -1;);
++			if (talloc_reference(object->commands, py_talloc_get_mem_ctx(PyList_GET_ITEM(value, commands_cntr_0))) == NULL) {
++				PyErr_NoMemory();
++				return -1;
++			}
++			object->commands[commands_cntr_0] = *(struct dcerpc_sec_vt *)py_talloc_get_ptr(PyList_GET_ITEM(value, commands_cntr_0));
++		}
++	}
++	return 0;
++}
++
++static PyGetSetDef py_dcerpc_sec_verification_trailer_getsetters[] = {
++	{ discard_const_p(char, "_pad"), py_dcerpc_sec_verification_trailer_get__pad, py_dcerpc_sec_verification_trailer_set__pad },
++	{ discard_const_p(char, "magic"), py_dcerpc_sec_verification_trailer_get_magic, py_dcerpc_sec_verification_trailer_set_magic },
++	{ discard_const_p(char, "count"), py_dcerpc_sec_verification_trailer_get_count, py_dcerpc_sec_verification_trailer_set_count },
++	{ discard_const_p(char, "commands"), py_dcerpc_sec_verification_trailer_get_commands, py_dcerpc_sec_verification_trailer_set_commands },
++	{ NULL }
++};
++
++static PyObject *py_dcerpc_sec_verification_trailer_new(PyTypeObject *type, PyObject *args, PyObject *kwargs)
++{
++	return py_talloc_new(struct dcerpc_sec_verification_trailer, type);
++}
++
++static PyObject *py_dcerpc_sec_verification_trailer_ndr_pack(PyObject *py_obj)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(py_obj);
++	DATA_BLOB blob;
++	enum ndr_err_code err;
++	err = ndr_push_struct_blob(&blob, py_talloc_get_mem_ctx(py_obj), object, (ndr_push_flags_fn_t)ndr_push_dcerpc_sec_verification_trailer);
++	if (err != NDR_ERR_SUCCESS) {
++		PyErr_SetNdrError(err);
++		return NULL;
++	}
++
++	return PyString_FromStringAndSize((char *)blob.data, blob.length);
++}
++
++static PyObject *py_dcerpc_sec_verification_trailer_ndr_unpack(PyObject *py_obj, PyObject *args)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(py_obj);
++	DATA_BLOB blob;
++	enum ndr_err_code err;
++	if (!PyArg_ParseTuple(args, "s#:__ndr_unpack__", &blob.data, &blob.length))
++		return NULL;
++
++	err = ndr_pull_struct_blob_all(&blob, py_talloc_get_mem_ctx(py_obj), object, (ndr_pull_flags_fn_t)ndr_pull_dcerpc_sec_verification_trailer);
++	if (err != NDR_ERR_SUCCESS) {
++		PyErr_SetNdrError(err);
++		return NULL;
++	}
++
++	Py_RETURN_NONE;
++}
++
++static PyObject *py_dcerpc_sec_verification_trailer_ndr_print(PyObject *py_obj)
++{
++	struct dcerpc_sec_verification_trailer *object = (struct dcerpc_sec_verification_trailer *)py_talloc_get_ptr(py_obj);
++	PyObject *ret;
++	char *retstr;
++
++	retstr = ndr_print_struct_string(py_talloc_get_mem_ctx(py_obj), (ndr_print_fn_t)ndr_print_dcerpc_sec_verification_trailer, "dcerpc_sec_verification_trailer", object);
++	ret = PyString_FromString(retstr);
++	talloc_free(retstr);
++
++	return ret;
++}
++
++static PyMethodDef py_dcerpc_sec_verification_trailer_methods[] = {
++	{ "__ndr_pack__", (PyCFunction)py_dcerpc_sec_verification_trailer_ndr_pack, METH_NOARGS, "S.ndr_pack(object) -> blob\nNDR pack" },
++	{ "__ndr_unpack__", (PyCFunction)py_dcerpc_sec_verification_trailer_ndr_unpack, METH_VARARGS, "S.ndr_unpack(class, blob) -> None\nNDR unpack" },
++	{ "__ndr_print__", (PyCFunction)py_dcerpc_sec_verification_trailer_ndr_print, METH_VARARGS, "S.ndr_print(object) -> None\nNDR print" },
++	{ NULL, NULL, 0, NULL }
++};
++
++
++static PyTypeObject dcerpc_sec_verification_trailer_Type = {
++	PyObject_HEAD_INIT(NULL) 0,
++	.tp_name = "dcerpc.sec_verification_trailer",
++	.tp_getset = py_dcerpc_sec_verification_trailer_getsetters,
++	.tp_methods = py_dcerpc_sec_verification_trailer_methods,
++	.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
++	.tp_basicsize = sizeof(py_talloc_Object),
++	.tp_new = py_dcerpc_sec_verification_trailer_new,
++};
++
++static PyMethodDef dcerpc_methods[] = {
++	{ NULL, NULL, 0, NULL }
++};
++
++void initdcerpc(void)
++{
++	PyObject *m;
++	PyObject *dep_talloc;
++	PyObject *dep_samba_dcerpc_misc;
++
++	dep_talloc = PyImport_ImportModule("talloc");
++	if (dep_talloc == NULL)
++		return;
++
++	dep_samba_dcerpc_misc = PyImport_ImportModule("samba.dcerpc.misc");
++	if (dep_samba_dcerpc_misc == NULL)
++		return;
++
++	ndr_syntax_id_Type = (PyTypeObject *)PyObject_GetAttrString(dep_samba_dcerpc_misc, "ndr_syntax_id");
++	if (ndr_syntax_id_Type == NULL)
++		return;
++
++	Object_Type = (PyTypeObject *)PyObject_GetAttrString(dep_talloc, "Object");
++	if (Object_Type == NULL)
++		return;
++
++	GUID_Type = (PyTypeObject *)PyObject_GetAttrString(dep_samba_dcerpc_misc, "GUID");
++	if (GUID_Type == NULL)
++		return;
++
++	dcerpc_ctx_list_Type.tp_base = Object_Type;
++
++	dcerpc_bind_Type.tp_base = Object_Type;
++
++	dcerpc_empty_Type.tp_base = Object_Type;
++
++	dcerpc_request_Type.tp_base = Object_Type;
++
++	dcerpc_ack_ctx_Type.tp_base = Object_Type;
++
++	dcerpc_bind_ack_Type.tp_base = Object_Type;
++
++	dcerpc_bind_nak_versions_Type.tp_base = Object_Type;
++
++	dcerpc_bind_nak_Type.tp_base = Object_Type;
++
++	dcerpc_response_Type.tp_base = Object_Type;
++
++	dcerpc_fault_Type.tp_base = Object_Type;
++
++	dcerpc_auth_Type.tp_base = Object_Type;
++
++	dcerpc_auth3_Type.tp_base = Object_Type;
++
++	dcerpc_orphaned_Type.tp_base = Object_Type;
++
++	dcerpc_co_cancel_Type.tp_base = Object_Type;
++
++	dcerpc_cl_cancel_Type.tp_base = Object_Type;
++
++	dcerpc_cancel_ack_Type.tp_base = Object_Type;
++
++	dcerpc_fack_Type.tp_base = Object_Type;
++
++	dcerpc_ack_Type.tp_base = Object_Type;
++
++	dcerpc_ping_Type.tp_base = Object_Type;
++
++	dcerpc_shutdown_Type.tp_base = Object_Type;
++
++	dcerpc_working_Type.tp_base = Object_Type;
++
++	RTSCookie_Type.tp_base = Object_Type;
++
++	ClientAddress_Type.tp_base = Object_Type;
++
++	FlowControlAcknowledgment_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_ReceiveWindowSize_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_FlowControlAck_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_ConnectionTimeout_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_Cookie_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_ChannelLifetime_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_ClientKeepalive_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_Version_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_Empty_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_Padding_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_NegativeANCE_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_ANCE_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_ClientAddress_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_AssociationGroupId_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_Destination_Type.tp_base = Object_Type;
++
++	dcerpc_rts_cmd_PingTrafficSentNotify_Type.tp_base = Object_Type;
+ 
+ 	dcerpc_rts_cmd_Type.tp_base = Object_Type;
+ 
+@@ -5825,6 +6477,16 @@ void initdcerpc(void)
+ 
+ 	ncadg_packet_Type.tp_base = Object_Type;
+ 
++	dcerpc_sec_vt_pcontext_Type.tp_base = Object_Type;
++
++	dcerpc_sec_vt_header2_Type.tp_base = Object_Type;
++
++	dcerpc_sec_vt_Type.tp_base = Object_Type;
++
++	dcerpc_sec_vt_count_Type.tp_base = Object_Type;
++
++	dcerpc_sec_verification_trailer_Type.tp_base = Object_Type;
++
+ 	if (PyType_Ready(&dcerpc_ctx_list_Type) < 0)
+ 		return;
+ 	if (PyType_Ready(&dcerpc_bind_Type) < 0)
+@@ -5911,6 +6573,16 @@ void initdcerpc(void)
+ 		return;
+ 	if (PyType_Ready(&ncadg_packet_Type) < 0)
+ 		return;
++	if (PyType_Ready(&dcerpc_sec_vt_pcontext_Type) < 0)
++		return;
++	if (PyType_Ready(&dcerpc_sec_vt_header2_Type) < 0)
++		return;
++	if (PyType_Ready(&dcerpc_sec_vt_Type) < 0)
++		return;
++	if (PyType_Ready(&dcerpc_sec_vt_count_Type) < 0)
++		return;
++	if (PyType_Ready(&dcerpc_sec_verification_trailer_Type) < 0)
++		return;
+ #ifdef PY_CTX_LIST_PATCH
+ 	PY_CTX_LIST_PATCH(&dcerpc_ctx_list_Type);
+ #endif
+@@ -6040,142 +6712,169 @@ void initdcerpc(void)
+ #ifdef PY_NCADG_PACKET_PATCH
+ 	PY_NCADG_PACKET_PATCH(&ncadg_packet_Type);
+ #endif
++#ifdef PY_SEC_VT_PCONTEXT_PATCH
++	PY_SEC_VT_PCONTEXT_PATCH(&dcerpc_sec_vt_pcontext_Type);
++#endif
++#ifdef PY_SEC_VT_HEADER2_PATCH
++	PY_SEC_VT_HEADER2_PATCH(&dcerpc_sec_vt_header2_Type);
++#endif
++#ifdef PY_SEC_VT_PATCH
++	PY_SEC_VT_PATCH(&dcerpc_sec_vt_Type);
++#endif
++#ifdef PY_SEC_VT_COUNT_PATCH
++	PY_SEC_VT_COUNT_PATCH(&dcerpc_sec_vt_count_Type);
++#endif
++#ifdef PY_SEC_VERIFICATION_TRAILER_PATCH
++	PY_SEC_VERIFICATION_TRAILER_PATCH(&dcerpc_sec_verification_trailer_Type);
++#endif
+ 
+ 	m = Py_InitModule3("dcerpc", dcerpc_methods, "dcerpc DCE/RPC");
+ 	if (m == NULL)
+ 		return;
+ 
+-	PyModule_AddObject(m, "DCERPC_PKT_CL_CANCEL", PyInt_FromLong(DCERPC_PKT_CL_CANCEL));
+-	PyModule_AddObject(m, "DCERPC_FAULT_OP_RNG_ERROR", PyInt_FromLong(0x1c010002));
+-	PyModule_AddObject(m, "DCERPC_PFC_FLAG_MAYBE", PyInt_FromLong(0x40));
++	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_SCHANNEL", PyInt_FromLong(DCERPC_AUTH_TYPE_SCHANNEL));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_INT_OVERFLOW", PyInt_FromLong(DCERPC_NCA_S_FAULT_INT_OVERFLOW));
++	PyModule_AddObject(m, "DCERPC_PKT_ORPHANED", PyInt_FromLong(DCERPC_PKT_ORPHANED));
++	PyModule_AddObject(m, "RTS_FLAG_ECHO", PyInt_FromLong(RTS_FLAG_ECHO));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_PENDING_CANCEL_OR_HDR_SIGNING", PyInt_FromLong(DCERPC_PFC_FLAG_PENDING_CANCEL_OR_HDR_SIGNING));
++	PyModule_AddObject(m, "DCERPC_SEC_VT_COMMAND_END", PyInt_FromLong(DCERPC_SEC_VT_COMMAND_END));
++	PyModule_AddObject(m, "DCERPC_PKT_WORKING", PyInt_FromLong(DCERPC_PKT_WORKING));
++	PyModule_AddObject(m, "DCERPC_FAULT_TODO", PyInt_FromLong(0x00000042));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_ADDR_ERROR", PyInt_FromLong(DCERPC_NCA_S_FAULT_ADDR_ERROR));
++	PyModule_AddObject(m, "DCERPC_FAULT_ACCESS_DENIED", PyInt_FromLong(0x00000005));
++	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_KRB5", PyInt_FromLong(DCERPC_AUTH_TYPE_KRB5));
++	PyModule_AddObject(m, "DCERPC_NCA_S_INVALID_CRC", PyInt_FromLong(DCERPC_NCA_S_INVALID_CRC));
++	PyModule_AddObject(m, "DCERPC_BIND_PROVIDER_REJECT", PyInt_FromLong(2));
++	PyModule_AddObject(m, "DCERPC_AUTH_LEN_OFFSET", PyInt_FromLong(10));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_RPC_VERSION_MISMATCH", PyInt_FromLong(DCERPC_NCA_S_FAULT_RPC_VERSION_MISMATCH));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_INVALID_TAG", PyInt_FromLong(DCERPC_NCA_S_FAULT_INVALID_TAG));
++	PyModule_AddObject(m, "DCERPC_FAULT_CANT_PERFORM", PyInt_FromLong(0x000006d8));
++	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_DIGEST", PyInt_FromLong(DCERPC_AUTH_TYPE_DIGEST));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_SUPPORT_HEADER_SIGN", NULL);
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_COMM_ERROR", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_COMM_ERROR));
++	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_NONE", PyInt_FromLong(DCERPC_AUTH_TYPE_NONE));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_OP_RNG_ERROR", PyInt_FromLong(DCERPC_NCA_S_OP_RNG_ERROR));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_ORDER", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_ORDER));
+-	PyModule_AddObject(m, "RTS_FLAG_NONE", PyInt_FromLong(RTS_FLAG_NONE));
++	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_DPA", PyInt_FromLong(DCERPC_AUTH_TYPE_DPA));
++	PyModule_AddObject(m, "FDInProxy", PyInt_FromLong(FDInProxy));
++	PyModule_AddObject(m, "RTS_FLAG_OUT_CHANNEL", PyInt_FromLong(RTS_FLAG_OUT_CHANNEL));
++	PyModule_AddObject(m, "DCERPC_NCA_S_INVALID_CHECKSUM", PyInt_FromLong(DCERPC_NCA_S_INVALID_CHECKSUM));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_DID_NOT_EXECUTE", PyInt_FromLong(DCERPC_PFC_FLAG_DID_NOT_EXECUTE));
++	PyModule_AddObject(m, "RTS_FLAG_EOF", PyInt_FromLong(RTS_FLAG_EOF));
++	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_DEFAULT", PyInt_FromLong(DCERPC_AUTH_LEVEL_CONNECT));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_TX_OPEN_FAILED", PyInt_FromLong(DCERPC_NCA_S_FAULT_TX_OPEN_FAILED));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_EMPTY", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_EMPTY));
++	PyModule_AddObject(m, "DCERPC_NCA_S_WRONG_BOOT_TIME", PyInt_FromLong(DCERPC_NCA_S_WRONG_BOOT_TIME));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_NO_CLIENT_STUB", PyInt_FromLong(DCERPC_NCA_S_FAULT_NO_CLIENT_STUB));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_DISCIPLINE", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_DISCIPLINE));
++	PyModule_AddObject(m, "DCERPC_PKT_RTS", PyInt_FromLong(DCERPC_PKT_RTS));
++	PyModule_AddObject(m, "DCERPC_BIND_REASON_ASYNTAX", PyInt_FromLong(1));
+ 	PyModule_AddObject(m, "DCERPC_PKT_SHUTDOWN", PyInt_FromLong(DCERPC_PKT_SHUTDOWN));
+ 	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_CALL", PyInt_FromLong(DCERPC_AUTH_LEVEL_CALL));
+-	PyModule_AddObject(m, "DCERPC_PKT_RTS", PyInt_FromLong(DCERPC_PKT_RTS));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_UNSUPPORTED_TYPE", PyInt_FromLong(DCERPC_NCA_S_UNSUPPORTED_TYPE));
++	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_NONE", PyInt_FromLong(DCERPC_AUTH_LEVEL_NONE));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_FP_DIV_BY_ZERO", PyInt_FromLong(DCERPC_NCA_S_FAULT_FP_DIV_BY_ZERO));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_MANAGER_NOT_ENTERED", PyInt_FromLong(DCERPC_NCA_S_FAULT_MANAGER_NOT_ENTERED));
++	PyModule_AddObject(m, "RTS_FLAG_NONE", PyInt_FromLong(RTS_FLAG_NONE));
++	PyModule_AddObject(m, "DCERPC_FRAG_LEN_OFFSET", PyInt_FromLong(8));
++	PyModule_AddObject(m, "DCERPC_DREP_LE", PyInt_FromLong(0x10));
++	PyModule_AddObject(m, "DCERPC_NCA_S_YOU_CRASHED", PyInt_FromLong(DCERPC_NCA_S_YOU_CRASHED));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_FP_UNDERFLOW", PyInt_FromLong(DCERPC_NCA_S_FAULT_FP_UNDERFLOW));
+-	PyModule_AddObject(m, "DCERPC_PFC_FLAG_SUPPORT_HEADER_SIGN", PyInt_FromLong(DCERPC_PFC_FLAG_PENDING_CANCEL));
+-	PyModule_AddObject(m, "RTS_FLAG_PING", PyInt_FromLong(RTS_FLAG_PING));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_ILL_INST", PyInt_FromLong(DCERPC_NCA_S_FAULT_ILL_INST));
+-	PyModule_AddObject(m, "DCERPC_FAULT_INVALID_TAG", PyInt_FromLong(0x1c000006));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_FP_ERROR", PyInt_FromLong(DCERPC_NCA_S_FAULT_FP_ERROR));
+-	PyModule_AddObject(m, "DCERPC_PKT_ORPHANED", PyInt_FromLong(DCERPC_PKT_ORPHANED));
+-	PyModule_AddObject(m, "DCERPC_BIND_REASON_INVALID_AUTH_TYPE", PyInt_FromLong(8));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_DPA", PyInt_FromLong(DCERPC_AUTH_TYPE_DPA));
+-	PyModule_AddObject(m, "DCERPC_DREP_OFFSET", PyInt_FromLong(4));
+-	PyModule_AddObject(m, "FDOutProxy", PyInt_FromLong(FDOutProxy));
+-	PyModule_AddObject(m, "RTS_FLAG_RECYCLE_CHANNEL", PyInt_FromLong(RTS_FLAG_RECYCLE_CHANNEL));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_UNSPEC", PyInt_FromLong(DCERPC_NCA_S_FAULT_UNSPEC));
+-	PyModule_AddObject(m, "DCERPC_PKT_AUTH3", PyInt_FromLong(DCERPC_PKT_AUTH3));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_UNKNOWN_IF", PyInt_FromLong(DCERPC_NCA_S_UNKNOWN_IF));
+-	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_DEFAULT", PyInt_FromLong(DCERPC_AUTH_LEVEL_CONNECT));
+-	PyModule_AddObject(m, "DCERPC_BIND_PROVIDER_REJECT", PyInt_FromLong(2));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_LAST", PyInt_FromLong(DCERPC_PFC_FLAG_LAST));
++	PyModule_AddObject(m, "DCERPC_FAULT_UNK_IF", PyInt_FromLong(0x1c010003));
++	PyModule_AddObject(m, "DCERPC_SEC_VT_MAX_SIZE", PyInt_FromLong(1024));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_REMOTE_NO_MEMORY", PyInt_FromLong(DCERPC_NCA_S_FAULT_REMOTE_NO_MEMORY));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_REMOTE_COMM_FAILURE", PyInt_FromLong(DCERPC_NCA_S_FAULT_REMOTE_COMM_FAILURE));
++	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_INTEGRITY", PyInt_FromLong(DCERPC_AUTH_LEVEL_INTEGRITY));
++	PyModule_AddObject(m, "DCERPC_PKT_FACK", PyInt_FromLong(DCERPC_PKT_FACK));
+ 	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_PRIVACY", PyInt_FromLong(DCERPC_AUTH_LEVEL_PRIVACY));
+-	PyModule_AddObject(m, "DCERPC_CALL_ID_OFFSET", PyInt_FromLong(12));
+-	PyModule_AddObject(m, "DECRPC_BIND_PROTOCOL_VERSION_NOT_SUPPORTED", PyInt_FromLong(4));
+-	PyModule_AddObject(m, "DCERPC_PFC_FLAG_LAST", PyInt_FromLong(0x02));
+-	PyModule_AddObject(m, "DCERPC_PKT_WORKING", PyInt_FromLong(DCERPC_PKT_WORKING));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_SCHANNEL", PyInt_FromLong(DCERPC_AUTH_TYPE_SCHANNEL));
+-	PyModule_AddObject(m, "DCERPC_FRAG_LEN_OFFSET", PyInt_FromLong(8));
+-	PyModule_AddObject(m, "DCERPC_PKT_CANCEL_ACK", PyInt_FromLong(DCERPC_PKT_CANCEL_ACK));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_DIGEST", PyInt_FromLong(DCERPC_AUTH_TYPE_DIGEST));
+-	PyModule_AddObject(m, "RTS_FLAG_OUT_CHANNEL", PyInt_FromLong(RTS_FLAG_OUT_CHANNEL));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_COMM_ERROR", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_COMM_ERROR));
+-	PyModule_AddObject(m, "DCERPC_FAULT_SEC_PKG_ERROR", PyInt_FromLong(0x00000721));
+-	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_PACKET", PyInt_FromLong(DCERPC_AUTH_LEVEL_PACKET));
+-	PyModule_AddObject(m, "DCERPC_PKT_REJECT", PyInt_FromLong(DCERPC_PKT_REJECT));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_COMM_FAILURE", PyInt_FromLong(DCERPC_NCA_S_COMM_FAILURE));
+-	PyModule_AddObject(m, "DCERPC_FAULT_CONTEXT_MISMATCH", PyInt_FromLong(0x1c00001a));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_USER_DEFINED", PyInt_FromLong(DCERPC_NCA_S_FAULT_USER_DEFINED));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_MAYBE", PyInt_FromLong(DCERPC_PFC_FLAG_MAYBE));
+ 	PyModule_AddObject(m, "DCERPC_FAULT_NDR", PyInt_FromLong(0x000006f7));
+-	PyModule_AddObject(m, "DCERPC_PKT_BIND", PyInt_FromLong(DCERPC_PKT_BIND));
+-	PyModule_AddObject(m, "DCERPC_PFC_FLAG_FIRST", PyInt_FromLong(0x01));
+ 	PyModule_AddObject(m, "RTS_FLAG_IN_CHANNEL", PyInt_FromLong(RTS_FLAG_IN_CHANNEL));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_INVALID_BOUND", PyInt_FromLong(DCERPC_NCA_S_FAULT_INVALID_BOUND));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_WRONG_BOOT_TIME", PyInt_FromLong(DCERPC_NCA_S_WRONG_BOOT_TIME));
+-	PyModule_AddObject(m, "RTS_FLAG_OTHER_CMD", PyInt_FromLong(RTS_FLAG_OTHER_CMD));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_WHO_ARE_YOU_FAILED", PyInt_FromLong(DCERPC_NCA_S_FAULT_WHO_ARE_YOU_FAILED));
+-	PyModule_AddObject(m, "DCERPC_PKT_FACK", PyInt_FromLong(DCERPC_PKT_FACK));
+-	PyModule_AddObject(m, "DCERPC_RESPONSE_LENGTH", PyInt_FromLong(24));
++	PyModule_AddObject(m, "DCERPC_CALL_ID_OFFSET", PyInt_FromLong(12));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_UNUSED_1C00001E", PyInt_FromLong(DCERPC_NCA_S_UNUSED_1C00001E));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_YOU_CRASHED", PyInt_FromLong(DCERPC_NCA_S_YOU_CRASHED));
+-	PyModule_AddObject(m, "DCERPC_PKT_BIND_NAK", PyInt_FromLong(DCERPC_PKT_BIND_NAK));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_INVALID_CHECKSUM", PyInt_FromLong(DCERPC_NCA_S_INVALID_CHECKSUM));
+-	PyModule_AddObject(m, "RTS_IPV6", PyInt_FromLong(RTS_IPV6));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_NO_CLIENT_STUB", PyInt_FromLong(DCERPC_NCA_S_FAULT_NO_CLIENT_STUB));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_INT_DIV_BY_ZERO", PyInt_FromLong(DCERPC_NCA_S_FAULT_INT_DIV_BY_ZERO));
+-	PyModule_AddObject(m, "DCERPC_FAULT_OTHER", PyInt_FromLong(0x00000001));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_MANAGER_NOT_ENTERED", PyInt_FromLong(DCERPC_NCA_S_FAULT_MANAGER_NOT_ENTERED));
+-	PyModule_AddObject(m, "DCERPC_PFC_OFFSET", PyInt_FromLong(3));
++	PyModule_AddObject(m, "DCERPC_PKT_ALTER_RESP", PyInt_FromLong(DCERPC_PKT_ALTER_RESP));
+ 	PyModule_AddObject(m, "DCERPC_PKT_PING", PyInt_FromLong(DCERPC_PKT_PING));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_EMPTY", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_EMPTY));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_PROTO_ERROR", PyInt_FromLong(DCERPC_NCA_S_PROTO_ERROR));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_INVALID_CRC", PyInt_FromLong(DCERPC_NCA_S_INVALID_CRC));
+-	PyModule_AddObject(m, "DCERPC_PKT_RESPONSE", PyInt_FromLong(DCERPC_PKT_RESPONSE));
+-	PyModule_AddObject(m, "DCERPC_AUTH_LEN_OFFSET", PyInt_FromLong(10));
++	PyModule_AddObject(m, "DCERPC_REQUEST_LENGTH", PyInt_FromLong(24));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_UNSPEC_REJECT", PyInt_FromLong(DCERPC_NCA_S_FAULT_UNSPEC_REJECT));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_OBJECT_NOT_FOUND", PyInt_FromLong(DCERPC_NCA_S_FAULT_OBJECT_NOT_FOUND));
+-	PyModule_AddObject(m, "FDClient", PyInt_FromLong(FDClient));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_CODESET_CONV_ERROR", PyInt_FromLong(DCERPC_NCA_S_FAULT_CODESET_CONV_ERROR));
++	PyModule_AddObject(m, "DCERPC_NCA_S_UNSUPPORTED_AUTHN_LEVEL", PyInt_FromLong(DCERPC_NCA_S_UNSUPPORTED_AUTHN_LEVEL));
++	PyModule_AddObject(m, "DCERPC_PKT_NOCALL", PyInt_FromLong(DCERPC_PKT_NOCALL));
++	PyModule_AddObject(m, "DCERPC_NCACN_PAYLOAD_OFFSET", PyInt_FromLong(16));
++	PyModule_AddObject(m, "DCERPC_FAULT_OP_RNG_ERROR", PyInt_FromLong(0x1c010002));
++	PyModule_AddObject(m, "DCERPC_NCA_S_COMM_FAILURE", PyInt_FromLong(DCERPC_NCA_S_COMM_FAILURE));
++	PyModule_AddObject(m, "DCERPC_NCA_S_UNKNOWN_IF", PyInt_FromLong(DCERPC_NCA_S_UNKNOWN_IF));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_FP_ERROR", PyInt_FromLong(DCERPC_NCA_S_FAULT_FP_ERROR));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_OBJECT_UUID", PyInt_FromLong(DCERPC_PFC_FLAG_OBJECT_UUID));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_ORDER", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_ORDER));
+ 	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_MSMQ", PyInt_FromLong(DCERPC_AUTH_TYPE_MSMQ));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_USER_DEFINED", PyInt_FromLong(DCERPC_NCA_S_FAULT_USER_DEFINED));
+-	PyModule_AddObject(m, "DCERPC_PFC_FLAG_OBJECT_UUID", PyInt_FromLong(0x80));
++	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_CONNECT", PyInt_FromLong(DCERPC_AUTH_LEVEL_CONNECT));
++	PyModule_AddObject(m, "DCERPC_NCA_S_OUT_ARGS_TOO_BIG", PyInt_FromLong(DCERPC_NCA_S_OUT_ARGS_TOO_BIG));
++	PyModule_AddObject(m, "DCERPC_PKT_CO_CANCEL", PyInt_FromLong(DCERPC_PKT_CO_CANCEL));
++	PyModule_AddObject(m, "DCERPC_FAULT_CONTEXT_MISMATCH", PyInt_FromLong(0x1c00001a));
++	PyModule_AddObject(m, "DCERPC_PKT_BIND_NAK", PyInt_FromLong(DCERPC_PKT_BIND_NAK));
++	PyModule_AddObject(m, "FDServer", PyInt_FromLong(FDServer));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_ILL_INST", PyInt_FromLong(DCERPC_NCA_S_FAULT_ILL_INST));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_FIRST", PyInt_FromLong(DCERPC_PFC_FLAG_FIRST));
++	PyModule_AddObject(m, "FDClient", PyInt_FromLong(FDClient));
++	PyModule_AddObject(m, "DCERPC_PKT_CL_CANCEL", PyInt_FromLong(DCERPC_PKT_CL_CANCEL));
++	PyModule_AddObject(m, "DCERPC_PKT_FAULT", PyInt_FromLong(DCERPC_PKT_FAULT));
++	PyModule_AddObject(m, "DCERPC_SEC_VT_COMMAND_HEADER2", PyInt_FromLong(DCERPC_SEC_VT_COMMAND_HEADER2));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_INT_DIV_BY_ZERO", PyInt_FromLong(DCERPC_NCA_S_FAULT_INT_DIV_BY_ZERO));
++	PyModule_AddObject(m, "DCERPC_FRAG_MAX_SIZE", PyInt_FromLong(5840));
++	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_MSN", PyInt_FromLong(DCERPC_AUTH_TYPE_MSN));
+ 	PyModule_AddObject(m, "DCERPC_PKT_ACK", PyInt_FromLong(DCERPC_PKT_ACK));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_KRB5", PyInt_FromLong(DCERPC_AUTH_TYPE_KRB5));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_CONTEXT_MISMATCH", PyInt_FromLong(DCERPC_NCA_S_FAULT_CONTEXT_MISMATCH));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_STRING_TOO_LARGE", PyInt_FromLong(DCERPC_NCA_S_FAULT_STRING_TOO_LARGE));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_INT_OVERFLOW", PyInt_FromLong(DCERPC_NCA_S_FAULT_INT_OVERFLOW));
+-	PyModule_AddObject(m, "DCERPC_REQUEST_LENGTH", PyInt_FromLong(24));
+-	PyModule_AddObject(m, "FDInProxy", PyInt_FromLong(FDInProxy));
+-	PyModule_AddObject(m, "DCERPC_PKT_ALTER", PyInt_FromLong(DCERPC_PKT_ALTER));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_REMOTE_NO_MEMORY", PyInt_FromLong(DCERPC_NCA_S_FAULT_REMOTE_NO_MEMORY));
+-	PyModule_AddObject(m, "RTS_FLAG_ECHO", PyInt_FromLong(RTS_FLAG_ECHO));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_REMOTE_COMM_FAILURE", PyInt_FromLong(DCERPC_NCA_S_FAULT_REMOTE_COMM_FAILURE));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_TX_OPEN_FAILED", PyInt_FromLong(DCERPC_NCA_S_FAULT_TX_OPEN_FAILED));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_MSN", PyInt_FromLong(DCERPC_AUTH_TYPE_MSN));
+-	PyModule_AddObject(m, "DCERPC_PKT_NOCALL", PyInt_FromLong(DCERPC_PKT_NOCALL));
++	PyModule_AddObject(m, "DCERPC_AUTH_TRAILER_LENGTH", PyInt_FromLong(8));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_CANCEL", PyInt_FromLong(DCERPC_NCA_S_FAULT_CANCEL));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_FP_DIV_BY_ZERO", PyInt_FromLong(DCERPC_NCA_S_FAULT_FP_DIV_BY_ZERO));
+-	PyModule_AddObject(m, "DCERPC_FAULT_ACCESS_DENIED", PyInt_FromLong(0x00000005));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_NONE", PyInt_FromLong(DCERPC_AUTH_TYPE_NONE));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_NTLMSSP", PyInt_FromLong(DCERPC_AUTH_TYPE_NTLMSSP));
+-	PyModule_AddObject(m, "DCERPC_FAULT_CANT_PERFORM", PyInt_FromLong(0x000006d8));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_ADDR_ERROR", PyInt_FromLong(DCERPC_NCA_S_FAULT_ADDR_ERROR));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_OUT_ARGS_TOO_BIG", PyInt_FromLong(DCERPC_NCA_S_OUT_ARGS_TOO_BIG));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_DISCIPLINE", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_DISCIPLINE));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_RPC_VERSION_MISMATCH", PyInt_FromLong(DCERPC_NCA_S_FAULT_RPC_VERSION_MISMATCH));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_SERVER_TOO_BUSY", PyInt_FromLong(DCERPC_NCA_S_SERVER_TOO_BUSY));
+-	PyModule_AddObject(m, "DCERPC_FAULT_UNK_IF", PyInt_FromLong(0x1c010003));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_INVALID_PRES_CONTEXT_ID", PyInt_FromLong(DCERPC_NCA_S_INVALID_PRES_CONTEXT_ID));
+-	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_NONE", PyInt_FromLong(DCERPC_AUTH_LEVEL_NONE));
+-	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_CONNECT", PyInt_FromLong(DCERPC_AUTH_LEVEL_CONNECT));
+-	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_INTEGRITY", PyInt_FromLong(DCERPC_AUTH_LEVEL_INTEGRITY));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_CONTEXT_MISMATCH", PyInt_FromLong(DCERPC_NCA_S_FAULT_CONTEXT_MISMATCH));
+-	PyModule_AddObject(m, "DCERPC_BIND_REASON_ASYNTAX", PyInt_FromLong(1));
++	PyModule_AddObject(m, "DCERPC_DREP_OFFSET", PyInt_FromLong(4));
++	PyModule_AddObject(m, "DCERPC_AUTH_LEVEL_PACKET", PyInt_FromLong(DCERPC_AUTH_LEVEL_PACKET));
++	PyModule_AddObject(m, "DCERPC_SEC_VT_COMMAND_ENUM", PyInt_FromLong(DCERPC_SEC_VT_COMMAND_ENUM));
++	PyModule_AddObject(m, "RTS_FLAG_PING", PyInt_FromLong(RTS_FLAG_PING));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_FP_OVERRFLOW", PyInt_FromLong(DCERPC_NCA_S_FAULT_FP_OVERRFLOW));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TRAILER_LENGTH", PyInt_FromLong(8));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_MEMORY", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_MEMORY));
+-	PyModule_AddObject(m, "DCERPC_PKT_REQUEST", PyInt_FromLong(DCERPC_PKT_REQUEST));
+-	PyModule_AddObject(m, "DCERPC_PFC_FLAG_PENDING_CANCEL", PyInt_FromLong(0x04));
+-	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_NCALRPC_AS_SYSTEM", PyInt_FromLong(DCERPC_AUTH_TYPE_NCALRPC_AS_SYSTEM));
+-	PyModule_AddObject(m, "DCERPC_FAULT_TODO", PyInt_FromLong(0x00000042));
+-	PyModule_AddObject(m, "FDServer", PyInt_FromLong(FDServer));
+-	PyModule_AddObject(m, "RTS_IPV4", PyInt_FromLong(RTS_IPV4));
++	PyModule_AddObject(m, "DCERPC_FAULT_INVALID_TAG", PyInt_FromLong(0x1c000006));
++	PyModule_AddObject(m, "DCERPC_SEC_VT_COMMAND_PCONTEXT", PyInt_FromLong(DCERPC_SEC_VT_COMMAND_PCONTEXT));
++	PyModule_AddObject(m, "DCERPC_NCA_S_INVALID_PRES_CONTEXT_ID", PyInt_FromLong(DCERPC_NCA_S_INVALID_PRES_CONTEXT_ID));
++	PyModule_AddObject(m, "DCERPC_SEC_VT_CLIENT_SUPPORTS_HEADER_SIGNING", PyInt_FromLong(DCERPC_SEC_VT_CLIENT_SUPPORTS_HEADER_SIGNING));
++	PyModule_AddObject(m, "DCERPC_NCA_S_UNUSED_1C000011", PyInt_FromLong(DCERPC_NCA_S_UNUSED_1C000011));
++	PyModule_AddObject(m, "DCERPC_RESPONSE_LENGTH", PyInt_FromLong(24));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_WHO_ARE_YOU_FAILED", PyInt_FromLong(DCERPC_NCA_S_FAULT_WHO_ARE_YOU_FAILED));
++	PyModule_AddObject(m, "DCERPC_PKT_ALTER", PyInt_FromLong(DCERPC_PKT_ALTER));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_INVALID_BOUND", PyInt_FromLong(DCERPC_NCA_S_FAULT_INVALID_BOUND));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_OBJECT_NOT_FOUND", PyInt_FromLong(DCERPC_NCA_S_FAULT_OBJECT_NOT_FOUND));
++	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_NTLMSSP", PyInt_FromLong(DCERPC_AUTH_TYPE_NTLMSSP));
++	PyModule_AddObject(m, "RTS_FLAG_RECYCLE_CHANNEL", PyInt_FromLong(RTS_FLAG_RECYCLE_CHANNEL));
++	PyModule_AddObject(m, "DCERPC_NCA_S_SERVER_TOO_BUSY", PyInt_FromLong(DCERPC_NCA_S_SERVER_TOO_BUSY));
++	PyModule_AddObject(m, "DCERPC_BIND_REASON_INVALID_AUTH_TYPE", PyInt_FromLong(8));
++	PyModule_AddObject(m, "DECRPC_BIND_PROTOCOL_VERSION_NOT_SUPPORTED", PyInt_FromLong(4));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_PIPE_CLOSED", PyInt_FromLong(DCERPC_NCA_S_FAULT_PIPE_CLOSED));
+-	PyModule_AddObject(m, "DCERPC_PKT_ALTER_RESP", PyInt_FromLong(DCERPC_PKT_ALTER_RESP));
+-	PyModule_AddObject(m, "DCERPC_DREP_LE", PyInt_FromLong(0x10));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_INVALID_TAG", PyInt_FromLong(DCERPC_NCA_S_FAULT_INVALID_TAG));
+-	PyModule_AddObject(m, "DCERPC_PFC_FLAG_CONC_MPX", PyInt_FromLong(0x10));
++	PyModule_AddObject(m, "DCERPC_NCA_S_PROTO_ERROR", PyInt_FromLong(DCERPC_NCA_S_PROTO_ERROR));
+ 	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_BAD_ACTID", PyInt_FromLong(DCERPC_NCA_S_FAULT_BAD_ACTID));
++	PyModule_AddObject(m, "DCERPC_SEC_VT_COMMAND_BITMASK1", PyInt_FromLong(DCERPC_SEC_VT_COMMAND_BITMASK1));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_UNSPEC", PyInt_FromLong(DCERPC_NCA_S_FAULT_UNSPEC));
++	PyModule_AddObject(m, "DCERPC_PKT_RESPONSE", PyInt_FromLong(DCERPC_PKT_RESPONSE));
++	PyModule_AddObject(m, "DCERPC_PKT_CANCEL_ACK", PyInt_FromLong(DCERPC_PKT_CANCEL_ACK));
++	PyModule_AddObject(m, "DCERPC_FAULT_OTHER", PyInt_FromLong(0x00000001));
++	PyModule_AddObject(m, "DCERPC_PKT_REQUEST", PyInt_FromLong(DCERPC_PKT_REQUEST));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_CONC_MPX", PyInt_FromLong(DCERPC_PFC_FLAG_CONC_MPX));
++	PyModule_AddObject(m, "RTS_IPV4", PyInt_FromLong(RTS_IPV4));
++	PyModule_AddObject(m, "DCERPC_PFC_OFFSET", PyInt_FromLong(3));
++	PyModule_AddObject(m, "DCERPC_SEC_VT_MUST_PROCESS", PyInt_FromLong(DCERPC_SEC_VT_MUST_PROCESS));
++	PyModule_AddObject(m, "FDOutProxy", PyInt_FromLong(FDOutProxy));
++	PyModule_AddObject(m, "DCERPC_NCACN_PAYLOAD_MAX_SIZE", PyInt_FromLong(0x400000));
++	PyModule_AddObject(m, "DCERPC_PKT_BIND", PyInt_FromLong(DCERPC_PKT_BIND));
++	PyModule_AddObject(m, "DCERPC_PKT_BIND_ACK", PyInt_FromLong(DCERPC_PKT_BIND_ACK));
++	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_NCALRPC_AS_SYSTEM", PyInt_FromLong(DCERPC_AUTH_TYPE_NCALRPC_AS_SYSTEM));
++	PyModule_AddObject(m, "RTS_IPV6", PyInt_FromLong(RTS_IPV6));
++	PyModule_AddObject(m, "RTS_FLAG_OTHER_CMD", PyInt_FromLong(RTS_FLAG_OTHER_CMD));
++	PyModule_AddObject(m, "DCERPC_NCA_S_UNSUPPORTED_TYPE", PyInt_FromLong(DCERPC_NCA_S_UNSUPPORTED_TYPE));
++	PyModule_AddObject(m, "DCERPC_PKT_AUTH3", PyInt_FromLong(DCERPC_PKT_AUTH3));
++	PyModule_AddObject(m, "DCERPC_PFC_FLAG_PENDING_CANCEL", PyInt_FromLong(DCERPC_PFC_FLAG_PENDING_CANCEL_OR_HDR_SIGNING));
+ 	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_KRB5_1", PyInt_FromLong(DCERPC_AUTH_TYPE_KRB5_1));
+-	PyModule_AddObject(m, "DCERPC_PKT_FAULT", PyInt_FromLong(DCERPC_PKT_FAULT));
++	PyModule_AddObject(m, "DCERPC_FAULT_SEC_PKG_ERROR", PyInt_FromLong(0x00000721));
+ 	PyModule_AddObject(m, "DCERPC_AUTH_TYPE_SPNEGO", PyInt_FromLong(DCERPC_AUTH_TYPE_SPNEGO));
+-	PyModule_AddObject(m, "RTS_FLAG_EOF", PyInt_FromLong(RTS_FLAG_EOF));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_UNSUPPORTED_AUTHN_LEVEL", PyInt_FromLong(DCERPC_NCA_S_UNSUPPORTED_AUTHN_LEVEL));
+-	PyModule_AddObject(m, "DCERPC_PKT_CO_CANCEL", PyInt_FromLong(DCERPC_PKT_CO_CANCEL));
+-	PyModule_AddObject(m, "DCERPC_PFC_FLAG_DID_NOT_EXECUTE", PyInt_FromLong(0x20));
+-	PyModule_AddObject(m, "DCERPC_PKT_BIND_ACK", PyInt_FromLong(DCERPC_PKT_BIND_ACK));
+-	PyModule_AddObject(m, "DCERPC_NCA_S_UNUSED_1C000011", PyInt_FromLong(DCERPC_NCA_S_UNUSED_1C000011));
++	PyModule_AddObject(m, "DCERPC_PKT_REJECT", PyInt_FromLong(DCERPC_PKT_REJECT));
++	PyModule_AddObject(m, "DCERPC_NCA_S_FAULT_CODESET_CONV_ERROR", PyInt_FromLong(DCERPC_NCA_S_FAULT_CODESET_CONV_ERROR));
+ 	Py_INCREF((PyObject *)(void *)&dcerpc_ctx_list_Type);
+ 	PyModule_AddObject(m, "ctx_list", (PyObject *)(void *)&dcerpc_ctx_list_Type);
+ 	Py_INCREF((PyObject *)(void *)&dcerpc_bind_Type);
+@@ -6262,6 +6961,16 @@ void initdcerpc(void)
+ 	PyModule_AddObject(m, "ncacn_packet", (PyObject *)(void *)&ncacn_packet_Type);
+ 	Py_INCREF((PyObject *)(void *)&ncadg_packet_Type);
+ 	PyModule_AddObject(m, "ncadg_packet", (PyObject *)(void *)&ncadg_packet_Type);
++	Py_INCREF((PyObject *)(void *)&dcerpc_sec_vt_pcontext_Type);
++	PyModule_AddObject(m, "sec_vt_pcontext", (PyObject *)(void *)&dcerpc_sec_vt_pcontext_Type);
++	Py_INCREF((PyObject *)(void *)&dcerpc_sec_vt_header2_Type);
++	PyModule_AddObject(m, "sec_vt_header2", (PyObject *)(void *)&dcerpc_sec_vt_header2_Type);
++	Py_INCREF((PyObject *)(void *)&dcerpc_sec_vt_Type);
++	PyModule_AddObject(m, "sec_vt", (PyObject *)(void *)&dcerpc_sec_vt_Type);
++	Py_INCREF((PyObject *)(void *)&dcerpc_sec_vt_count_Type);
++	PyModule_AddObject(m, "sec_vt_count", (PyObject *)(void *)&dcerpc_sec_vt_count_Type);
++	Py_INCREF((PyObject *)(void *)&dcerpc_sec_verification_trailer_Type);
++	PyModule_AddObject(m, "sec_verification_trailer", (PyObject *)(void *)&dcerpc_sec_verification_trailer_Type);
+ #ifdef PY_MOD_DCERPC_PATCH
+ 	PY_MOD_DCERPC_PATCH(m);
+ #endif
+diff --git samba3/source3/librpc/gen_ndr/secrets.h samba3/source3/librpc/gen_ndr/secrets.h
+index e472b67..f2d9953 100644
+--- samba3/source3/librpc/gen_ndr/secrets.h
++++ samba3/source3/librpc/gen_ndr/secrets.h
+@@ -18,7 +18,7 @@ struct TRUSTED_DOM_PASS {
+ 	const char * pass;/* [flag(LIBNDR_FLAG_STR_ASCII|LIBNDR_FLAG_STR_NULLTERM)] */
+ 	time_t mod_time;
+ 	struct dom_sid domain_sid;
+-}/* [flag(LIBNDR_FLAG_NOALIGN),public] */;
++}/* [public,flag(LIBNDR_FLAG_NOALIGN)] */;
+ 
+ #endif /* _HEADER_secrets */
+ #endif /* _PIDL_HEADER_secrets */
+diff --git samba3/source3/librpc/gen_ndr/wbint.h samba3/source3/librpc/gen_ndr/wbint.h
+index 07a9965..57d9510 100644
+--- samba3/source3/librpc/gen_ndr/wbint.h
++++ samba3/source3/librpc/gen_ndr/wbint.h
+@@ -29,9 +29,9 @@ struct wbint_TransIDArray {
+ 
+ struct wbint_userinfo {
+ 	const char *acct_name;/* [unique,charset(UTF8)] */
+-	const char *full_name;/* [charset(UTF8),unique] */
++	const char *full_name;/* [unique,charset(UTF8)] */
+ 	const char *homedir;/* [unique,charset(UTF8)] */
+-	const char *shell;/* [charset(UTF8),unique] */
++	const char *shell;/* [unique,charset(UTF8)] */
+ 	uint64_t primary_gid;
+ 	struct dom_sid user_sid;
+ 	struct dom_sid group_sid;
+@@ -83,8 +83,8 @@ struct wbint_LookupSid {
+ 
+ 	struct {
+ 		enum lsa_SidType *type;/* [ref] */
+-		const char **domain;/* [charset(UTF8),ref] */
+-		const char **name;/* [charset(UTF8),ref] */
++		const char **domain;/* [ref,charset(UTF8)] */
++		const char **name;/* [ref,charset(UTF8)] */
+ 		NTSTATUS result;
+ 	} out;
+ 
+@@ -107,7 +107,7 @@ struct wbint_LookupSids {
+ 
+ struct wbint_LookupName {
+ 	struct {
+-		const char *domain;/* [charset(UTF8),ref] */
++		const char *domain;/* [ref,charset(UTF8)] */
+ 		const char *name;/* [ref,charset(UTF8)] */
+ 		uint32_t flags;
+ 	} in;
+@@ -123,7 +123,7 @@ struct wbint_LookupName {
+ 
+ struct wbint_Sid2Uid {
+ 	struct {
+-		const char *dom_name;/* [charset(UTF8),unique] */
++		const char *dom_name;/* [unique,charset(UTF8)] */
+ 		struct dom_sid *sid;/* [ref] */
+ 	} in;
+ 
+@@ -137,7 +137,7 @@ struct wbint_Sid2Uid {
+ 
+ struct wbint_Sid2Gid {
+ 	struct {
+-		const char *dom_name;/* [charset(UTF8),unique] */
++		const char *dom_name;/* [unique,charset(UTF8)] */
+ 		struct dom_sid *sid;/* [ref] */
+ 	} in;
+ 
+diff --git samba3/source3/libsmb/clidfs.c samba3/source3/libsmb/clidfs.c
+index 23e1471..e5deff1 100644
+--- samba3/source3/libsmb/clidfs.c
++++ samba3/source3/libsmb/clidfs.c
+@@ -197,7 +197,9 @@ static struct cli_state *do_connect(TALLOC_CTX *ctx,
+ 		/* If a password was not supplied then
+ 		 * try again with a null username. */
+ 		if (password[0] || !username[0] ||
++			force_encrypt ||
+ 			get_cmdline_auth_info_use_kerberos(auth_info) ||
++			get_cmdline_auth_info_use_ccache(auth_info) ||
+ 			!NT_STATUS_IS_OK(cli_session_setup(c, "",
+ 				    		"", 0,
+ 						"", 0,
+diff --git samba3/source3/rpc_client/cli_pipe.c samba3/source3/rpc_client/cli_pipe.c
+index fb2b63c..7bc651e 100644
+--- samba3/source3/rpc_client/cli_pipe.c
++++ samba3/source3/rpc_client/cli_pipe.c
+@@ -2219,6 +2219,7 @@ static void rpc_pipe_bind_step_two_trigger(struct tevent_req *req)
+ 	tevent_req_nterror(req, NT_STATUS_UNSUCCESSFUL);
+ 	return;
+ #endif
++
+ 	if (schannel_auth == NULL ||
+ 	    !ndr_syntax_id_equal(&state->cli->abstract_syntax,
+ 				 &ndr_table_netlogon.syntax_id)) {
+diff --git samba3/source3/utils/owrt_smbpasswd.c samba3/source3/utils/owrt_smbpasswd.c
+index 1905a55..c4cd274 100644
+--- samba3/source3/utils/owrt_smbpasswd.c
++++ samba3/source3/utils/owrt_smbpasswd.c
+@@ -1,5 +1,5 @@
+ /*
+- * Copyright (C) 2012 Felix Fietkau <nbd@nbd.name>
++ * Copyright (C) 2012 Felix Fietkau <nbd@openwrt.org>
+  * Copyright (C) 2008 John Crispin <blogic@openwrt.org>
+  *
+  * This program is free software; you can redistribute it and/or modify it

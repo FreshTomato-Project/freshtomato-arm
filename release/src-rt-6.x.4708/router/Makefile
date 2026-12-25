@@ -12,19 +12,20 @@
 
 
 include common.mak
+include patches/series.mk
 
 define patch_files
- find patches/$(1) -maxdepth 1 -type f -name '*.patch' | sort -t '\0' -n | while read FILE; do \
-  ( if patch -p0 -N -s --dry-run < $$FILE 2>/dev/null; then \
-   patch -p0 -N -r - --no-backup-if-mismatch < $$FILE; \
+ printf '%s\n' $(call patch_args,$(call selected_patches,$(1))) | while IFS= read -r FILE; do [ -n "$$FILE" ] || continue; \
+  ( if patch -p0 -N -s --dry-run < "$$FILE" 2>/dev/null; then \
+   patch -p0 -N -r - --no-backup-if-mismatch < "$$FILE"; \
   fi ) \
  done
 endef
 
 define unpatch_files
- find patches/$(1) -maxdepth 1 -type f -name '*.patch' | sort -t '\0' -n -r | while read FILE; do \
-  ( if patch -p0 -Rf --dry-run --silent < $$FILE 2>/dev/null; then \
-   patch -p0 -R -N -E -r - --no-backup-if-mismatch < $$FILE; \
+ printf '%s\n' $(call patch_args,$(call platform_patches,$(1))) | LC_ALL=C sort -r | while IFS= read -r FILE; do [ -n "$$FILE" ] || continue; \
+  ( if patch -p0 -Rf --dry-run --silent < "$$FILE" 2>/dev/null; then \
+   patch -p0 -R -N -E -r - --no-backup-if-mismatch < "$$FILE"; \
   fi ) \
  done
 endef
@@ -1100,11 +1101,6 @@ endif
 
 openssl/stamp-h1:
 ifeq ($(TCONFIG_BCMARM),)
-ifeq ($(TCONFIG_KEYGEN),y)
-	@mv patches/openssl/102-tomato-mips-specific.patch patches/openssl/102-tomato-mips-specific.patch.tmp || true
-else
-	@mv patches/openssl/102-tomato-mips-specific.patch.tmp patches/openssl/102-tomato-mips-specific.patch || true
-endif
 	$(call patch_files,openssl)
 endif # !TCONFIG_BCMARM
 
@@ -1170,14 +1166,6 @@ openssl-1.1/stamp-h1: OPENSSL_OPTIONS += no-srtp
 endif
 
 openssl-1.1/stamp-h1:
-ifeq ($(TCONFIG_BCMARM),)
-ifeq ($(TCONFIG_KEYGEN),y)
-	@mv patches/openssl-1.1/104-reduce-size-for-smaller-targets.patch patches/openssl-1.1/104-reduce-size-for-smaller-targets.patch.tmp || true
-else
-	@mv patches/openssl-1.1/104-reduce-size-for-smaller-targets.patch.tmp patches/openssl-1.1/104-reduce-size-for-smaller-targets.patch || true
-endif
-endif # !TCONFIG_BCMARM
-
 	$(call patch_files,openssl-1.1)
 	cd openssl-1.1 && \
 		CC=$(CC:$(CROSS_COMPILE)%=%) \
@@ -1357,7 +1345,7 @@ dnsmasq:
 	@$(SEP)
 	$(call patch_files,dnsmasq)
 	$(MAKE) -C dnsmasq $(PARALLEL_BUILD) \
-	COPTS="-DHAVE_BROKEN_RTC -DHAVE_TOMATO -DNO_ID -DNO_GMP -DUSE_IPSET $(if $(TCONFIG_OPTIMIZE_SIZE_MORE),-DNO_LOOP,) $(if $(TCONFIG_BCMARM),,-DNO_INOTIFY -DNO_DUMPFILE) \
+	COPTS="-DHAVE_BROKEN_RTC -DHAVE_TOMATO $(if $(filter y,$(TCONFIG_BCMARM)),-DTCONFIG_BCMARM) -DNO_ID -DNO_GMP -DUSE_IPSET $(if $(TCONFIG_OPTIMIZE_SIZE_MORE),-DNO_LOOP,) $(if $(TCONFIG_BCMARM),,-DNO_INOTIFY -DNO_DUMPFILE) \
 		$(if $(TCONFIG_USB_EXTRAS),,-DNO_TFTP -DNO_SCRIPT -DNO_AUTH -DNO_INOTIFY) \
 		$(if $(TCONFIG_DNSSEC),$(if $(TCONFIG_HTTPS),-I$(TOP)/nettle/include -I$(TOP)/gmp -DHAVE_DNSSEC -DHAVE_DNSSEC_STATIC -DNO_GOST)) \
 		$(if $(TCONFIG_IPV6),-DUSE_IPV6,-DNO_IPV6)" \
@@ -2191,11 +2179,6 @@ igs$(BCMEX)-clean:
 	-@$(MAKE) -C $(if $(TCONFIG_BCMARM),,$(SRCBASE)/)emf$(BCMEX)/igsconf clean
 
 ebtables/stamp-h1: dummy
-ifeq ($(TCONFIG_IPV6),y)
-	mv patches/ebtables/104-do-not-build-ipv6-extension.patch patches/ebtables/104-do-not-build-ipv6-extension.patch.tmp || true
-else
-	mv patches/ebtables/104-do-not-build-ipv6-extension.patch.tmp patches/ebtables/104-do-not-build-ipv6-extension.patch || true
-endif
 	$(call patch_files,ebtables)
 	cd ebtables && ./autogen.sh && \
 		$(CONFIGURE) --prefix=/usr --bindir=/usr/sbin --sysconfdir=/etc --libdir=/usr/lib \

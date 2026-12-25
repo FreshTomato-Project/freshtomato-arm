@@ -13,22 +13,14 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = r"[a-zA-Z0-9][a-zA-Z0-9_.+-]*"
-# Patches renamed to .patch.tmp by router/Makefile when the option is on.
-OPTIONAL = {
-    "ebtables": ("IPV6", "104-do-not-build-ipv6-extension.patch"),
-    "openssl": ("KEYGEN", "102-tomato-mips-specific.patch"),
-    "openssl-1.1": ("KEYGEN", "104-reduce-size-for-smaller-targets.patch"),
-}
-
-
 # Return packages with remaining patches from a NUL-delimited git diff.
 def changed(router, filename):
     names = set()
     prefix = (router / "patches").relative_to(ROOT)
     pattern = re.escape(str(prefix)) + r"/(" + PACKAGE + r")/[^/]+\.patch"
     for path in filename.read_bytes().decode(errors="surrogateescape").split("\0"):
-        if path in (".github/workflows/patches.yml", "tools/ci/check-patches.py"):
-            names.update(("miniupnpd", "ebtables"))
+        if path in (str(prefix / "series.mk"),".github/workflows/patches.yml", "tools/ci/check-patches.py"):
+            names.update(("miniupnpd", "ebtables", "dnsmasq", "libjson-c", "libcurl-8.17"))
         match = re.fullmatch(pattern, path)
         if match:
             names.add(match[1])
@@ -99,24 +91,41 @@ def check(source, label, patches):
     print("  OK")
 
 
-# Select the same direct *.patch files as the Makefile under LC_ALL=C.
-# Test both option states where the recipe renames a patch.
+# Ask the build for the ordered patch paths for one option state.
+def selected(router, name, arm, option=None):
+    cmd = ["make", "-s", "--no-print-directory", "-f", "patches/series.mk", "print-series",
+           "PACKAGE=" + name, "TCONFIG_BCMARM=" + ("y" if arm else ""),
+           "TCONFIG_KEYGEN=" + ("y" if option == "KEYGEN" else ""),
+           "TCONFIG_IPV6=" + ("y" if option == "IPV6" else "")]
+    output = subprocess.check_output(cmd, cwd=router, text=True)
+    return [router / line for line in output.splitlines() if line]
+
+
+# Check the active series and both states of each conditional recipe.
 def series(router, name):
     if not re.fullmatch(PACKAGE, name):
         raise ValueError("Invalid package name")
     source = router / name
     folder = router / "patches" / name
-    if not source.is_dir() or source.is_symlink() or folder.is_symlink():
-        raise ValueError(f"Expected a real source directory at {source} and a local patch series")
-    patches = sorted(p for p in folder.glob("*.patch") if p.is_file() and not p.is_symlink())
-    if not patches or any(folder.glob("*.patch.tmp")):
-        raise ValueError(f"{name}: missing series or renamed patches, use a clean checkout")
-    if name in OPTIONAL and (name == "ebtables" or router.parent.name == "src"):
-        option, filename = OPTIONAL[name]
-        if folder / filename not in patches:
-            raise ValueError(f"Check the {option} rule for {filename}")
+    files = list(folder.glob("*.patch"))
+    if folder.is_symlink() or any(p.is_symlink() or not p.is_file() for p in files):
+        raise ValueError("Expected local patch files")
+    if not files or any(folder.glob("*.patch.tmp")):
+        raise ValueError("Missing or renamed patches, use a clean checkout")
+    arm = router.parent.name != "src"
+    patches = selected(router, name, arm)
+    if not patches:
+        print(f"{name}: inactive on this platform (series.mk)")
+        return
+    if not source.is_dir() or source.is_symlink():
+        raise ValueError(f"Expected a real source directory at {source}")
+    if name == "ebtables" or (not arm and name in ("openssl", "openssl-1.1")):
+        option = "IPV6" if name == "ebtables" else "KEYGEN"
+        enabled = selected(router, name, arm, option)
+        if len(patches) != len(enabled) + 1 or not set(enabled) < set(patches):
+            raise ValueError(f"Check the {option} rule in series.mk")
         check(source, " " + option + "=n", patches)
-        check(source, " " + option + "=y", [p for p in patches if p.name != filename])
+        check(source, " " + option + "=y", enabled)
     else:
         check(source, "", patches)
 
@@ -141,7 +150,7 @@ def main():
     for name in args.packages:
         try:
             series(routers[0], name)
-        except (ValueError, OSError) as exc:
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
             print(f"{name}: {exc}", file=sys.stderr)
             failed = True
     return int(failed)

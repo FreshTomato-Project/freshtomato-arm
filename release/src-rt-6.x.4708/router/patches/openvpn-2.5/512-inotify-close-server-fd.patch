@@ -1,0 +1,26 @@
+--- openvpn-2.5/src/openvpn/mtcp.c
++++ openvpn-2.5/src/openvpn/mtcp.c
+@@ -845,7 +845,9 @@ tunnel_server_tcp(struct context *top)
+     }
+ 
+ #ifdef ENABLE_ASYNC_PUSH
+-    close(top->c2.inotify_fd);
++    msg(D_LOW, "%s: close multi.top.c2.inotify_fd (%d)",
++        __func__, multi.top.c2.inotify_fd);
++    close(multi.top.c2.inotify_fd);
+ #endif
+ 
+     /* shut down management interface */
+--- openvpn-2.5/src/openvpn/mudp.c
++++ openvpn-2.5/src/openvpn/mudp.c
+@@ -361,7 +361,9 @@ tunnel_server_udp_single_threaded(struct context *top)
+     }
+ 
+ #ifdef ENABLE_ASYNC_PUSH
+-    close(top->c2.inotify_fd);
++    msg(D_LOW, "%s: close multi.top.c2.inotify_fd (%d)",
++        __func__, multi.top.c2.inotify_fd);
++    close(multi.top.c2.inotify_fd);
+ #endif
+ 
+     /* shut down management interface */

@@ -773,11 +773,7 @@ static void curl_setup(const unsigned int ssl)
 	const char *dump;
 	unsigned int curl_sslerr = 1;
 
-#ifdef USE_WOLFSSL
-	result = curl_global_sslset(CURLSSLBACKEND_WOLFSSL, NULL, NULL);
-#else
 	result = curl_global_sslset(CURLSSLBACKEND_OPENSSL, NULL, NULL);
-#endif
 	if ((result == CURLSSLSET_OK) || (result == CURLSSLSET_TOO_LATE))
 		curl_sslerr = 0;
 

@@ -24,13 +24,6 @@
 #include <string.h>
 #include <stdlib.h>
 #include <bcmnvram.h>
-#ifdef USE_WOLFSSL
- #include <config.h>
- #include <wolfssl/options.h>
- #include <wolfssl/wolfcrypt/settings.h>
- #include <wolfssl/ssl.h>
- #include <wolfssl/error-ssl.h>
-#endif
 #include <openvpn-plugin.h>
 
 #define NVRAM_KEY_MAX_LEN 32

@@ -5,15 +5,9 @@ CFLAGS += -I$(SRCBASE)/include $(if $(TCONFIG_BCMARM),-I$(TOP)/openvpn/include,-
 LDFLAGS = -L$(TOP)/nvram$(BCMEX) $(if $(TCONFIG_BCMARM),-L$(TOP)/openvpn,-L$(TOP)/openvpn-2.5)
 LIBS    = -lnvram
 
-ifeq ($(TCONFIG_WOLFSSL),y)
- CFLAGS  += -DUSE_WOLFSSL -I$(TOP)/wolfssl/staged/usr/include -I$(TOP)/wolfssl/staged/usr/include/wolfssl -I$(TOP)/wolfssl
- LDFLAGS += -L$(TOP)/wolfssl/staged/usr/lib
- LIBS    += -lwolfssl
-else
- CFLAGS  += -DUSE_OPENSSL -I$(TOP)/$(OPENSSLDIR)/include
- LDFLAGS += -L$(TOP)/$(OPENSSLDIR)
- LIBS    += -lssl -lcrypto
-endif
+CFLAGS  += -DUSE_OPENSSL -I$(TOP)/$(OPENSSLDIR)/include
+LDFLAGS += -L$(TOP)/$(OPENSSLDIR)
+LIBS    += -lssl -lcrypto
 
 ifeq ($(TCONFIG_BCMARM),y)
  LIBS += -lgcc_s

@@ -1,4 +1,4 @@
-Retain the MIPS I/O vector check, libdl flags and object cleanup.
+Retain the MIPS I/O vector check and object cleanup.
 
 diff --git samba3/lib/replace/system/network.h samba3/lib/replace/system/network.h
 index a4e6a7e..f7c1bcf 100644
@@ -14,31 +14,8 @@ index a4e6a7e..f7c1bcf 100644
  # endif
  #endif
 diff --git samba3/source3/Makefile.in samba3/source3/Makefile.in
-index c2928ff..91d76cc 100644
 --- samba3/source3/Makefile.in
 +++ samba3/source3/Makefile.in
-@@ -63,18 +63,18 @@ PIDL_ARGS=@PIDL_ARGS@
- TERMLDFLAGS=@TERMLDFLAGS@
- TERMLIBS=@TERMLIBS@
- PRINT_LIBS=@PRINT_LIBS@
--ZLIB_LIBS=@ZLIB_LIBS@
-+ZLIB_LIBS=@ZLIB_LIBS@ -ldl
- AUTH_LIBS=@AUTH_LIBS@
- ACL_LIBS=@ACL_LIBS@
- PASSDB_LIBS=@PASSDB_LIBS@
- IDMAP_LIBS=@IDMAP_LIBS@
- KRB5LIBS=@KRB5_LIBS@
- LDAP_LIBS=@LDAP_LIBS@
--NSCD_LIBS=@NSCD_LIBS@
-+NSCD_LIBS=@NSCD_LIBS@ -ldl
- UUID_LIBS=@UUID_LIBS@
- LIBWBCLIENT=@LIBWBCLIENT_STATIC@ @LIBWBCLIENT_SHARED@
- LIBWBCLIENT_LIBS=@LIBWBCLIENT_STATIC@
--PTHREAD_LDFLAGS=@PTHREAD_LDFLAGS@
-+PTHREAD_LDFLAGS=@PTHREAD_LDFLAGS@ -ldl
- PTHREAD_CFLAGS=@PTHREAD_CFLAGS@
- DNSSD_LIBS=@DNSSD_LIBS@
- AVAHI_LIBS=@AVAHI_LIBS@
 @@ -3520,7 +3520,7 @@ clean:: cleanlibs
  	-rm -f smbd/build_options.c
  	-rm -f $(PRECOMPILED_HEADER)

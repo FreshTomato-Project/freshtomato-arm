@@ -29,7 +29,7 @@ patch_arm_only := \
 	samba3/032-CVE-2018-1050-v3-6.patch \
 	samba3/310-remove_error_strings.patch \
 	samba3/320-debug_level_checks.patch \
-	samba3/331-declare-ndr-print-disabled.patch \
+	samba3/331-disable-wbint-print-arm.patch \
 	transmission-4/% \
 	wireguard-tools/% \
 	xl2tpd/101-tomato-specific.arm.patch \
@@ -61,7 +61,13 @@ patch_mips_only := \
 	openvpn-2.5/% \
 	pptpd/105-use-real-size-optimizations.mips.patch \
 	samba3/031-mips-partial-write-checks.patch \
-	samba3/499-tomato-mips-specific.patch \
+	samba3/410-mips-build.patch \
+	samba3/420-mips-preserve-username-case.patch \
+	samba3/430-mips-client-session-fallback.patch \
+	samba3/440-mips-generated-dcerpc.patch \
+	samba3/450-mips-generated-annotations.patch \
+	samba3/490-mips-legacy-wrapper.patch \
+	samba3/495-mips-legacy-text.patch \
 	snmp/110-reduce-size.patch \
 	wsdd2/102-fix-build-break.patch \
 	xl2tpd/101-tomato-specific.mips.patch \

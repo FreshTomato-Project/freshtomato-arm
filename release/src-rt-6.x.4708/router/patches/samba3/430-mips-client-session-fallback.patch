@@ -1,0 +1,16 @@
+Preserve the existing MIPS conditions for retrying with an empty username.
+
+diff --git samba3/source3/libsmb/clidfs.c samba3/source3/libsmb/clidfs.c
+index 23e1471..e5deff1 100644
+--- samba3/source3/libsmb/clidfs.c
++++ samba3/source3/libsmb/clidfs.c
+@@ -197,7 +197,9 @@ static struct cli_state *do_connect(TALLOC_CTX *ctx,
+ 		/* If a password was not supplied then
+ 		 * try again with a null username. */
+ 		if (password[0] || !username[0] ||
++			force_encrypt ||
+ 			get_cmdline_auth_info_use_kerberos(auth_info) ||
++			get_cmdline_auth_info_use_ccache(auth_info) ||
+ 			!NT_STATUS_IS_OK(cli_session_setup(c, "",
+ 				    		"", 0,
+ 						"", 0,

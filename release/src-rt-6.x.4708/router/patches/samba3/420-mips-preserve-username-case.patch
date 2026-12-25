@@ -1,0 +1,15 @@
+Keep the original username case when constructing the domain account for mapping.
+
+diff --git samba3/source3/auth/auth_util.c samba3/source3/auth/auth_util.c
+index 98bbbef..1199c1c 100644
+--- samba3/source3/auth/auth_util.c
++++ samba3/source3/auth/auth_util.c
+@@ -1123,7 +1123,7 @@ static NTSTATUS check_account(TALLOC_CTX *mem_ctx, const char *domain,
+ 				"%s%c%s",
+ 				domain,
+ 				*lp_winbind_separator(),
+-				lower_username);
++				username);
+ 	if (!orig_dom_user) {
+ 		return NT_STATUS_NO_MEMORY;
+ 	}

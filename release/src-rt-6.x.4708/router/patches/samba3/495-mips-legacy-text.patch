@@ -1,0 +1,25 @@
+Preserve the original MIPS blank line and author address during the split.
+
+diff --git samba3/source3/rpc_client/cli_pipe.c samba3/source3/rpc_client/cli_pipe.c
+index fb2b63c..7bc651e 100644
+--- samba3/source3/rpc_client/cli_pipe.c
++++ samba3/source3/rpc_client/cli_pipe.c
+@@ -2219,6 +2219,7 @@ static void rpc_pipe_bind_step_two_trigger(struct tevent_req *req)
+ 	tevent_req_nterror(req, NT_STATUS_UNSUCCESSFUL);
+ 	return;
+ #endif
++
+ 	if (schannel_auth == NULL ||
+ 	    !ndr_syntax_id_equal(&state->cli->abstract_syntax,
+ 				 &ndr_table_netlogon.syntax_id)) {
+diff --git samba3/source3/utils/owrt_smbpasswd.c samba3/source3/utils/owrt_smbpasswd.c
+index 1905a55..c4cd274 100644
+--- samba3/source3/utils/owrt_smbpasswd.c
++++ samba3/source3/utils/owrt_smbpasswd.c
+@@ -1,5 +1,5 @@
+ /*
+- * Copyright (C) 2012 Felix Fietkau <nbd@nbd.name>
++ * Copyright (C) 2012 Felix Fietkau <nbd@openwrt.org>
+  * Copyright (C) 2008 John Crispin <blogic@openwrt.org>
+  *
+  * This program is free software; you can redistribute it and/or modify it

@@ -1,0 +1,40 @@
+name: FreshTomato checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/checks.yml'
+      - 'tools/ci/check-platform-symbols.py'
+      - 'release/*/router/config/config.in'
+      - 'release/*/router/config_base'
+      - 'release/*/router/PLATFORM-SYMBOLS.md'
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - '.github/workflows/checks.yml'
+      - 'tools/ci/check-platform-symbols.py'
+      - 'release/*/router/config/config.in'
+      - 'release/*/router/config_base'
+      - 'release/*/router/PLATFORM-SYMBOLS.md'
+
+permissions:
+  contents: read
+
+jobs:
+  symbols:
+    name: Router configuration symbols
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/ci/check-platform-symbols.py
+            /release/src*/router/config/config.in
+            /release/src*/router/config_base
+            /release/src*/router/PLATFORM-SYMBOLS.md
+      - name: Compare Kconfig, config_base and the catalogue
+        run: python3 tools/ci/check-platform-symbols.py

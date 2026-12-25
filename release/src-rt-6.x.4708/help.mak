@@ -44,7 +44,7 @@ help_main:
 	@echo " r1do           R1D custom build"
 	@echo "HUAWEI ARM Builds"
 	@echo " ws880e         WS880 build VPN"
-	@echo " ws880z         WS880 build AIO"
+	@echo " ws880y         WS880 build AIO_Lite"
 	@echo "BUFFALO ARM Builds"
 	@echo " wzr1750        WZR-1750DHP build"
 	@echo " wzr1750wg      WZR-1750DHP build with wireguard"

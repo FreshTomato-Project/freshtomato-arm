@@ -1,5 +1,5 @@
---- libcurl/Makefile.am
-+++ libcurl/Makefile.am
+--- libcurl-8.17/Makefile.am
++++ libcurl-8.17/Makefile.am
 @@ -84,7 +84,7 @@ CLEANFILES = $(VC14_LIBVCXPROJ) $(VC14_S
  bin_SCRIPTS = curl-config
  

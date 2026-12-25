@@ -172,7 +172,7 @@
  #ifndef OPENSSL_NO_SPEED
      {FUNC_TYPE_GENERAL, "speed", speed_main},
  #endif
-@@ -172,24 +200,6 @@ FUNCTION functions[] = {
+@@ -172,24 +197,6 @@ FUNCTION functions[] = {
  #ifndef OPENSSL_NO_RMD160
      {FUNC_TYPE_MD, "rmd160", dgst_main},
  #endif
@@ -197,7 +197,7 @@
  #ifndef OPENSSL_NO_CAMELLIA
      {FUNC_TYPE_CIPHER, "camellia-128-cbc", enc_main},
  #endif
-@@ -324,12 +334,6 @@ FUNCTION functions[] = {
+@@ -324,12 +331,6 @@ FUNCTION functions[] = {
      {FUNC_TYPE_CIPHER, "rc2-40-cbc", enc_main},
  #endif
  #ifndef OPENSSL_NO_BF
@@ -210,7 +210,7 @@
      {FUNC_TYPE_CIPHER, "bf-cfb", enc_main},
  #endif
  #ifndef OPENSSL_NO_BF
-@@ -362,5 +366,8 @@ FUNCTION functions[] = {
+@@ -362,5 +363,8 @@ FUNCTION functions[] = {
  #ifndef OPENSSL_NO_RC5
      {FUNC_TYPE_CIPHER, "rc5-ofb", enc_main},
  #endif

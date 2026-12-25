@@ -402,8 +402,6 @@ feature. Each optional choice permits at most one member.
 | `TCONFIG_OPENSSL35` | n | OpenSSL 3.5 provider | TLS choice |
 | `TCONFIG_OPENSSL30` | n | OpenSSL 3.0 provider | TLS choice |
 | `TCONFIG_OPENSSL11` | n | OpenSSL 1.1 provider | TLS choice |
-| `TCONFIG_WOLFSSL` | n | wolfSSL provider | TLS choice |
-| `TCONFIG_WOLFSSLMIN` | n | Reduced wolfSSL build | `WOLFSSL` |
 | `TCONFIG_KEYGEN` | n | GUI key generation for the OpenVPN server | `OPENVPN` |
 | `TCONFIG_HAVEGED` | n | haveged entropy daemon | — |
 
@@ -432,7 +430,7 @@ feature. Each optional choice permits at most one member.
 | `TCONFIG_NAND` | n | NAND flash support | — |
 | `TCONFIG_MEDIA_SERVER` | n | MiniDLNA media server | `USB` |
 | `TCONFIG_FTP` | y | FTP server | `USB && !REMOVE_USBAPP` |
-| `TCONFIG_FTP_SSL` | n | TLS for the FTP server | `FTP && !WOLFSSL` |
+| `TCONFIG_FTP_SSL` | n | TLS for the FTP server | `FTP` |
 | `TCONFIG_SAMBASRV` | y | Samba file sharing | `USB && !REMOVE_USBAPP` |
 | `TCONFIG_USB_EXTRAS` | n | Additional USB modules and utilities | `USB` |
 | `TCONFIG_NTFS` | n | NTFS support with driver selection below | `USB` |
@@ -539,8 +537,7 @@ Check kernel connection tracking and NAT support independently.
 
 ### TLS selection
 
-The optional TLS choice selects one of OPENSSL35, OPENSSL30, OPENSSL11 or
-WOLFSSL. `WOLFSSLMIN=y` requests WOLFSSL plus its reduced feature set.
+The optional TLS choice selects one of OPENSSL35, OPENSSL30 or OPENSSL11.
 The recipe rejects conflicting provider requests. With no provider selected,
 `router/Makefile` falls back to the legacy `openssl` directory.
 
@@ -549,7 +546,6 @@ The recipe rejects conflicting provider requests. With no provider selected,
 | OPENSSL35 | `openssl-3.5` |
 | OPENSSL30 | `openssl-3.0` |
 | OPENSSL11 | `openssl-1.1` |
-| WOLFSSL | `wolfssl` |
 | None | `openssl` |
 
 `USE_OPENSSL3` groups 3.0 and 3.5 for shared build logic. Check the

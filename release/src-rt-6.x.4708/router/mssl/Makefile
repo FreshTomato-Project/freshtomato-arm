@@ -6,20 +6,9 @@ LDFLAGS = -fPIC -ffunction-sections -fdata-sections --gc-sections -L$(TOP)/share
 LIBS    = -lshared -lpthread
 
 ifneq ($(TCONFIG_HTTPS),)
- ifeq ($(TCONFIG_WOLFSSL),y)
-  ifeq ($(TCONFIG_WOLFSSLMIN),y)
-   ifneq ($(TCONFIG_OPENVPN),y)
-    CFLAGS  += -DUSE_WOLFSSLMIN
-   endif
-  endif
-  CFLAGS  += -DUSE_WOLFSSL -I$(TOP)/wolfssl/staged/usr/include -I$(TOP)/wolfssl/staged/usr/include/wolfssl -I$(TOP)/wolfssl
-  LDFLAGS += -L$(TOP)/wolfssl/staged/usr/lib
-  LIBS    += -lwolfssl
- else
-  CFLAGS  += -DUSE_OPENSSL -I$(TOP)/$(OPENSSLDIR)/include
-  LDFLAGS += -L$(TOP)/$(OPENSSLDIR)
-  LIBS    += -lssl -lcrypto
- endif
+ CFLAGS  += -DUSE_OPENSSL -I$(TOP)/$(OPENSSLDIR)/include
+ LDFLAGS += -L$(TOP)/$(OPENSSLDIR)
+ LIBS    += -lssl -lcrypto
 else
  CFLAGS += -DUSE_CYASSL -I$(TOP)/cyassl/include -I$(TOP)/cyassl/ctaocrypt/include
  LIBS   += $(TOP)/cyassl/src/.libs/libcyassl.a

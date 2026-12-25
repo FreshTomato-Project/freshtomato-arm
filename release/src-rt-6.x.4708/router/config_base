@@ -59,8 +59,6 @@ TCONFIG_ADBLOCK=y
 # TCONFIG_OPENSSL35 is not set
 # TCONFIG_OPENSSL30 is not set
 # TCONFIG_OPENSSL11 is not set
-# TCONFIG_WOLFSSL is not set
-# TCONFIG_WOLFSSLMIN is not set
 # TCONFIG_KEYGEN is not set
 # TCONFIG_HAVEGED is not set
 

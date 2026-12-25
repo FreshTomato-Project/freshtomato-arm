@@ -1,6 +1,6 @@
 /*
  *
- * Minimal CyaSSL/OpenSSL/WolfSSL Helper
+ * Minimal CyaSSL/OpenSSL Helper
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
  * Licensed under GNU GPL v2 or later.
@@ -14,16 +14,7 @@
 #ifndef __MSSL_H__
 #define __MSSL_H__
 
-#ifdef USE_WOLFSSL
- #include <config.h>
- #include <wolfssl/options.h>
- #include <wolfssl/wolfcrypt/settings.h>
- #include <wolfssl/ssl.h>
- #include <wolfssl/error-ssl.h>
- #if 0
-  wolfSSL_Debugging_ON();
- #endif
-#elif USE_OPENSSL
+#ifdef USE_OPENSSL
  #include <openssl/ssl.h>
  #include <openssl/err.h>
  #include <openssl/rsa.h>

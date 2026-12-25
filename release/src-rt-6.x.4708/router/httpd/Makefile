@@ -11,15 +11,9 @@ ifeq ($(TCONFIG_BCMARM),y)
 endif
 
 ifneq ($(TCONFIG_HTTPS),)
- ifeq ($(TCONFIG_WOLFSSL),y)
-  CFLAGS  += -DUSE_WOLFSSL -I$(TOP)/mssl -I$(TOP)/wolfssl/staged/usr/include -I$(TOP)/wolfssl/staged/usr/include/wolfssl -I$(TOP)/wolfssl
-  LDFLAGS += -L$(TOP)/mssl -L$(TOP)/wolfssl/staged/usr/lib
-  LIBS    += -lmssl -lwolfssl
- else
-  CFLAGS  += -DUSE_OPENSSL -I$(TOP)/mssl -I$(TOP)/$(OPENSSLDIR)/include
-  LDFLAGS += -L$(TOP)/mssl -L$(TOP)/$(OPENSSLDIR)
-  LIBS    += -lmssl -lssl -lcrypto
- endif
+ CFLAGS  += -DUSE_OPENSSL -I$(TOP)/mssl -I$(TOP)/$(OPENSSLDIR)/include
+ LDFLAGS += -L$(TOP)/mssl -L$(TOP)/$(OPENSSLDIR)
+ LIBS    += -lmssl -lssl -lcrypto
 endif
 
 ifeq ($(TOMATO_EXPERIMENTAL),1)

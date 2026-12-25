@@ -282,7 +282,7 @@ what:
 # NO_CIFS NO_SAMBA NO_HTTPS NO_ADBLOCK NO_ADVPING NO_UPNP NO_DMZ NO_DMZMAC NO_XXTP NO_L7 NO_L7PAT NO_LIBOPT NO_FTP NO_USBAPP NO_KEYGEN
 # FTPSSL OPENVPN IPV6SUPP EBTABLES NTFS UFSD MEDIASRV BBEXTRAS USBEXTRAS BCM57 SLIM NOCAT NGINX NANO PROXY
 # NFS BTCLIENT BTGUI TR_EXTRAS SNMP HFS UPS DNSCRYPT DNSSEC STUBBY CTRLD PPTPD TOR TINC IPSEC RAID MICROSD USBAP IPERF
-# KEYGEN HAVEGED CTF BRCM_NAND_JFFS2 MDNS ROAM OPENSSL11 OPENSSL30 OPENSSL35 WOLFSSL WOLFSSLMIN QRCODE AIO MWAN_MAX BRIDGE_COUNT
+# KEYGEN HAVEGED CTF BRCM_NAND_JFFS2 MDNS ROAM OPENSSL11 OPENSSL30 OPENSSL35 QRCODE AIO MWAN_MAX BRIDGE_COUNT
 # NAND NVRAM_64K NVRAM_SIZE
 # ARM-specific options:
 # AC3200 AC5300 BCMSMP BSD BCMFA PROXYSTA DPSTA GRO EXTSW FANCTRL IRQBALANCE
@@ -466,10 +466,6 @@ define RouterOptions
 		echo "ERROR: FTPSSL requires FTP; remove NO_FTP or FTPSSL" >&2; \
 		exit 1; \
 	fi; \
-	if [ "$(FTPSSL)" = "y" ] && { [ "$(WOLFSSL)" = "y" ] || [ "$(WOLFSSLMIN)" = "y" ]; }; then \
-		echo "ERROR: FTPSSL is not supported with WOLFSSL/WOLFSSLMIN" >&2; \
-		exit 1; \
-	fi; \
 	if [ "$(FTPSSL)" = "y" ]; then \
 		config_y TCONFIG_FTP_SSL; \
 	fi; \
@@ -587,9 +583,8 @@ define RouterOptions
 	[ "$(OPENSSL11)" = "y" ] && ssl_providers=$$((ssl_providers + 1)); \
 	[ "$(OPENSSL30)" = "y" ] && ssl_providers=$$((ssl_providers + 1)); \
 	[ "$(OPENSSL35)" = "y" ] && ssl_providers=$$((ssl_providers + 1)); \
-	if [ "$(WOLFSSL)" = "y" ] || [ "$(WOLFSSLMIN)" = "y" ]; then ssl_providers=$$((ssl_providers + 1)); fi; \
 	if [ "$$ssl_providers" -gt 1 ]; then \
-		echo "ERROR: select only one TLS/SSL provider (OPENSSL11, OPENSSL30, OPENSSL35 or WOLFSSL/WOLFSSLMIN)" >&2; \
+		echo "ERROR: select only one TLS/SSL provider (OPENSSL11, OPENSSL30 or OPENSSL35)" >&2; \
 		exit 1; \
 	fi; \
 	if [ "$(OPENSSL11)" = "y" ]; then \
@@ -600,13 +595,6 @@ define RouterOptions
 	fi; \
 	if [ "$(OPENSSL35)" = "y" ]; then \
 		config_y TCONFIG_OPENSSL35; \
-	fi; \
-	if [ "$(WOLFSSL)" = "y" ]; then \
-		config_y TCONFIG_WOLFSSL; \
-	fi; \
-	if [ "$(WOLFSSLMIN)" = "y" ]; then \
-		config_y TCONFIG_WOLFSSL; \
-		config_y TCONFIG_WOLFSSLMIN; \
 	fi; \
 	if [ "$(IPERF)" = "y" ]; then \
 		config_y TCONFIG_IPERF; \

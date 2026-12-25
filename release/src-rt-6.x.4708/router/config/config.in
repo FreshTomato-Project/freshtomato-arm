@@ -243,15 +243,7 @@ config TCONFIG_OPENSSL30
 config TCONFIG_OPENSSL11
 	bool "OpenSSL 1.1.x"
 
-config TCONFIG_WOLFSSL
-	bool "WolfSSL"
-
 endchoice
-
-config TCONFIG_WOLFSSLMIN
-	bool "WolfSSL (lean version)"
-	depends on TCONFIG_WOLFSSL
-	default n
 
 config TCONFIG_KEYGEN
 	bool "TLS keys generator in GUI for VPN Server"
@@ -341,7 +333,7 @@ config TCONFIG_FTP
 
 config TCONFIG_FTP_SSL
 	bool "FTP SSL Support"
-	depends on TCONFIG_FTP && !TCONFIG_WOLFSSL
+	depends on TCONFIG_FTP
 	default n
 
 config TCONFIG_SAMBASRV

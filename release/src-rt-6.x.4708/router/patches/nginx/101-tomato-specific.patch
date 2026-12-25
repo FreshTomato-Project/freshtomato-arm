@@ -106,7 +106,7 @@
  cat << END                                                     > $NGX_MAKEFILE
  
 -CC =	$CC
-+CC =	$CC -ffunction-sections -fdata-sections $WOLFSSL_CFLAGS
++CC =	$CC -ffunction-sections -fdata-sections
  CFLAGS = $CFLAGS
  CPP =	$CPP
 -LINK =	$LINK

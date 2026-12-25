@@ -272,24 +272,33 @@ checkList() { # 0=fetch_local / 1=download / 2=issues / 3=duplicated
 	rtn
 }
 
+# Print available KiB without swap, or fail on missing memory statistics.
+availableMemory() {
+	awk '
+		$2 !~ /^[0-9]+$/ { next }
+		/^MemAvailable:/ { avail=$2; have=1; exit }
+		/^MemFree:/ { free=$2; valid=1 }
+		/^Buffers:/ { buffers=$2 }
+		/^Cached:/ { cached=$2 }
+		/^Shmem:/ { shmem=$2; shared=1 }
+		/^Active\(file\):/ { active=$2; a=1 }
+		/^Inactive\(file\):/ { inactive=$2; i=1 }
+		END {
+			if (have) { print avail; exit }
+			if (!valid) exit 1
+			cache=0
+			if (shared && cached > shmem) cache=cached-shmem
+			if (shared) cache+=buffers
+			else if (a && i) cache=active+inactive
+			printf "%.0f\n", free+cache
+		}' /proc/meminfo
+}
+
 checkRam() {
 	# 0=Not-good-skip / 1=OK-proceed / 2=NoInfo
 	urinameh=$(echo "${4}".header)
 
-	# Prefer the kernel's estimate of memory available without swapping.
-	# Older FreshTomato kernels may not expose MemAvailable, so fall back
-	# to reclaimable free/cache/buffer memory while excluding Shmem.
-	availableKb=$(awk '/^MemAvailable:/ { print $2; found=1; exit } END { if (!found) print 0 }' /proc/meminfo)
-	[ "$availableKb" -gt 0 ] || availableKb=$(awk '
-		/^MemFree:/  { free=$2 }
-		/^Buffers:/  { buffers=$2 }
-		/^Cached:/   { cached=$2 }
-		/^Shmem:/    { shmem=$2 }
-		END {
-			available=free + buffers + cached - shmem
-			if (available < 0) available=0
-			print available
-		}' /proc/meminfo)
+	availableKb=$(availableMemory) || availableKb=0
 	freeram=$(( availableKb * 1024 )) # Bytes
 
 	# Redirect chains can contain multiple Content-Length headers. Use the
@@ -370,16 +379,16 @@ buildFailed() {
 # These checks do not replace the kernel's memory allocator and cannot
 # eliminate brief allocation spikes inside an individual command.
 buildSpaceGuard() {
-	local stage="$1" extra_bytes="${2:-0}" free_kb memfree_kb need_kb
+	local stage="$1" extra_bytes="${2:-0}" free_kb available_kb need_kb
 	free_kb=$(df -Pk "$PREFIX" 2>/dev/null | awk 'NR==2 {print $4}')
-	memfree_kb=$(awk '/^MemFree:/ {print $2; exit}' /proc/meminfo)
-	case "$free_kb:$memfree_kb:$extra_bytes" in
+	available_kb=$(availableMemory) || available_kb=
+	case "$free_kb:$available_kb:$extra_bytes" in
 		*[!0-9:]*|:*|*::*|*:) buildFailed "space-stat:$stage" 1; return 1 ;;
 	esac
 	# 16 MiB tmpfs reserve, plus the expected temporary output.
-	need_kb=$(( (extra_bytes + 1023) / 1024 + 16384 ))
-	if [ "$free_kb" -lt "$need_kb" ] || [ "$memfree_kb" -lt 32768 ]; then
-		loge "BUILD GUARD[$stage]: tmpfs_free=${free_kb}KiB required=${need_kb}KiB MemFree=${memfree_kb}KiB (minimum 32768KiB)."
+	need_kb=$(( extra_bytes / 1024 + (extra_bytes % 1024 != 0) + 16384 ))
+	if [ "$free_kb" -lt "$need_kb" ] || [ "$available_kb" -lt 32768 ]; then
+		loge "BUILD GUARD[$stage]: tmpfs_free=${free_kb}KiB required=${need_kb}KiB available=${available_kb}KiB (minimum 32768KiB)."
 		buildFailed "low-memory:$stage" 1
 		return 1
 	fi

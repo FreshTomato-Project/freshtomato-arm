@@ -66,8 +66,6 @@ patch_mips_only := \
 	samba3/430-mips-client-session-fallback.patch \
 	samba3/440-mips-generated-dcerpc.patch \
 	samba3/450-mips-generated-annotations.patch \
-	samba3/490-mips-legacy-wrapper.patch \
-	samba3/495-mips-legacy-text.patch \
 	snmp/110-reduce-size.patch \
 	wsdd2/102-fix-build-break.patch \
 	xl2tpd/101-tomato-specific.mips.patch \

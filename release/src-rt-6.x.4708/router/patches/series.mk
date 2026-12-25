@@ -64,7 +64,6 @@ patch_mips_only := \
 	samba3/410-mips-build.patch \
 	samba3/420-mips-preserve-username-case.patch \
 	samba3/430-mips-client-session-fallback.patch \
-	samba3/440-mips-generated-dcerpc.patch \
 	snmp/110-reduce-size.patch \
 	wsdd2/102-fix-build-break.patch \
 	xl2tpd/101-tomato-specific.mips.patch \

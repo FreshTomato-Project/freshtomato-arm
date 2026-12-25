@@ -1,0 +1,64 @@
+name: FreshTomato package patches
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Directory under router/patches
+        required: true
+        default: miniupnpd
+        type: string
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - 'release/*/router/patches/*/*.patch'
+      - '.github/workflows/patches.yml'
+      - 'tools/ci/check-patches.py'
+  pull_request:
+    paths:
+      - 'release/*/router/patches/*/*.patch'
+      - '.github/workflows/patches.yml'
+      - 'tools/ci/check-patches.py'
+
+permissions:
+  contents: read
+
+jobs:
+  patches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/ci/check-patches.py
+            /release/src*/router/Makefile
+      - name: Select packages and check patch series
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          set -eu
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            printf '%s\n' "$PACKAGE" > "$RUNNER_TEMP/packages"
+          elif [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo "New branch without a base. Run the package check manually."
+            exit 1
+          else
+            git fetch --no-tags --depth=1 --filter=blob:none origin "$BASE"
+            git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/changes"
+            python3 tools/ci/check-patches.py --changed "$RUNNER_TEMP/changes" > "$RUNNER_TEMP/packages"
+          fi
+          mapfile -t packages < "$RUNNER_TEMP/packages"
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "No remaining series to check."
+            exit 0
+          fi
+          for pkg in "${packages[@]}"; do
+            [[ "$pkg" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.+-]*$ ]] || exit 1
+            printf '/release/src*/router/%s/\n/release/src*/router/patches/%s/\n' "$pkg" "$pkg"
+          done > "$RUNNER_TEMP/patterns"
+          git sparse-checkout add --stdin < "$RUNNER_TEMP/patterns"
+          python3 tools/ci/check-patches.py "${packages[@]}"

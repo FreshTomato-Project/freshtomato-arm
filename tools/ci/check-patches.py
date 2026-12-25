@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Run from a clean source tree: python3 tools/ci/check-patches.py miniupnpd ebtables"""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+PACKAGE = r"[a-zA-Z0-9][a-zA-Z0-9_.+-]*"
+# Patches renamed to .patch.tmp by router/Makefile when the option is on.
+OPTIONAL = {
+    "ebtables": ("IPV6", "104-do-not-build-ipv6-extension.patch"),
+    "openssl": ("KEYGEN", "102-tomato-mips-specific.patch"),
+    "openssl-1.1": ("KEYGEN", "104-reduce-size-for-smaller-targets.patch"),
+}
+
+
+# Return packages with remaining patches from a NUL-delimited git diff.
+def changed(router, filename):
+    names = set()
+    prefix = (router / "patches").relative_to(ROOT)
+    pattern = re.escape(str(prefix)) + r"/(" + PACKAGE + r")/[^/]+\.patch"
+    for path in filename.read_bytes().decode(errors="surrogateescape").split("\0"):
+        if path in (".github/workflows/patches.yml", "tools/ci/check-patches.py"):
+            names.update(("miniupnpd", "ebtables"))
+        match = re.fullmatch(pattern, path)
+        if match:
+            names.add(match[1])
+    selected = []
+    for name in sorted(names):
+        files = subprocess.check_output(["git", "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", str(prefix / name)], cwd=ROOT)
+        if any(f.endswith(b".patch") and f.count(b"/") == len(prefix.parts) + 1 for f in files.split(b"\0")):
+            selected.append(name)
+        else:
+            print(f"{name}: no patches left in HEAD", file=sys.stderr)
+    return selected
+
+
+# Map relative file names to permissions and content hashes or symlink targets.
+def snapshot(root):
+    result = {}
+    for path in root.rglob("*"):
+        key = path.relative_to(root)
+        if path.is_symlink():
+            result[key] = os.readlink(path)
+        elif path.is_file():
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            result[key] = (path.stat().st_mode, digest.digest())
+    return result
+
+
+# Apply or reverse a single patch in the scratch tree. Fail on any skipped step.
+def run_patch(work, patch, reverse):
+    dry = ["-Rf", "--silent"] if reverse else ["-N", "-s"]
+    real = (["-R", "-N", "-E"] if reverse else ["-N"]) + ["-r", "-", "--no-backup-if-mismatch"]
+    for args in (dry + ["--dry-run"], real):
+        with patch.open("rb") as stream:
+            proc = subprocess.run(["patch", "-p0", *args], cwd=work, stdin=stream, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, env=dict(os.environ, LC_ALL="C"))
+        output = proc.stdout.decode(errors="replace")
+        if proc.returncode or re.search(r"with fuzz|Skipping patch|Reversed .*patch|malformed patch", output, re.I):
+            raise ValueError(f"{patch.name} ({' '.join(args)})\n{output[:2000]}")
+        for line in output.splitlines():
+            if "offset " in line:
+                print(f"Warning: {patch.name}: {line}")
+
+
+# Test one ordered variant on a private copy and compare both restored states.
+def check(source, label, patches):
+    if not patches:
+        raise ValueError(f"{source.name}: empty series")
+    print(f"{source.name}{label}: {len(patches)} patches", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        shutil.copytree(source, work / source.name, symlinks=True)
+        original = snapshot(work)
+        for phase in ("apply", "reverse", "reapply"):
+            print(f"  {phase}", flush=True)
+            reverse = phase == "reverse"
+            for patch in reversed(patches) if reverse else patches:
+                run_patch(work, patch, reverse)
+            current = snapshot(work)
+            if phase == "apply":
+                applied = current
+                continue
+            expected = original if reverse else applied
+            mismatch = sorted(p for p in current.keys() | expected.keys() if current.get(p) != expected.get(p))
+            if mismatch:
+                raise ValueError(f"{phase}: unexpected contents, mode or file presence: {mismatch[:10]}")
+    print("  OK")
+
+
+# Select the same direct *.patch files as the Makefile under LC_ALL=C.
+# Test both option states where the recipe renames a patch.
+def series(router, name):
+    if not re.fullmatch(PACKAGE, name):
+        raise ValueError("Invalid package name")
+    source = router / name
+    folder = router / "patches" / name
+    if not source.is_dir() or source.is_symlink() or folder.is_symlink():
+        raise ValueError(f"Expected a real source directory at {source} and a local patch series")
+    patches = sorted(p for p in folder.glob("*.patch") if p.is_file() and not p.is_symlink())
+    if not patches or any(folder.glob("*.patch.tmp")):
+        raise ValueError(f"{name}: missing series or renamed patches, use a clean checkout")
+    if name in OPTIONAL and (name == "ebtables" or router.parent.name == "src"):
+        option, filename = OPTIONAL[name]
+        if folder / filename not in patches:
+            raise ValueError(f"Check the {option} rule for {filename}")
+        check(source, " " + option + "=n", patches)
+        check(source, " " + option + "=y", [p for p in patches if p.name != filename])
+    else:
+        check(source, "", patches)
+
+
+# Parse package names or list changed packages for Actions. Return a shell status.
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--changed", type=Path, help="list packages from git diff --name-only -z")
+    parser.add_argument("packages", nargs="*")
+    args = parser.parse_args()
+    routers = [ROOT / "release" / tree / "router" for tree in ("src", "src-rt-6.x.4708")]
+    routers = [r for r in routers if (r / "Makefile").is_file()]
+    if len(routers) != 1:
+        parser.error("Expected one ARM or MIPS router Makefile")
+    if args.changed:
+        for name in changed(routers[0], args.changed):
+            print(name)
+        return 0
+    if not args.packages:
+        parser.error("Specify at least one package")
+    failed = False
+    for name in args.packages:
+        try:
+            series(routers[0], name)
+        except (ValueError, OSError) as exc:
+            print(f"{name}: {exc}", file=sys.stderr)
+            failed = True
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

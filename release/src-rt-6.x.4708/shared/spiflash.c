@@ -1121,7 +1121,7 @@ spiflash_erase(hndsflash_t *spifl, uint offset)
 {
 	si_t *sih = spifl->sih;
 	qspiregs_t *qspi = (qspiregs_t *)spifl->core;
-	int erase_size = 0;
+	int erase_size = -5; /* -EIO if the erase transaction fails */
 	osl_t *osh = NULL;
 
 	ASSERT(sih);

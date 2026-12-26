@@ -1,10 +1,26 @@
-Keep the original username case when constructing the domain account for mapping.
+Preserve the supplied username for MIPS account mapping. Avoid an
+unused lowercase copy and retain the existing failure for a null name.
 
-diff --git samba3/source3/auth/auth_util.c samba3/source3/auth/auth_util.c
-index 98bbbef..1199c1c 100644
 --- samba3/source3/auth/auth_util.c
 +++ samba3/source3/auth/auth_util.c
-@@ -1123,7 +1123,7 @@ static NTSTATUS check_account(TALLOC_CTX *mem_ctx, const char *domain,
+@@ -1109,21 +1109,18 @@
+ {
+ 	char *orig_dom_user = NULL;
+ 	char *dom_user = NULL;
+-	char *lower_username = NULL;
+ 	char *real_username = NULL;
+ 	struct passwd *passwd;
+ 
+-	lower_username = talloc_strdup(mem_ctx, username);
+-	if (!lower_username) {
+-		return NT_STATUS_NO_MEMORY;
+-	}
+-	strlower_m( lower_username );
++	if (!username) {
++		return NT_STATUS_NO_MEMORY;
++	}
+ 
+ 	orig_dom_user = talloc_asprintf(mem_ctx,
  				"%s%c%s",
  				domain,
  				*lp_winbind_separator(),

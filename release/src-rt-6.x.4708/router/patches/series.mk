@@ -61,7 +61,6 @@ patch_mips_only := \
 	openvpn-2.5/% \
 	pptpd/105-use-real-size-optimizations.mips.patch \
 	samba3/031-mips-partial-write-checks.patch \
-	samba3/410-mips-build.patch \
 	samba3/420-mips-preserve-username-case.patch \
 	samba3/430-mips-client-session-fallback.patch \
 	snmp/110-reduce-size.patch \

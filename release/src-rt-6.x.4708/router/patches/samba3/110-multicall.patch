@@ -79,6 +79,15 @@
  bin/smbd@EXEEXT@: $(BINARY_PREREQS) $(SMBD_OBJ) $(LIBTALLOC) $(LIBTEVENT) $(LIBTDB) $(LIBWBCLIENT) @BUILD_POPT@
  	@echo Linking $@
  	@$(CC) -o $@ $(SMBD_OBJ) $(LDFLAGS) $(LDAP_LIBS) @SMBD_FAM_LIBS@ \
+@@ -3469,7 +3505,7 @@
+ 	done
+ 
+ # Toplevel clean files
+-TOPFILES=dynconfig.o localedir.o
++TOPFILES=dynconfig.o localedir.o $(MULTI_O)
+ 
+ cleanlibs::
+ 	-rm -f ../lib/*/*.o ../lib/*/*/*.o \
 --- /dev/null
 +++ samba3/source3/multi.c
 @@ -0,0 +1,35 @@

@@ -21,7 +21,6 @@ patch_arm_only := \
 	pptpd/105-use-real-size-optimizations.arm.patch \
 	samba3/310-remove_error_strings.patch \
 	samba3/320-debug_level_checks.patch \
-	samba3/331-disable-wbint-print-arm.patch \
 	transmission-4/% \
 	wireguard-tools/% \
 	xl2tpd/101-tomato-specific.arm.patch \

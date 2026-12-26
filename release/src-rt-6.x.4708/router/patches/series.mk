@@ -19,11 +19,6 @@ patch_arm_only := \
 	pcre2/% \
 	php/% \
 	pptpd/105-use-real-size-optimizations.arm.patch \
-	samba3/010-patch-cve-2015-5252.patch \
-	samba3/012-patch-cve-2015-5299.patch \
-	samba3/015-patch-cve-2015-7560.patch \
-	samba3/028-CVE-2016-2125-v3.6.patch \
-	samba3/032-CVE-2018-1050-v3-6.patch \
 	samba3/310-remove_error_strings.patch \
 	samba3/320-debug_level_checks.patch \
 	samba3/331-disable-wbint-print-arm.patch \

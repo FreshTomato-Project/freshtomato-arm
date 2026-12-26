@@ -20,12 +20,10 @@ patch_arm_only := \
 	php/% \
 	pptpd/105-use-real-size-optimizations.arm.patch \
 	samba3/010-patch-cve-2015-5252.patch \
-	samba3/011-patch-cve-2015-5296.patch \
 	samba3/012-patch-cve-2015-5299.patch \
 	samba3/015-patch-cve-2015-7560.patch \
 	samba3/028-CVE-2016-2125-v3.6.patch \
 	samba3/031-CVE-2017-12163-v3.6.patch \
-	samba3/032-CVE-2017-12150-v3.6.patch \
 	samba3/032-CVE-2018-1050-v3-6.patch \
 	samba3/310-remove_error_strings.patch \
 	samba3/320-debug_level_checks.patch \
@@ -62,7 +60,6 @@ patch_mips_only := \
 	pptpd/105-use-real-size-optimizations.mips.patch \
 	samba3/031-mips-partial-write-checks.patch \
 	samba3/420-mips-preserve-username-case.patch \
-	samba3/430-mips-client-session-fallback.patch \
 	snmp/110-reduce-size.patch \
 	wsdd2/102-fix-build-break.patch \
 	xl2tpd/101-tomato-specific.mips.patch \

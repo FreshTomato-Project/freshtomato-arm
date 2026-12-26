@@ -1,5 +1,5 @@
-Preserve the supplied username for MIPS account mapping. Avoid an
-unused lowercase copy and retain the existing failure for a null name.
+Preserve the supplied username when building the domain-qualified name.
+Keep the existing null-name check without allocating a lowercase copy.
 
 --- samba3/source3/auth/auth_util.c
 +++ samba3/source3/auth/auth_util.c

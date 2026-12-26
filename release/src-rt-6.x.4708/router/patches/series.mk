@@ -49,7 +49,6 @@ patch_mips_only := \
 	openssl-3.5/151-trim-cli.patch \
 	openvpn-2.5/% \
 	pptpd/105-use-real-size-optimizations.mips.patch \
-	samba3/420-mips-preserve-username-case.patch \
 	snmp/110-reduce-size.patch \
 	wsdd2/102-fix-build-break.patch \
 	xl2tpd/101-tomato-specific.mips.patch \

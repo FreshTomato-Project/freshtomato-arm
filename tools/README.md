@@ -42,8 +42,9 @@ Makefile and common.mak, router Makefile, patches/series.mk, rc, httpd,
 shared, www, mdu and openvpn_plugin_auth_nvram. In package patches it
 checks added lines only. Locations refer to the patch file itself.
 
-The default report also appears in the FreshTomato checks job summary.
-Use `--strict` to fail on unknown names. Check suggested spellings against
+Local runs report unknown names by default. FreshTomato checks uses
+`--strict` and fails on unknown names. The report remains available in the
+job summary even when the check fails. Check suggested spellings against
 the intended feature before editing. A symbol supplied by another build
 file may be intentional. This text scan cannot resolve generated names,
 evaluate conditional branches or detect every reference in a macro.

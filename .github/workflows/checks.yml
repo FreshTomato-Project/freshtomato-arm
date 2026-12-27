@@ -74,13 +74,15 @@ jobs:
             /release/src*/router/PLATFORM-SYMBOLS.md
       - name: Compare Kconfig, config_base and the catalogue
         run: python3 tools/ci/check-platform-symbols.py
-      - name: Report unknown router symbols
+      - name: Check for unknown router symbols
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/ci/check-symbol-usage.py | tee "$RUNNER_TEMP/symbol-usage"
+          status=0
+          python3 tools/ci/check-symbol-usage.py --strict | tee "$RUNNER_TEMP/symbol-usage" || status=$?
           {
             echo '### Router symbol usage'
             echo
             sed 's/^/    /' "$RUNNER_TEMP/symbol-usage"
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

@@ -64,8 +64,6 @@ function setColor(n) {
 function formatStats(nvram, sysinfo, wlstats, stats) {
 	var a, b, i;
 
-	stats.anon_enable = nvram.tomatoanon_enable;
-	stats.anon_answer = nvram.tomatoanon_answer;
 
 	stats.lan_desc = nvram.lan_desc;
 
@@ -542,19 +540,12 @@ function saveEthDesc() {
 	cmd.post('shell.cgi', 'action=execute&command='+escapeCGI(('nvram set eth_desc="'+d.replace(/["\\$`]/g, '\\$&')+'"\nnvram commit').replace(/\r/g, '')));
 }
 
-function anon_enable() {
-	if ((stats.anon_enable == '-1') || (stats.anon_answer == '0'))
-		E('status-anonwarn').style.display = 'block';
-	else
-		E('status-anonwarn').style.display = 'none';
-}
-
 function show() {
 	var uidx, u;
 
 	visibility();
 	ethstates();
-	anon_enable();
+	E('status-anonwarn').style.display = (nvram.tomatoanon_enable == '1') ? 'none' : 'block';
 	anon_update();
 
 	c('cpu', stats.cpuload);
@@ -742,9 +733,9 @@ function init() {
 <div style="display:none" id="status-nversion"></div>
 
 <div style="display:none" id="status-anonwarn">
-	<div class="section-title">!! Attention !!</div>
-	<div class="section-centered">You did not configure <b>TomatoAnon project</b> setting.
-	<br>Please go to <a href="admin-tomatoanon.asp">TomatoAnon configuration page</a> and make a choice.</div>
+	<div class="section-title">TomatoAnon is disabled</div>
+	<div class="section-centered">Help us count active FreshTomato routers.
+	<br><a href="admin-tomatoanon.asp">See what data is shared and enable TomatoAnon</a>.</div>
 </div>
 
 <!-- / / / -->

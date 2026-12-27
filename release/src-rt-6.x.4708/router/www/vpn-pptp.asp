@@ -22,7 +22,7 @@
 
 <script>
 
-//	<% nvram("pptpc_eas,pptpc_usewan,pptpc_peerdns,pptpc_mtuenable,pptpc_mtu,pptpc_mruenable,pptpc_mru,pptpc_nat,pptpc_srvip,pptpc_srvsub,pptpc_srvsubmsk,pptpc_username,pptpc_passwd,pptpc_mppeopt,pptpc_crypt,pptpc_custom,pptpc_dfltroute,pptpc_stateless"); %>
+//	<% nvram("pptpc_eas,pptpc_usewan,pptpc_peerdns,pptpc_mtuenable,pptpc_mtu,pptpc_mruenable,pptpc_mru,pptpc_nat,pptpc_srvip,pptpc_srvsub,pptpc_srvsubmsk,pptpc_username,pptpc_passwd,pptpc_crypt,pptpc_custom,pptpc_dfltroute,pptpc_stateless"); %>
 
 var changed = 0;
 var serviceType = 'pptpclient';

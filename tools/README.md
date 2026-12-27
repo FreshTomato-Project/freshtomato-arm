@@ -7,6 +7,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | --- | --- |
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
 | Compare ARM and MIPS | [compare-platforms.py](ci/compare-platforms.py) |
+| Check BEGIN/END blocks | [check-blocks.py](ci/check-blocks.py) |
 | Check GUI JavaScript | [check-www.js](ci/check-www.js) |
 | Check shell syntax | [check-shell.py](ci/check-shell.py) |
 | Find unknown router symbols | [check-symbol-usage.py](ci/check-symbol-usage.py) |
@@ -54,6 +55,28 @@ main development branch. Select mips-RT-AC in the MIPS repository to compare
 that branch with arm-master. The daily report runs from ARM at 04:17 UTC.
 Review differences before porting changes. Shared patches can target
 different upstream source revisions.
+
+### Check BEGIN/END blocks
+
+```sh
+python3 tools/ci/check-blocks.py
+python3 tools/ci/check-blocks.py --strict
+```
+
+The checker reads source files and Makefiles in `router/www` and
+`router/others`. It reports missing, crossed and repeated nested markers.
+Keep each marker on its own line. GNU sed does not match the end of a
+range on the line where it starts.
+
+Warnings identify blocks with no matching deletion range and rules whose
+target lacks the block. Removing just the marker lines leaves the contents
+in place. Check the target file, including its installed name, before
+removing a rule. The checker recognizes the current literal sed ranges,
+wildcard loops and installation aliases. It does not evaluate Make
+conditionals or prove that a rule runs in every intended profile.
+
+CI fails on structural errors. Use `--strict` to fail on warnings too.
+Run the GUI and shell syntax checks after changing filters.
 
 ### Check GUI JavaScript
 

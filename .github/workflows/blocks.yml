@@ -1,0 +1,47 @@
+name: FreshTomato feature blocks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - '.github/workflows/blocks.yml'
+      - 'tools/ci/check-blocks.py'
+      - 'release/*/router/www/*'
+      - 'release/*/router/others/*'
+  pull_request:
+    paths:
+      - '.github/workflows/blocks.yml'
+      - 'tools/ci/check-blocks.py'
+      - 'release/*/router/www/*'
+      - 'release/*/router/others/*'
+
+permissions:
+  contents: read
+
+jobs:
+  blocks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/ci/check-blocks.py
+            /release/src*/router/www/*
+            !/release/src*/router/www/*/
+            /release/src*/router/others/*
+      - name: Check marker pairs and sed rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          python3 tools/ci/check-blocks.py | tee "$RUNNER_TEMP/blocks" || status=$?
+          {
+            echo '### Feature blocks'
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/blocks"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

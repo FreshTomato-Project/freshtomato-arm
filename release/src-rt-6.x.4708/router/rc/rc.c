@@ -976,6 +976,9 @@ typedef struct {
 } applets_t;
 
 static const applets_t applets[] = {
+#if defined(TCONFIG_ADBLOCK) && (defined(TCONFIG_BCMARM) || defined(TCONFIG_MIPSR2))
+	{ "adblock-tool",		adblock_tool_main		},
+#endif
 #ifdef TCONFIG_BCMARM
 	{ "preinit",			init_main			},
 #endif

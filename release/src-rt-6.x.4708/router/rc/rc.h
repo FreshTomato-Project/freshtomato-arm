@@ -301,6 +301,9 @@ extern void stop_phy_tempsense(void);
 #ifdef TCONFIG_ADBLOCK
 extern void start_adblock(int update);
 extern void stop_adblock(void);
+#if defined(TCONFIG_BCMARM) || defined(TCONFIG_MIPSR2)
+extern int adblock_tool_main(int argc, char **argv);
+#endif
 #endif
 #ifdef TCONFIG_ZEBRA
 extern void start_zebra(void);

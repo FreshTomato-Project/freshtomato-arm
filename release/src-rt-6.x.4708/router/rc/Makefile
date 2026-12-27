@@ -30,6 +30,12 @@ OBJS = rc.o init.o interface.o network.o wan.o services.o dhcp.o \
        gpio.o sched.o bwlimit.o arpbind.o tomatoanon.o mwan.o pbr.o \
        dnsmasq.o format.o
 
+ifeq ($(TCONFIG_ADBLOCK),y)
+ifeq ($(or $(TCONFIG_BCMARM),$(TCONFIG_MIPSR2)),y)
+ OBJS += adblock-tool.o
+endif
+endif
+
 ifeq ($(TCONFIG_CTRLD),y)
  OBJS += ctrld.o
 endif
@@ -156,6 +162,9 @@ endif
 	@cd $(INSTALLDIR)/sbin && ln -sf rc console
 	@cd $(INSTALLDIR)/sbin && ln -sf rc hotplug
 	@cd $(INSTALLDIR)/sbin && ln -sf rc service
+ifneq ($(filter adblock-tool.o,$(OBJS)),)
+	@cd $(INSTALLDIR)/sbin && rm -f adblock-dedup && ln -sf rc adblock-tool
+endif
 	@cd $(INSTALLDIR)/sbin && ln -sf rc buttons
 ifeq ($(TCONFIG_RTNPLUS),y)
 	@cd $(INSTALLDIR)/sbin && ln -sf rc blink

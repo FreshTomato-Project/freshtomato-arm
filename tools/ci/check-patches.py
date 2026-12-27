@@ -102,7 +102,7 @@ def selected(router, name, arm, option=None):
 
 
 # Check the active series and both states of each conditional recipe.
-def series(router, name):
+def series(router, name, test=check):
     if not re.fullmatch(PACKAGE, name):
         raise ValueError("Invalid package name")
     source = router / name
@@ -124,10 +124,10 @@ def series(router, name):
         enabled = selected(router, name, arm, option)
         if len(patches) != len(enabled) + 1 or not set(enabled) < set(patches):
             raise ValueError(f"Check the {option} rule in series.mk")
-        check(source, " " + option + "=n", patches)
-        check(source, " " + option + "=y", enabled)
+        test(source, " " + option + "=n", patches)
+        test(source, " " + option + "=y", enabled)
     else:
-        check(source, "", patches)
+        test(source, "", patches)
     return True
 
 

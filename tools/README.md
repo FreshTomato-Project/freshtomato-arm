@@ -6,6 +6,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | I want to… | Tool |
 | --- | --- |
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
+| Check GUI JavaScript | [check-www.js](ci/check-www.js) |
 | Check shell syntax | [check-shell.py](ci/check-shell.py) |
 | Find unknown router symbols | [check-symbol-usage.py](ci/check-symbol-usage.py) |
 | Check package selection rules | [check-patch-policy.py](ci/check-patch-policy.py) |
@@ -29,6 +30,28 @@ defaults and descriptions yourself.
 For package tools, use the directory name under `router/patches/`. Start with
 **unpatched package sources** and stop any build using that tree. The tools
 work on temporary copies. A previous build may have applied the patches already.
+
+### Check GUI JavaScript
+
+```sh
+node tools/ci/check-www.js
+```
+
+Use Node.js 22 or newer, GNU Make, GNU sed and standard Linux build tools.
+Run only in a trusted checkout. The checker runs the top-level `router/www`
+install filters and comment removal on temporary copies. It stops before
+minification. The small and full profiles and the extra SDK 7.14 or RT-AC
+profile exercise different branches of the Makefile. They are synthetic
+configurations, not a complete set of firmware targets.
+
+Node parses the installed JS and JSX files and inline scripts in ASP,
+HTML and SVG pages without executing the GUI. A diagnostic such as
+`small/basic-network.asp:42` refers to line 42 **after filtering**.
+Check the surrounding feature markers in the original file.
+
+ASP calls use placeholders. This check cannot verify generated values,
+inline event attributes, browser compatibility or runtime behavior.
+Test the affected pages on the router as well.
 
 ### Check shell syntax
 

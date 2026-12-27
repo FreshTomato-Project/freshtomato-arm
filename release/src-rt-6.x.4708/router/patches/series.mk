@@ -26,9 +26,6 @@ patch_arm_only := \
 	zfs/%
 
 patch_mips_only := \
-	dnsmasq/112-add-back-ability-to-compile-without-IPv6-support.patch \
-	dnsmasq/120-reduce-size.patch \
-	dnsmasq/130-suppress-unwanted-errors-in-log.patch \
 	dropbear/101-tomato-specific.mips.patch \
 	dropbear/140-supress-build-warnings.patch \
 	e2fsprogs/114-CVE-2022-1304-libext2fs-add-sanity-check-to-extent-manipulation.patch \

@@ -156,55 +156,30 @@
  		
  		/* restore config data */
  		if (cut)
-@@ -810,11 +826,18 @@
- 		    {
- 		      char *cache_name = cache_get_name(crecp);
+@@ -812,7 +828,11 @@
  		      if (!strchr(cache_name, '.') && 
--			  (local_query || filter_zone(zone, (crecp->flags & (F_IPV6 | F_IPV4)), &(crecp->addr))) &&
--			  add_resource_record(header, limit, &trunc, -axfroffset, &ansp, 
--					      daemon->auth_ttl, NULL, (crecp->flags & F_IPV6) ? T_AAAA : T_A, C_IN, 
--					      (crecp->flags & F_IPV4) ? "4" : "6", cache_name, &crecp->addr))
--			anscount++;
-+			  (local_query || filter_zone(zone, (crecp->flags & (F_IPV6 | F_IPV4)), &(crecp->addr))))
-+			{
-+			  qtype = T_A;
+ 			  (local_query || filter_zone(zone, (crecp->flags & (F_IPV6 | F_IPV4)), &(crecp->addr))) &&
+ 			  add_resource_record(header, limit, &trunc, -axfroffset, &ansp, 
 +#ifdef HAVE_IPV6
-+			  if (crecp->flags & F_IPV6)
-+			    qtype = T_AAAA;
-+#endif /* HAVE_IPV6 */
-+			  if (add_resource_record(header, limit, &trunc, -axfroffset, &ansp, 
-+						  daemon->auth_ttl, NULL, qtype, C_IN, 
-+						  (crecp->flags & F_IPV4) ? "4" : "6", cache_name, &crecp->addr))
-+			    anscount++;
-+			}
+ 					      daemon->auth_ttl, NULL, (crecp->flags & F_IPV6) ? T_AAAA : T_A, C_IN, 
++#else
++					      daemon->auth_ttl, NULL, T_A, C_IN,
++#endif
+ 					      (crecp->flags & F_IPV4) ? "4" : "6", cache_name, &crecp->addr))
+ 			anscount++;
  		    }
- 		  
- 		  if ((crecp->flags & F_HOSTS) || (((crecp->flags & F_DHCP) && option_bool(OPT_DHCP_FQDN))))
-@@ -823,13 +846,18 @@
- 		      if (in_zone(zone, name, &cut) && 
- 			  (local_query || filter_zone(zone, (crecp->flags & (F_IPV6 | F_IPV4)), &(crecp->addr))))
- 			{
--			  if (cut)
--			    *cut = 0;
-+			  qtype = T_A;
-+#ifdef HAVE_IPV6
-+			  if (crecp->flags & F_IPV6)
-+			    qtype = T_AAAA;
-+#endif /* HAVE_IPV6 */
-+			   if (cut)
-+			     *cut = 0;
+@@ -827,7 +847,11 @@
+ 			    *cut = 0;
  
--			  if (add_resource_record(header, limit, &trunc, -axfroffset, &ansp, 
--						  daemon->auth_ttl, NULL, (crecp->flags & F_IPV6) ? T_AAAA : T_A, C_IN, 
--						  (crecp->flags & F_IPV4) ? "4" : "6", cut ? name : NULL, &crecp->addr))
--			    anscount++;
-+			   if (add_resource_record(header, limit, &trunc, -axfroffset, &ansp, 
-+						   daemon->auth_ttl, NULL, qtype, C_IN, 
-+						   (crecp->flags & F_IPV4) ? "4" : "6", cut ? name : NULL, &crecp->addr))
-+			     anscount++;
+ 			  if (add_resource_record(header, limit, &trunc, -axfroffset, &ansp, 
++#ifdef HAVE_IPV6
+ 						  daemon->auth_ttl, NULL, (crecp->flags & F_IPV6) ? T_AAAA : T_A, C_IN, 
++#else
++						  daemon->auth_ttl, NULL, T_A, C_IN,
++#endif
+ 						  (crecp->flags & F_IPV4) ? "4" : "6", cut ? name : NULL, &crecp->addr))
+ 			    anscount++;
  			}
- 		    }
- 		}
 --- dnsmasq/src/bpf.c
 +++ dnsmasq/src/bpf.c
 @@ -31,7 +31,9 @@
@@ -581,7 +556,7 @@
  		  neganswer = 1;
 --- dnsmasq/src/domain.c
 +++ dnsmasq/src/domain.c
-@@ -19,14 +19,21 @@
+@@ -19,14 +19,20 @@
  
  static struct cond_domain *search_domain(struct in_addr addr, struct cond_domain *c);
  static int match_domain(struct in_addr addr, struct cond_domain *c);
@@ -594,17 +569,15 @@
  {
    char *p;
    struct cond_domain *c = NULL;
--  int prot = (flags & F_IPV6) ? AF_INET6 : AF_INET;
-+  int prot = AF_INET;
-+
 +#ifdef HAVE_IPV6
-+  if (flags & F_IPV6)
-+    prot = AF_INET6;
-+#endif /* HAVE_IPV6 */
+   int prot = (flags & F_IPV6) ? AF_INET6 : AF_INET;
++#else
++  int prot = AF_INET;
++#endif
    union all_addr addr;
    
    for (c = daemon->synth_domains; c; c = c->next)
-@@ -79,6 +86,7 @@
+@@ -79,6 +85,7 @@
  		      found = 1;
  		    }
  		} 
@@ -612,7 +585,7 @@
  	      else
  		{
  		  u64 index = atoll(tail);
-@@ -92,6 +100,7 @@
+@@ -92,6 +99,7 @@
  		      found = 1;
  		    }
  		}
@@ -620,7 +593,7 @@
  	    }
  	}
        else
-@@ -104,8 +113,10 @@
+@@ -104,8 +112,10 @@
  	      if ((c >='0' && c <= '9') || c == '-')
  		continue;
  	      
@@ -631,7 +604,7 @@
  	      
  	      break;
  	    }
-@@ -121,12 +132,20 @@
+@@ -121,12 +131,19 @@
  	      {
  		if (prot == AF_INET)
  		  *p = '.';
@@ -641,20 +614,17 @@
 +#endif /* HAVE_IPV6 */
  	      }
  	  
--	  if (hostname_isequal(c->domain, p+1) && inet_pton(prot, tail, &addr))
--	    found = (prot == AF_INET) ? match_domain(addr.addr4, c) : match_domain6(&addr.addr6, c);
-+	  if (hostname_isequal(c->domain, p+1) && inet_pton(prot, tail, &addr)) {
-+	    if (prot == AF_INET)
-+		  found = match_domain(addr.addr4, c);
 +#ifdef HAVE_IPV6
-+	    else
-+		  found = match_domain6(&addr.addr6, c);
-+#endif /* HAVE_IPV6 */
-+	  }
+ 	  if (hostname_isequal(c->domain, p+1) && inet_pton(prot, tail, &addr))
+ 	    found = (prot == AF_INET) ? match_domain(addr.addr4, c) : match_domain6(&addr.addr6, c);
++#else
++	  if (hostname_isequal(c->domain, p+1) && inet_pton(prot, tail, &addr))
++	    found = match_domain(addr.addr4, c);
++#endif
  	}
        
        /* restore name */
-@@ -181,6 +200,7 @@
+@@ -181,6 +198,7 @@
         return 1;
       }
  
@@ -662,7 +632,7 @@
     if ((flag & F_IPV6) && (c = search_domain6(&addr->addr6, daemon->synth_domains))) 
       {
         *name = 0;
-@@ -210,6 +230,7 @@
+@@ -210,6 +228,7 @@
  
         return 1;
       }
@@ -670,7 +640,7 @@
  
     return 0;
  }
-@@ -252,6 +273,7 @@
+@@ -252,6 +271,7 @@
    return daemon->domain_suffix;
  } 
  
@@ -678,7 +648,7 @@
  static int match_domain6(struct in6_addr *addr, struct cond_domain *c)
  {
      
-@@ -299,3 +321,4 @@
+@@ -299,3 +319,4 @@
  
    return daemon->domain_suffix;
  } 
@@ -990,21 +960,19 @@
    
 --- dnsmasq/src/ipset.c
 +++ dnsmasq/src/ipset.c
-@@ -105,7 +105,12 @@
+@@ -105,7 +105,11 @@
    struct my_nfgenmsg *nfg;
    struct my_nlattr *nested[2];
    uint8_t proto;
--  int addrsz = (af == AF_INET6) ? IN6ADDRSZ : INADDRSZ;
-+  int addrsz = INADDRSZ;
-+
 +#ifdef HAVE_IPV6
-+  if (af == AF_INET6)
-+    addrsz = IN6ADDRSZ;
-+#endif /* HAVE_IPV6 */
+   int addrsz = (af == AF_INET6) ? IN6ADDRSZ : INADDRSZ;
++#else
++  int addrsz = INADDRSZ;
++#endif
  
    if (strlen(setname) >= IPSET_MAXNAMELEN) 
      {
-@@ -193,6 +198,7 @@
+@@ -193,6 +197,7 @@
  {
    int ret = 0, af = AF_INET;
  
@@ -1012,7 +980,7 @@
    if (flags & F_IPV6)
      {
        af = AF_INET6;
-@@ -203,6 +209,7 @@
+@@ -203,6 +208,7 @@
  	  ret = -1;
  	}
      }
@@ -1818,38 +1786,38 @@
  		   !lookup_domain(name, F_DOMAINSRV, NULL, NULL))
  	    {
  	      /* if no configured server, not in cache, enabled and private IPV4 address, return NXDOMAIN */
-@@ -1943,9 +1962,16 @@
+@@ -1943,9 +1962,17 @@
        
        for (flag = F_IPV4; flag; flag = (flag == F_IPV4) ? F_IPV6 : 0)
  	{
--	  unsigned short type = (flag == F_IPV6) ? T_AAAA : T_A;
-+	  unsigned short type = T_A;
++#ifdef HAVE_IPV6
+ 	  unsigned short type = (flag == F_IPV6) ? T_AAAA : T_A;
  	  struct interface_name *intr;
  	  
-+	      if (flag == F_IPV6)
-+#ifdef HAVE_IPV6
-+		type = T_AAAA;
 +#else
-+	        break;
-+#endif /* HAVE_IPV6 */
++	  unsigned short type = T_A;
++	  struct interface_name *intr;
 +
++	  if (flag == F_IPV6)
++	    break;
++#endif
  	  if (qtype != type && qtype != T_ANY)
  	    continue;
  	  
-@@ -1967,8 +1993,10 @@
+@@ -1967,8 +1994,12 @@
  		for (intr = daemon->int_names; intr; intr = intr->next)
  		  if (hostname_isequal(name, intr->name))
  		    for (addrlist = intr->addr; addrlist; addrlist = addrlist->next)
--		      if (!(addrlist->flags & ADDRLIST_IPV6) && 
--			  is_same_net(addrlist->addr.addr4, local_addr, local_netmask))
 +#ifdef HAVE_IPV6
-+		      if (!(addrlist->flags & ADDRLIST_IPV6))
-+#endif /* HAVE_IPV6 */
-+			  if (is_same_net(addrlist->addr.addr4, local_addr, local_netmask))
+ 		      if (!(addrlist->flags & ADDRLIST_IPV6) && 
+ 			  is_same_net(addrlist->addr.addr4, local_addr, local_netmask))
++#else
++		      if (is_same_net(addrlist->addr.addr4, local_addr, local_netmask))
++#endif
  			{
  			  localise = 1;
  			  break;
-@@ -1978,15 +2006,19 @@
+@@ -1978,15 +2009,19 @@
  		if (hostname_isequal(name, intr->name))
  		  {
  		    for (addrlist = intr->addr; addrlist; addrlist = addrlist->next)
@@ -1869,7 +1837,7 @@
  			  ans = 1;	
  			  sec_data = 0;
  			  gotit = 1;
-@@ -2354,8 +2386,11 @@
+@@ -2354,8 +2389,11 @@
  	crecp = NULL;
  	while ((crecp = cache_find_by_name(crecp, rec->target, now, F_IPV4 | F_IPV6)))
  	  {
@@ -1928,7 +1896,7 @@
        if (family == AF_INET6)
          {
            for (cmptr = CMSG_FIRSTHDR(&msg); cmptr; cmptr = CMSG_NXTHDR(&msg, cmptr))
-@@ -189,6 +196,7 @@
+@@ -189,15 +196,18 @@
                  if_index = p.p->ipi6_ifindex;
                }
          }
@@ -1936,7 +1904,6 @@
        
        if (!indextoname(listen->tftpfd, if_index, namebuff))
  	return;
-@@ -195,9 +203,11 @@
  
        name = namebuff;
        

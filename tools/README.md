@@ -7,6 +7,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | --- | --- |
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
 | Compare ARM and MIPS | [compare-platforms.py](ci/compare-platforms.py) |
+| Compare NVRAM names | [check-nvram.py](ci/check-nvram.py) |
 | Check BEGIN/END blocks | [check-blocks.py](ci/check-blocks.py) |
 | Check GUI JavaScript | [check-www.js](ci/check-www.js) |
 | Check shell syntax | [check-shell.py](ci/check-shell.py) |
@@ -55,6 +56,30 @@ main development branch. Select mips-RT-AC in the MIPS repository to compare
 that branch with arm-master. The daily report runs from ARM at 04:17 UTC.
 Review differences before porting changes. Shared patches can target
 different upstream source revisions.
+
+### Compare NVRAM names
+
+```sh
+python3 tools/ci/check-nvram.py
+python3 tools/ci/check-nvram.py --verbose
+```
+
+Compare defaults in `shared/defaults.c` and validation in `httpd/tomato.c`
+with common literal NVRAM calls in top-level C files and headers in `rc`,
+`shared` and `httpd`, plus ASP and JavaScript references in `www`.
+The report shows possible duplicates within a table or macro, web-only
+names and close spellings. Use `--verbose` for all unmatched groups.
+Locations point to the first occurrence. No NVRAM values are printed.
+
+A star represents a macro index. Counts include all build variants.
+Opposite branches of the same conditional are excluded from duplicate
+pairs. The scanner works line by line and cannot resolve arbitrary macros,
+generated names or all comments. Check the call site and feature guards
+before changing anything. Hardware keys and runtime state often have no
+default, and web code may create its own properties.
+
+The GitHub Actions summary is advisory. Findings do not fail a build.
+Missing input trees, unrecognized main tables and script errors fail the job.
 
 ### Check BEGIN/END blocks
 

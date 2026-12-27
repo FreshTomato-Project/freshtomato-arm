@@ -1,0 +1,55 @@
+name: NVRAM audit
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/nvram.yml'
+      - 'tools/ci/check-nvram.py'
+      - 'release/*/router/rc/*'
+      - 'release/*/router/shared/*'
+      - 'release/*/router/httpd/*'
+      - 'release/*/router/www/*'
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - '.github/workflows/nvram.yml'
+      - 'tools/ci/check-nvram.py'
+      - 'release/*/router/rc/*'
+      - 'release/*/router/shared/*'
+      - 'release/*/router/httpd/*'
+      - 'release/*/router/www/*'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/ci/check-nvram.py
+            /release/src*/router/rc/*.c
+            /release/src*/router/rc/*.h
+            /release/src*/router/shared/*.c
+            /release/src*/router/shared/*.h
+            /release/src*/router/httpd/*.c
+            /release/src*/router/httpd/*.h
+            /release/src*/router/www/*.asp
+            /release/src*/router/www/*.js
+            /release/src*/router/www/*.jsx
+      - name: Compare NVRAM names
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/ci/check-nvram.py | tee "$RUNNER_TEMP/nvram"
+          {
+            echo '### NVRAM audit (advisory)'
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/nvram"
+          } >> "$GITHUB_STEP_SUMMARY"

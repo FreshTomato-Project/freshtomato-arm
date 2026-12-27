@@ -2815,9 +2815,6 @@ static void stop_network(void)
 #ifdef TCONFIG_USB
 	stop_nas_services();
 #endif
-#ifdef TCONFIG_PPPRELAY
-	stop_pppoerelay();
-#endif
 	stop_httpd();
 #ifdef TCONFIG_MDNS
 	stop_mdns();

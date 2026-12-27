@@ -67,6 +67,15 @@ python3 tools/ci/check-nvram.py --verbose
 Compare defaults in `shared/defaults.c` and validation in `httpd/tomato.c`
 with common literal NVRAM calls in top-level C files and headers in `rc`,
 `shared` and `httpd`, plus ASP and JavaScript references in `www`.
+Also scan C and headers recursively in others, rom, mdu, cstats, rstats,
+mssl, nvram, nvram_arm, taskset, wanuptime and openvpn_plugin_auth_nvram
+where present. In others and rom, check literal nvram get/set/unset and
+NG/NS in shell scripts, including extensionless scripts and profile.
+Recognize literal web properties emitted by httpd/nvram.c separately.
+Infer the primary WAN spelling for prefix_nvram_* calls with a literal
+suffix and a prefix argument named `prefix` in rc/wan.c, ppp.c and dhcp.c.
+This heuristic does not establish which unit is active.
+
 The report shows possible duplicates within a table or macro, web-only
 names and close spellings. Use `--verbose` for all unmatched groups.
 Locations point to the first occurrence. No NVRAM values are printed.

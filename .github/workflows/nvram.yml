@@ -7,6 +7,17 @@ on:
       - '.github/workflows/nvram.yml'
       - 'tools/ci/check-nvram.py'
       - 'release/*/router/rc/*'
+      - 'release/*/router/others/**'
+      - 'release/*/router/rom/**'
+      - 'release/*/router/cstats/**'
+      - 'release/*/router/rstats/**'
+      - 'release/*/router/mssl/**'
+      - 'release/*/router/nvram/**'
+      - 'release/*/router/nvram_arm/**'
+      - 'release/*/router/taskset/**'
+      - 'release/*/router/wanuptime/**'
+      - 'release/*/router/mdu/**'
+      - 'release/*/router/openvpn_plugin_auth_nvram/**'
       - 'release/*/router/shared/*'
       - 'release/*/router/httpd/*'
       - 'release/*/router/www/*'
@@ -16,6 +27,17 @@ on:
       - '.github/workflows/nvram.yml'
       - 'tools/ci/check-nvram.py'
       - 'release/*/router/rc/*'
+      - 'release/*/router/others/**'
+      - 'release/*/router/rom/**'
+      - 'release/*/router/cstats/**'
+      - 'release/*/router/rstats/**'
+      - 'release/*/router/mssl/**'
+      - 'release/*/router/nvram/**'
+      - 'release/*/router/nvram_arm/**'
+      - 'release/*/router/taskset/**'
+      - 'release/*/router/wanuptime/**'
+      - 'release/*/router/mdu/**'
+      - 'release/*/router/openvpn_plugin_auth_nvram/**'
       - 'release/*/router/shared/*'
       - 'release/*/router/httpd/*'
       - 'release/*/router/www/*'
@@ -36,6 +58,17 @@ jobs:
             /tools/ci/check-nvram.py
             /release/src*/router/rc/*.c
             /release/src*/router/rc/*.h
+            /release/src*/router/others/
+            /release/src*/router/rom/
+            /release/src*/router/cstats/
+            /release/src*/router/rstats/
+            /release/src*/router/mssl/
+            /release/src*/router/nvram/
+            /release/src*/router/nvram_arm/
+            /release/src*/router/taskset/
+            /release/src*/router/wanuptime/
+            /release/src*/router/mdu/
+            /release/src*/router/openvpn_plugin_auth_nvram/
             /release/src*/router/shared/*.c
             /release/src*/router/shared/*.h
             /release/src*/router/httpd/*.c

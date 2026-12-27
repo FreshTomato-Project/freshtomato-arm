@@ -7,13 +7,20 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-KEY = r'[A-Za-z_][A-Za-z0-9_.:-]*'
+KEY = r'[A-Za-z0-9_][A-Za-z0-9_./:-]*'
+CORE = ('rc', 'httpd', 'shared', 'www')
+EXTRA = ('others', 'rom', 'mdu', 'cstats', 'rstats', 'mssl', 'nvram', 'nvram_arm',
+         'taskset', 'wanuptime', 'openvpn_plugin_auth_nvram')
+SHELL = re.compile(r"""(?<![\w/])(?:nvram\s+(get|set|unset)|N([GS]))\s+["']?("""
+                   + KEY + r""")(?=["']?(?:[\s;)|&]|$|=))""")
+PREFIX = re.compile(r'\bprefix_nvram_(get|get_int|match|set|unset)\s*\(\s*prefix\s*,\s*"(' + KEY + r')"\s*,')
+PROPERTY = re.compile(r"""web_puts\(\s*"\\t'(""" + KEY + r""")'\s*:""")
 ROW = re.compile(r'^\s*\{\s*"(' + KEY + r')"\s*(?:(#\s*i)\s*(?:"([\w.-]+)")?)?\s*,')
 CALL = re.compile(r'\bnvram_(get|safe_get|get_int|default_get|match|invmatch|is_empty|contains_word|'
                   r'get_file|set|set_int|unset|set_file)\s*\(\s*"(' + KEY + r')"\s*[,)]')
 ASP = re.compile(r"""<%\s*(?:nvram|nv)\s*\(\s*(['"])([^'"]*)\1\s*\)""")
 NV = re.compile(r'<%\s*nv\s*\(\s*(' + KEY + r')\s*\)')
-JS = re.compile(r"""(?<!/)\bnvram(?:\.([\w$]+)|\[\s*['"]([\w.:-]+)['"]\s*\])""")
+JS = re.compile(r"""(?<!/)\bnvram(?:\.([\w$]+)|\[\s*['"]([\w./:-]+)['"]\s*\])""")
 TOKEN = re.compile(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*.*?\*/''', re.S)
 
 
@@ -82,18 +89,44 @@ def canonical(key, known):
 
 def references(router, known):
     """Return first C read, C write and web locations for literal keys."""
-    reads, writes, web = {}, {}, {}
-    for folder in ('rc', 'httpd', 'shared', 'www'):
-        files = sorted(p for p in (router / folder).iterdir() if p.suffix in
-                       (('.asp', '.jsx', '.js') if folder == 'www' else ('.c', '.h')))
-        if not files:
-            raise ValueError(f'No input files in {router / folder}')
-        for path in files:
+    reads, writes, web, generated = {}, {}, {}, set()
+    for folder in CORE + EXTRA:
+        base = router / folder
+        if not base.is_dir() or base.is_symlink():
+            if folder in CORE:
+                raise ValueError(f'Missing {base}')
+            continue
+        count = 0
+        paths = base.iterdir() if folder in CORE else base.rglob('*')
+        for path in sorted(paths):
+            if path.is_symlink() or not path.is_file():
+                continue
+            shell = folder in ('others', 'rom') and (path.suffix == '.sh' or path.name == 'profile')
+            if folder in ('others', 'rom') and not path.suffix and path.name != 'Makefile':
+                with path.open('rb') as stream:
+                    shell |= bool(re.match(rb'^#!.*\b(?:ba|a)?sh\b', stream.readline(256)))
+            if not shell and path.suffix not in (('.asp', '.jsx', '.js') if folder == 'www' else ('.c', '.h')):
+                continue
+            count += 1
             source = path.read_text(errors='replace')
-            if folder != 'www':
+            if not shell and folder != 'www':
                 source = clean(source)
+            relative = path.relative_to(router).as_posix()
             for number, line in enumerate(source.splitlines(), 1):
-                site = f'{folder}/{path.name}:{number}'
+                site = f'{relative}:{number}'
+                if shell:
+                    if not line.lstrip().startswith('#'):
+                        for op, alias, key in SHELL.findall(line):
+                            target = reads if op == 'get' or alias == 'G' else writes
+                            target.setdefault(canonical(key, known), site)
+                    continue
+                if relative == 'httpd/nvram.c':
+                    generated.update(PROPERTY.findall(line))
+                # Only infer WAN in handlers where prefix identifies the WAN unit.
+                if relative in ('rc/wan.c', 'rc/ppp.c', 'rc/dhcp.c'):
+                    for op, suffix in PREFIX.findall(line):
+                        target = writes if op in ('set', 'unset') else reads
+                        target.setdefault(canonical('wan_' + suffix, known), site)
                 if folder != 'www':
                     for op, key in CALL.findall(line):
                         target = writes if op in ('set', 'set_int', 'unset', 'set_file') else reads
@@ -109,7 +142,9 @@ def references(router, known):
                 if not line.lstrip().startswith('//'):
                     for dot, bracket in JS.findall(line):
                         web.setdefault(canonical(dot or bracket, known), site)
-    return reads, writes, web
+        if not count and folder in CORE:
+            raise ValueError(f'No input files in {base}')
+    return reads, writes, web, generated
 
 
 def audit(router, verbose):
@@ -120,17 +155,18 @@ def audit(router, verbose):
     validation, other = table(clean((router / 'httpd/tomato.c').read_text()),
                               'httpd/tomato.c', r'\bnvset_t\s+(nvset_list)\s*\[')
     known = defaults.keys() | validation.keys()
-    reads, writes, web = references(router, known)
+    reads, writes, web, generated = references(router, known)
     c = reads.keys() | writes.keys()
-    print(f'{len(defaults)} defaults, {len(validation)} validated, {len(reads)} C reads, '
-          f'{len(writes)} C writes/unsets, {len(web)} web names (unique, including families)')
+    print(f'{len(defaults)} defaults, {len(validation)} validated, {len(reads)} C/shell reads, '
+          f'{len(writes)} C/shell writes/unsets, {len(web)} web names (unique, including families)')
     print(f'Possible duplicates: {len(dup + other)}')
     for item in dup + other:
         print('  ' + item)
     groups = [
         ('Validated without default', validation, validation.keys() - defaults.keys()),
-        ('Web only', web, web.keys() - known - c),
-        ('C reads without table entry or literal write', reads, reads.keys() - known - writes.keys()),
+        ('Generated web properties outside tables', web, (web.keys() & generated) - known - c),
+        ('Web only', web, web.keys() - known - c - generated),
+        ('C/shell reads without table entry or literal write', reads, reads.keys() - known - writes.keys()),
         ('Defaults without validation or literal use', defaults, defaults.keys() - validation.keys() - c - web.keys()),
     ]
     for label, sites, keys in groups:

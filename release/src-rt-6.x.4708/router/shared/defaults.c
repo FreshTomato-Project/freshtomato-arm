@@ -898,10 +898,10 @@ struct nvram_tuple router_defaults[] = {
 	{ "wl_vlan_prio_mode",		"off"				},	/* VLAN Priority support */
 	{ "wl_obss_coex",		"0"				},	/* OBSS Coexistence (0|1): when enabled, channel width is forced to 20MHz */
 
-#ifdef TCONFIG_WLCONF_VHT /* prepare for future change; right now we use wl util to apply it */
+#if 0 /* Reserved for TCONFIG_WLCONF_VHT. The wl utility currently applies these settings. */
 	{ "wl_vht_features",		"-1"				},	/* VHT features */
 	{ "wl_vhtmode",			"-1"				},	/* VHT mode */
-#endif /* TCONFIG_WLCONF_VHT */
+#endif
 
 #ifdef TCONFIG_EMF
 	{ "emf_entry",			""				},	/* Static MFDB entry (mgrp:if) */

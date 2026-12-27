@@ -50,8 +50,8 @@
 #define MDU_EXIT_BUSY		4
 #define MDU_ROUTE_LOCK_DIR	"/tmp/mdu-route-locks"
 
-#define M_UNKNOWN_ERROR__D	"Unknown error (%d)."
-#define M_UNKNOWN_RESPONSE__D	"Unknown response (%d)."
+#define M_UNKNOWN_ERROR__LD	"Unknown error (%ld)."
+#define M_UNKNOWN_RESPONSE__LD	"Unknown response (%ld)."
 #define M_INVALID_HOST		"Invalid hostname."
 #define M_INVALID_AUTH		"Invalid authentication."
 #define M_INVALID_PARAM__D	"Invalid parameter (%d)."
@@ -93,7 +93,7 @@ char *f_argv[32];
 int f_argc = -1;
 
 static void save_cookie(void);
-static void error(const char *fmt, ...);
+static void error(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
 
 /* this should be in nvram so you can add/edit/remove checkers, but we have so little nvram it's impossible... */
 static const char services4[][2][23] = { /* remember: the number in the third square bracket must be (len + 1) of the longest string */
@@ -647,7 +647,7 @@ static void mdu_route_busy_exit(void)
 	exit(MDU_EXIT_BUSY);
 }
 
-static void success_msg(const char *msg, const unsigned int do_exit)
+static void __attribute__((noreturn)) success_msg(const char *msg)
 {
 	save_cookie();
 
@@ -655,13 +655,12 @@ static void success_msg(const char *msg, const unsigned int do_exit)
 	printf("%s\n", msg);
 	save_msg(msg);
 
-	if (do_exit == 1)
-		exit(0);
+	exit(0);
 }
 
 static void success(void)
 {
-	success_msg("Update successful.", 1);
+	success_msg("Update successful.");
 }
 
 static const char *get_dump_name(void)
@@ -2031,14 +2030,14 @@ static void update_dua(const char *type, const unsigned int ssl, const char *ser
 			return;
 		}
 
-		error(M_UNKNOWN_RESPONSE__D, -1);
+		error(M_UNKNOWN_RESPONSE__LD, -1L);
 		break;
 	case 401:
 	case 403:
 		error(M_INVALID_AUTH);
 		break;
 	}
-	error(M_UNKNOWN_ERROR__D, r);
+	error(M_UNKNOWN_ERROR__LD, r);
 }
 
 /*
@@ -2134,10 +2133,10 @@ static void update_namecheap(const unsigned int ssl)
 				error("%s", p);
 			}
 		}
-		error(M_UNKNOWN_RESPONSE__D, -1);
+		error(M_UNKNOWN_RESPONSE__LD, -1L);
 	}
 
-	error(M_UNKNOWN_ERROR__D, r);
+	error(M_UNKNOWN_ERROR__LD, r);
 }
 
 /*
@@ -2218,10 +2217,10 @@ static void update_enom(const unsigned int ssl)
 				error("%s", p);
 			}
 		}
-		error(M_UNKNOWN_RESPONSE__D, -1);
+		error(M_UNKNOWN_RESPONSE__LD, -1L);
 	}
 
-	error(M_UNKNOWN_ERROR__D, r);
+	error(M_UNKNOWN_ERROR__LD, r);
 }
 
 /*
@@ -2266,15 +2265,15 @@ static void update_dnsexit(const unsigned int ssl)
 			success();
 
 		if (code == 1)
-			success_msg(M_SAME_RECORD, 1);
+			success_msg(M_SAME_RECORD);
 
-		error(M_UNKNOWN_RESPONSE__D, -1);
+		error(M_UNKNOWN_RESPONSE__LD, -1L);
 	}
 
 	if (r == 401 || r == 403)
 		error(M_INVALID_AUTH);
 
-	error(M_UNKNOWN_ERROR__D, r);
+	error(M_UNKNOWN_ERROR__LD, r);
 }
 
 /*
@@ -2348,16 +2347,16 @@ static void update_zoneedit(const unsigned int ssl)
 				error(M_INVALID_HOST);
 				break;
 			}
-			error(M_UNKNOWN_RESPONSE__D, r);
+			error(M_UNKNOWN_RESPONSE__LD, r);
 		}
-		error(M_UNKNOWN_RESPONSE__D, -1);
+		error(M_UNKNOWN_RESPONSE__LD, -1L);
 		break;
 	case 401:
 		error(M_INVALID_AUTH);
 		break;
 	}
 
-	error(M_UNKNOWN_ERROR__D, r);
+	error(M_UNKNOWN_ERROR__LD, r);
 }
 
 /*
@@ -2394,15 +2393,15 @@ static void update_afraid(const unsigned int ssl)
 			success();
 		else if ((strstr(body, "ERROR")) || (strstr(body, "fail"))) {
 			if (strstr(body, "has not changed"))
-				success_msg(M_SAME_RECORD, 1); /* update cookie */
+				success_msg(M_SAME_RECORD); /* update cookie */
 
 			error(M_INVALID_AUTH);
 		}
 		else
-			error(M_UNKNOWN_RESPONSE__D, -1);
+			error(M_UNKNOWN_RESPONSE__LD, -1L);
 	}
 
-	error(M_UNKNOWN_ERROR__D, r);
+	error(M_UNKNOWN_ERROR__LD, r);
 }
 
 /*
@@ -2517,7 +2516,7 @@ static int cloudflare_errorcheck(const int code, const char *req, char *body)
 		}
 		else {
 			free(body);
-			error(M_UNKNOWN_RESPONSE__D, -1);
+			error(M_UNKNOWN_RESPONSE__LD, -1L);
 		}
 	}
 	else if (code == 400 && strstr(body, "\"code\":6003") != NULL) {
@@ -2628,7 +2627,7 @@ static void update_cloudflare(const unsigned int ssl)
 		find = "\"content\":\"";
 		if ((found = strstr(body_copy, find)) == NULL) {
 			free(body_copy);
-			error(M_UNKNOWN_RESPONSE__D, -1);
+			error(M_UNKNOWN_RESPONSE__LD, -1L);
 		}
 
 		found += strlen(find);
@@ -2637,7 +2636,7 @@ static void update_cloudflare(const unsigned int ssl)
 			current_proxied = (strstr(body_copy, "\"proxied\":true") != NULL);
 			if ((prox && current_proxied) || (!prox && !current_proxied)) {
 				free(body_copy);
-				success_msg(M_SAME_RECORD, 1); /* update cookie and exit */
+				success_msg(M_SAME_RECORD); /* update cookie and exit */
 			}
 			/* if proxied flag differs, we still need to update */
 		}
@@ -2646,7 +2645,7 @@ static void update_cloudflare(const unsigned int ssl)
 		find = "\"id\":\"";
 		if ((found = strstr(body_copy, find)) == NULL) {
 			free(body_copy);
-			error(M_UNKNOWN_RESPONSE__D, -1);
+			error(M_UNKNOWN_RESPONSE__LD, -1L);
 		}
 
 		found += strlen(find);
@@ -2654,7 +2653,7 @@ static void update_cloudflare(const unsigned int ssl)
 			char *quote = strchr(found, '"');
 			if (quote == NULL) {
 				free(body_copy);
-				error(M_UNKNOWN_RESPONSE__D, -1);
+				error(M_UNKNOWN_RESPONSE__LD, -1L);
 			}
 			*quote = '\0'; /* truncate at closing quote */
 		}
@@ -2665,7 +2664,7 @@ static void update_cloudflare(const unsigned int ssl)
 	else {
 		/* r == -1 - error already handled inside cloudflare_errorcheck */
 		free(body_copy);
-		error(M_UNKNOWN_ERROR__D, r);
+		error(M_UNKNOWN_ERROR__LD, (long)r);
 	}
 
 	free(body_copy);
@@ -2692,7 +2691,7 @@ static void update_cloudflare(const unsigned int ssl)
 	free(body_copy); /* always free before exit */
 
 	if (r != 0)
-		error(M_UNKNOWN_ERROR__D, r);
+		error(M_UNKNOWN_ERROR__LD, (long)r);
 
 	success();
 }
@@ -2716,10 +2715,10 @@ static void update_duckdns(const unsigned int ssl)
 		if (strstr(body, "OK"))
 			success();
 
-		error(M_UNKNOWN_RESPONSE__D, -1);
+		error(M_UNKNOWN_RESPONSE__LD, -1L);
 	}
 
-	error(M_UNKNOWN_ERROR__D, r);
+	error(M_UNKNOWN_ERROR__LD, r);
 }
 
 /* wget/custom */
@@ -2799,7 +2798,7 @@ static void update_custom(void)
 		break;
 	}
 
-	error(M_UNKNOWN_ERROR__D, r);
+	error(M_UNKNOWN_ERROR__LD, r);
 }
 
 static void check_cookie(void)

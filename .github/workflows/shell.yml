@@ -1,0 +1,42 @@
+name: FreshTomato shell scripts
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - '.github/workflows/shell.yml'
+      - 'tools/ci/check-shell.py'
+      - 'release/*/router/others/**'
+      - 'release/*/router/rom/rom/etc/profile'
+  pull_request:
+    paths:
+      - '.github/workflows/shell.yml'
+      - 'tools/ci/check-shell.py'
+      - 'release/*/router/others/**'
+      - 'release/*/router/rom/rom/etc/profile'
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install BusyBox if needed
+        run: |
+          if ! busybox ash -n </dev/null 2>/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y busybox-static
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/ci/check-shell.py
+            /release/src*/router/others/
+            /release/src*/router/rom/rom/etc/profile
+      - name: Parse host and router scripts
+        run: python3 tools/ci/check-shell.py

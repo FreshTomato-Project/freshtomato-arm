@@ -6,6 +6,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | I want to… | Tool |
 | --- | --- |
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
+| Check shell syntax | [check-shell.py](ci/check-shell.py) |
 | Find unknown router symbols | [check-symbol-usage.py](ci/check-symbol-usage.py) |
 | Check package selection rules | [check-patch-policy.py](ci/check-patch-policy.py) |
 | Test a package patch series | [check-patches.py](ci/check-patches.py) |
@@ -28,6 +29,28 @@ defaults and descriptions yourself.
 For package tools, use the directory name under `router/patches/`. Start with
 **unpatched package sources** and stop any build using that tree. The tools
 work on temporary copies. A previous build may have applied the patches already.
+
+### Check shell syntax
+
+```sh
+python3 tools/ci/check-shell.py
+```
+
+Install BusyBox with the ash applet, Bash, GNU sed and GNU coreutils on
+the build host. The checker uses Bash for `router/others/rootprep.sh`
+and BusyBox ash for the remaining shell scripts in `router/others/`
+(including extensionless scripts with a shebang) and `router/rom/rom/etc/profile`.
+
+Run this only in a trusted checkout. It runs the actual `others/Makefile`
+install recipe on temporary copies with an empty common.mak. It parses the
+scripts with `-n` before and after the install filters. USB, STUBBY, BBT
+and IPV6 are toggled independently for ARM or both MIPS CPU generations.
+These are syntax test profiles, not firmware build targets.
+
+A failure in an installed script includes the enabled flags and the line
+number after filtering. Check the corresponding conditional blocks in the
+source. Host BusyBox can differ from the firmware build. Test runtime
+behavior on the router as well.
 
 ### Find unknown router symbols
 

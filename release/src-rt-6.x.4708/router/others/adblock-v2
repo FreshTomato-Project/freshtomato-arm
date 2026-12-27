@@ -22,7 +22,7 @@ hashblack() {
 }
 
 hashwhite() {
-	hw="=W+ $(NG adblock_whitelist | only ) =WF+"
+	hw="=W+ whitelist-v2-tool $(NG adblock_whitelist | only ) =WF+"
 	for i in $(NG adblock_whitelist | only | grep -E ^/ ); do hw="$hw $(cat ${i} | only)"; done
 	echo $hw | tr " " "\n" | grep -Ev '^($|#|!)'
 }
@@ -387,6 +387,7 @@ buildSpaceGuard() {
 }
 
 download() {
+	local counts pred redun trimmed entry projected input_lines started ignored elapsed
 	COUNT=0
 	SUBLIST=0
 	ENTRIES=0
@@ -415,43 +416,15 @@ download() {
 	done
 
 	# Is there a reason to process? If so what?
-	restb=0
-	restw=0
 	if [ ! -s $CHK_FILE -o $( [ -s ${ADHEAD} ] && { cat ${ADHEAD} | grep -Ev ' 0$' | wc -l; } || echo 1 ) -gt 0 ]; then
 		logo "Clear run or change in the lists detected. Executing full run."
 		echo "Clear run or change in the lists detected. Executing full run."
 		rm -f ${VRFY}
 	elif [ $(hashblack | md5sum | awk '{print $1}') != $([ -s ${CHK_FILE} ] && { cat ${CHK_FILE} | grep md5black | grep -Eo ^[a-zA-Z0-9]{32} ;} || echo 0) -o $(hashwhite | md5sum | awk '{print $1}') != $([ -s ${CHK_FILE} ] && { cat ${CHK_FILE} | grep md5white | grep -Eo ^[a-zA-Z0-9]{32} ;} || echo 0) ]; then
-			# Modification ot the blacklist part?
-			[ $(hashblack | md5sum | awk '{print $1}') != $([ -s ${CHK_FILE} ] && { cat ${CHK_FILE} | grep md5black | grep -Eo ^[a-zA-Z0-9]{32} ;} || echo 0) ] && {
-				hashblack | grep -A99999 =BC+ | grep -v ^= >/tmp/adblock.nowb
-				cat /tmp/adblock.time | grep -A99999 =BC+ | grep -B99999 =W+ | grep -v ^= >/tmp/adblock.thenb
-				# Something removed? Is so skip
-				# sleep 600
-				grep -qxvFf /tmp/adblock.nowb /tmp/adblock.thenb && {
-					restb=1
-					} || {
-					# Something added? Is so process in quick-run
-						grep -qxvFf /tmp/adblock.thenb /tmp/adblock.nowb && {
-							# for i in $(grep -xvFf /tmp/adblock.thenb /tmp/adblock.nowb); do sed -i "1s/^/local=\/$i\/\n/" $FINAL; done
-							restb=2
-						}
-					}
-				}
-			# Modification ot the whitelist part?
-			[ $(hashwhite | md5sum | awk '{print $1}') != $([ -s ${CHK_FILE} ] && { cat ${CHK_FILE} | grep md5white | grep -Eo ^[a-zA-Z0-9]{32} ;} || echo 0) ] && {
-				hashwhite | grep -A99999 =W+ | grep -v ^= >/tmp/adblock.noww
-				cat /tmp/adblock.time | grep -A99999 =W+ | grep -v ^= >/tmp/adblock.thenw
-				# Something removed? Is so skip
-				grep -qxvFf /tmp/adblock.noww /tmp/adblock.thenw && {
-					restw=1
-					} || {
-					# Something added? Is so process in quick-run
-						grep -qxvFf /tmp/adblock.thenw /tmp/adblock.noww && {
-							restw=2
-						}
-					}
-				}
+		# A custom edit can affect descendants and parent exceptions.
+		# Never edit the active file with a separate quick-run policy.
+		logi "Configuration changed. Rebuilding with whitelist filtering."
+		rm -f ${VRFY}
 	# No change of sort? Skip!
 	else
 		logo "There's no change of config and all the enabled lists are updated. Skipping..."
@@ -460,34 +433,6 @@ download() {
 		rm -f ${VRFY}
 		adExit 5
 	fi
-	# Crunch the results
-	if [ $restb -eq 1 -o $restw -eq 1 ]; then
-			logi "Disruptive change of config detected. Executing full-run."
-			echo "Disruptive change of config detected. Executing full-run."
-			rm -f /tmp/adblock.now* /tmp/adblock.then* 2>/dev/null
-	elif [ $restb -eq 2 -o $restw -eq 2 ]; then
-		[ $restb -eq 2 ] && {
-			for i in $(grep -xvFf /tmp/adblock.thenb /tmp/adblock.nowb); do
-				logi "Addition in the blacklist_custom detected. Executing quick-run."
-				echo "Addition in the blacklist_custom detected. Executing quick-run."
-				grep -q "/$i/" $FINAL || echo "local=/$i/" >> $FINAL; done
-			}
-		[ $restw -eq 2 ] && {
-			for i in $(grep -xvFf /tmp/adblock.thenw /tmp/adblock.noww); do
-				logi "Addition in the whitelist detected. Executing quick-run."
-				echo "Addition in the whitelist detected. Executing quick-run."
-				sed -i "/local=\/$i\//d" $FINAL; done
-			}
-		rm -f ${VRFY}
-		rm -f /tmp/adblock.now* /tmp/adblock.then* 2>/dev/null
-		safeDnsmasqRestart 0
-		echo "$(hashblack | md5sum | awk '{print $1}') md5black" > $CHK_FILE
-		echo "$(hashwhite | md5sum | awk '{print $1}') md5white" >> $CHK_FILE
-		hashblack >> $CHK_FILE
-		hashwhite >> $CHK_FILE
-		adExit 5
-	fi
-
 	# If so proceed. Keep the currently working FINAL in place until the
 	# replacement has been fully built and staged successfully.
 	COUNT=0
@@ -661,165 +606,110 @@ download() {
 		done
 	}
 
-	# User-defined whitelisting:
-	[ -f $TM1 ] && rm $TM1
-	[ $(echo $WHITELIST | wc -c) -gt 2 ] && {
-		logi "Whitelisting user-defined domains"
-		# Individual domains
-		[ ! -z ${WHITELIST+1} ] && for i in $(echo "$WHITELIST" | tr " " "\n" | grep -Ev '^($|#|!)' | grep -Ev '^/'); do subsed="$subsed ${i}"; done
-		# User defined whitelist file
-		[ ! -z ${WHITELIST+1} ] && for i in $(echo "$WHITELIST" | tr " " "\n" | grep -Ev '^($|#|!)' | grep -E '^/'); do if [[ -f ${i} ]]; then while IFS= read -r dom || [ -n "$dom" ]; do printf '%s\n' "$dom"; done < $i | grep -Ev '^($|#|!)' | tr -d "\r" >> $TM1 ; else loge "The defined whitelist file $i is not accessible"; erroradd ;fi done
-		[ -s $TM1 ] && for i in $(cat $TM1); do subsed="$subsed ${i}"; done
-	}
-	
-	# Remove references to localhost
-	subsed="$subsed ^localhost$" # exact hostname only; do not whitelist unrelated localhost.* domains
-	[ $LOGL -eq 7 ] && echo $subsed >/tmp/adblock.subsed
-
-	# Whitelisting phase A = Remove normal whitelist roots and their subdomains.
-	# Treat whitelist entries as domain data, not as regular expressions.
-	# Strict (%domain) entries are intentionally handled by phases B/C below.
-	echo "$subsed" | tr " " "\n" | grep -v '^%' | domain | sort -u > "$PREFIX/adblock.white"
-	[ -s "$PREFIX/adblock.white" ] && {
-		# awk writes a second file on the same tmpfs. Never start unless
-		# at least one complete input-sized copy plus the reserve fits.
-		buildSpaceGuard "whitelist-awk" "$(wc -c < "$TM")" || return 1
-		rm -f "$PREFIX/adblock.white.stats"
-		awk -v metrics="$PREFIX/adblock.white.stats" '
-		     NR == FNR { white[$0] = 1; next }
-		     {
-		       input++
-		       d = $0
-		       while (d != "") {
-		         if (d in white) {
-		           excluded++
-		           next
-		         }
-		         p = index(d, ".")
-		         if (p == 0)
-		           break
-		         d = substr(d, p + 1)
-		       }
-		       print
-		       emitted++
-		     }
-		     END {
-		       printf "%d %d %d\n", input, excluded, emitted > metrics
-		       close(metrics)
-		     }' "$PREFIX/adblock.white" "$TM" > "$TM1"
-		rc=$?
-		if [ "$rc" -ne 0 ]; then
-			buildFailed "whitelist-awk" "$rc"
-			return 1
-		fi
-		if ! read -r whitelist_input whitelist_excluded whitelist_emitted < "$PREFIX/adblock.white.stats"; then
-			buildFailed "whitelist-stats" 1
-			return 1
-		fi
-		written_lines=$(wc -l < "$TM1")
-		if [ "$whitelist_input" -ne "$((whitelist_excluded + whitelist_emitted))" ] ||
-		   [ "$written_lines" -ne "$whitelist_emitted" ]; then
-			loge "Whitelist mismatch: input=$whitelist_input excluded=$whitelist_excluded emitted=$whitelist_emitted written=$written_lines"
-			buildFailed "whitelist-counts" 1
-			return 1
-		fi
-		logd "Whitelist A: input=$whitelist_input excluded=$whitelist_excluded emitted=$whitelist_emitted"
-		mv -f "$TM1" "$TM"
-		rc=$?
-		if [ "$rc" -ne 0 ]; then
-			buildFailed "whitelist-mv" "$rc"
-			return 1
-		fi
-	}
-	rm -f "$PREFIX/adblock.white" "$PREFIX/adblock.white.stats"
-	# Phase A only removes matched domains; the next sed pass should
-	# preserve every remaining non-empty, non-localhost input line.
-	# The wrapper "local=/.../" adds eight bytes per retained line.
-	pre_sed_lines=$(wc -l < "$TM") || { buildFailed "whitelist-sed-input-stat" 1; return 1; }
-	pre_sed_bytes=$(wc -c < "$TM") || { buildFailed "whitelist-sed-input-size" 1; return 1; }
-	sed_removed=$(awk '/^$/ || /^localhost$/ { n++ } END { print n+0 }' "$TM") || {
-		buildFailed "whitelist-sed-input-count" 1
+	# Keep whitelist files out of the shell argument list. The system names
+	# above have already passed through the domain extractors.
+	logi "Whitelisting user-defined domains"
+	printf '%s\n' "$subsed" | tr ' ' '\n' > "$PREFIX/adblock.rules" || {
+		buildFailed "whitelist-system" 1
 		return 1
 	}
-	expected_sed_lines=$((pre_sed_lines - sed_removed))
-	# sed -i writes a new copy while the old one still occupies tmpfs.
-	# Estimate the expanded output, not merely the original input size.
-	projected_sed_bytes=$((pre_sed_bytes + expected_sed_lines * 8))
-	buildSpaceGuard "whitelist-sed" "$projected_sed_bytes" || return 1
-	sed -i -e '/^localhost$/d' -e '/^$/d' -e "s/.*/local=\\/&\\//" "$TM"
+	printf '%s\n' "$WHITELIST" > "$PREFIX/adblock.user" || {
+		buildFailed "whitelist-user" 1
+		return 1
+	}
+	while IFS= read -r entry; do
+		case "$entry" in
+			/*)
+				if [ ! -f "$entry" ] || ! cat "$entry" >> "$PREFIX/adblock.rules" || ! printf '\n' >> "$PREFIX/adblock.rules"; then
+					buildFailed "whitelist-file" 1
+					return 1
+				fi
+				;;
+			*) printf '%s\n' "$entry" >> "$PREFIX/adblock.rules" || { buildFailed "whitelist-rule" 1; return 1; } ;;
+		esac
+	done < "$PREFIX/adblock.user"
+	awk '{
+		sub(/[#!].*/, "")
+		gsub(/\r/, "")
+		for (i=1; i<=NF; i++) {
+			name=$i
+			sub(/[.]$/, "", name)
+			sub(/^[*]?[.]/, "", name)
+			if (name ~ /^%?[a-zA-Z0-9_-]+([.][a-zA-Z0-9_-]+)+$/) print name
+		}
+	}' "$PREFIX/adblock.rules" > "$PREFIX/adblock.white" || {
+		buildFailed "whitelist-normalize" 1
+		return 1
+	}
+	[ "$LOGL" -eq 7 ] && cp "$PREFIX/adblock.white" /tmp/adblock.subsed
+	rm -f "$PREFIX/adblock.rules" "$PREFIX/adblock.user" "$TM1"
+
+	# Allow for local=/.../, server=/.../# and strict wildcard rules.
+	counts=$(wc -lc "$TM" "$PREFIX/adblock.white") || {
+		buildFailed "whitelist-stat" 1
+		return 1
+	}
+	projected=$(printf '%s\n' "$counts" | awk '
+		NR==1 { bytes=$2+8*$1 }
+		NR==2 { bytes+=2*$2+21*$1 }
+		END { if (NR>=2 && bytes<=2147483647) printf "%.0f", bytes }')
+	[ -n "$projected" ] || { buildFailed "whitelist-size" 1; return 1; }
+	set -- $counts
+	input_lines=$1
+	buildSpaceGuard "whitelist" "$projected" || return 1
+	logn "Filtering domains and formatting dnsmasq rules"
+	read -r started ignored < /proc/uptime
+	counts=$(/sbin/adblock-tool whitelist "$TM" "$PREFIX/adblock.white" "$TM1")
 	rc=$?
 	if [ "$rc" -ne 0 ]; then
-		buildFailed "whitelist-sed" "$rc"
+		buildFailed "whitelist-tool" "$rc"
 		return 1
 	fi
-	post_sed_lines=$(wc -l < "$TM") || { buildFailed "whitelist-sed-output-stat" 1; return 1; }
-	if [ "$post_sed_lines" -ne "$expected_sed_lines" ]; then
-		loge "Whitelist sed line mismatch: input=$pre_sed_lines removed=$sed_removed expected=$expected_sed_lines actual=$post_sed_lines"
-		buildFailed "whitelist-sed-counts" 1
+	set -- $counts
+	if [ "$#" -ne 6 ] || [ "$1" != "$input_lines" ] || [ "$1" -ne "$(($2 + $3 + $4))" ] || [ "$(wc -l < "$TM1")" != "$(($4 + $5 + $6))" ]; then
+		buildFailed "whitelist-counts" 1
 		return 1
 	fi
-	logd "Whitelist sed: input=$pre_sed_lines removed=$sed_removed emitted=$post_sed_lines"
-	# Whitelisting phase B = Add exceptions for whitelisted subdomains whose parent domain is blacklisted
-	whitish=$(echo $subsed | tr " " "\n" | grep -E '^[0-9a-z]|^%[0-9a-z]' | sed 's/^%//' | grep -E '^[^.]+\.([^.]+\.)+[^.]*$' | sort -u | while read k; do for p in $(w=$(echo "$k" | cut -d. -f2- | cut -c1-50) && grep -F "$w" "$TM" | grep -Fo "$w" | sort -u ); do [ ! -z "$k" ] && { echo "$k";} ; done ;done)
-	[ $LOGL -eq 7 ] && echo $whitish >/tmp/adblock.whitish
-	echo ${whitish} | grep -vq ^$ && { echo ${whitish} | tr " " "\n" | grep -v ^$ | while read l; do echo "server=/$l/#" >> $TM ; done ;}
-	# Whitelisting phase C = Handle strict whitelisted domains (don't allow any subdomain resolution)
-	whitis=$(echo $subsed | tr " " "\n" | grep -v ^$ | grep -E '^%.*' | domain | while read l; do echo "$l"; done ;)
-	[ $LOGL -eq 7 ] && echo $whitis >/tmp/adblock.whitis
-	echo ${whitis} | grep -vq ^$ && { echo ${whitis} | tr " " "\n" | while read l; do echo "local=/.$l/" >> $TM ; done ;}
+	if [ "$LOGL" -ge 6 ]; then
+		elapsed=$(awk -v start="$started" '{printf "%.2f", $1-start}' /proc/uptime)
+		logi "Whitelist: input=$1 excluded=$2 skipped=$3 local=$4 server=$5 strict=$6 elapsed=${elapsed}s"
+	fi
+	mv -f "$TM1" "$TM" || { buildFailed "whitelist-mv" 1; return 1; }
+	rm -f "$PREFIX/adblock.white"
 
 	buildStats "after-whitelist"
 
-	# DE-DUPLICATION
-	buildSpaceGuard "before-dedup" "$(wc -c < "$TM")" || return 1
+	# Only compact our disposable tmpfs file. FINAL stays live until rename.
+	buildSpaceGuard "before-dedup" 0 || return 1
 	logn "Removing duplicates"
-	pred=$(wc -l < $TM)
-	if [ "$DPATH" != '/etc' ]; then
-		# Keep the original input until awk has completed successfully.
-		mv -f "$TM" "$D/adblock.temp" || {
-			buildFailed "dedup-input-mv" "$?"
-			return 1
-		}
-		awk '!seen[$0]++' "$D/adblock.temp" > "$TM1"
-		rc=$?
-		if [ "$rc" -ne 0 ]; then
-			buildFailed "dedup-awk" "$rc"
-			return 1
-		fi
-		mv -f "$TM1" "$TM" || {
-			buildFailed "dedup-output-mv" "$?"
-			return 1
-		}
-		rm -f "$D/adblock.temp"
-	else
-		awk '!seen[$0]++' "$TM" > "$TM1"
-		rc=$?
-		if [ "$rc" -ne 0 ]; then
-			buildFailed "dedup-awk" "$rc"
-			return 1
-		fi
-		mv -f "$TM1" "$TM" || {
-			buildFailed "dedup-output-mv" "$?"
-			return 1
-		}
+	read -r started ignored < /proc/uptime
+	counts=$(/sbin/adblock-tool dedup "$TM" "$sizeLimit")
+	rc=$?
+	if [ "$rc" -ne 0 ]; then
+		buildFailed "dedup" "$rc"
+		return 1
 	fi
+	pred=${counts%% *}
+	redun=${counts#* }
+	trimmed=${redun#* }
+	redun=${redun%% *}
+	case "$pred:$redun:$trimmed" in
+		*[!0-9:]*|:*|*::*|*:) buildFailed "dedup-counts" 1; return 1 ;;
+	esac
 	buildStats "after-dedup"
-	redun=$(($pred - $(wc -l < $TM) ))
 	# Avoid 32-bit shell arithmetic overflow when processing large lists.
 	if [ "$pred" -gt 0 ]; then
 		efficiency=$(awk -v removed="$redun" -v total="$pred" 'BEGIN { printf "%.2f", (removed * 100) / total }')
 	else
 		efficiency="0.00"
 	fi
-	logi "Deduplication efficiency = ${efficiency}% / $redun lines removed."
-	# Applying sizeLimit
-	# Trim down to the hard limit (trim from the top) the adblock file
-	[ $(wc -c < $TM) -gt $sizeLimit	] && {
-		logw "️$(wc -c < $TM ) bytes are too much. Please consider defining fewer and/or smaller lists of domains."
-		logn "Trimming down $TM to the hardcoded limit of $(echo $sizeLimit | number) Bytes before proceeding."
-		TRIM=$(( $(wc -l < $TM) - $(tail -c $sizeLimit < $TM | wc -l) +1 ))
-		vi $TM -c ":1,${TRIM}d" -c ":wq"
-	}
+	if [ "$LOGL" -ge 6 ]; then
+		elapsed=$(awk -v start="$started" '{printf "%.2f", $1-start}' /proc/uptime)
+		logi "Deduplication efficiency = ${efficiency}% / $redun lines removed. elapsed=${elapsed}s"
+	fi
+	if [ "$trimmed" -gt 0 ]; then
+		logw "Trimmed $trimmed leading lines to fit the $sizeLimit byte limit. Consider using fewer or smaller lists."
+	fi
 
 	buildStats "before-publish"
 	if [ "$DPATH" = '/etc' ]; then

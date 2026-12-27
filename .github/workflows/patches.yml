@@ -15,12 +15,14 @@ on:
       - 'release/*/router/patches/*/*.patch'
       - '.github/workflows/patches.yml'
       - 'tools/ci/check-patches.py'
+      - 'tools/ci/check-patch-policy.py'
   pull_request:
     paths:
       - 'release/*/router/patches/series.mk'
       - 'release/*/router/patches/*/*.patch'
       - '.github/workflows/patches.yml'
       - 'tools/ci/check-patches.py'
+      - 'tools/ci/check-patch-policy.py'
 
 permissions:
   contents: read
@@ -36,8 +38,11 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/ci/check-patches.py
+            /tools/ci/check-patch-policy.py
             /release/src*/router/Makefile
-            /release/src*/router/patches/series.mk
+            /release/src*/router/patches/
+      - name: Check patch selection rules
+        run: python3 tools/ci/check-patch-policy.py
       - name: Check all package patch series
         if: github.event_name == 'workflow_dispatch' && inputs.package == 'all'
         shell: bash

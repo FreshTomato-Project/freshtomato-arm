@@ -6,6 +6,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | I want to… | Tool |
 | --- | --- |
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
+| Check package selection rules | [check-patch-policy.py](ci/check-patch-policy.py) |
 | Test a package patch series | [check-patches.py](ci/check-patches.py) |
 | Update patches after importing new sources | [refresh-patches.py](refresh-patches.py) |
 | Copy a patch-only commit between ARM and MIPS | [port-patches.py](port-patches.py) |
@@ -26,6 +27,22 @@ defaults and descriptions yourself.
 For package tools, use the directory name under `router/patches/`. Start with
 **unpatched package sources** and stop any build using that tree. The tools
 work on temporary copies. A previous build may have applied the patches already.
+
+### Check patch selection rules
+
+```sh
+python3 tools/ci/check-patch-policy.py
+```
+
+Run this after renaming or deleting patches or editing `router/patches/series.mk`.
+Only the patch catalogue and its Make rules are needed. The checker uses GNU
+Make to expand the rules for ARM and MIPS with IPv6 and KEYGEN on and off.
+It reports unmatched or repeated rules, conflicting platform assignments
+and unexpected differences between declared rules and selected files.
+
+GitHub Actions runs this check before applying patches. Both platform
+selections use the current checkout's catalogue. Run the package tests
+separately to verify that the patches apply to the actual sources.
 
 ### Add a package patch
 

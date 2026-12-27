@@ -307,3 +307,23 @@ git -C "$target" am --directory=release/src-rt-6.x.4708/router "$mail"
 For ARM to MIPS, set `target=../freshtomato-mips` and use
 `--directory=release/src/router`. Avoid `--whitespace=fix` when importing
 patch files. Spaces in their context lines can be significant.
+
+## CodeQL for workflows and tools
+
+The CodeQL workflow uses advanced setup. Leave default setup disabled.
+Separate jobs analyze Actions, Python and JavaScript/TypeScript in a sparse
+checkout of `.github/workflows`, `.github/actions` and `tools`. This does
+not cover firmware C sources, router pages or third-party packages.
+
+Pushes to arm-master, mips-master and mips-RT-AC and pull requests trigger
+analysis for changes under those GitHub directories or to Python (.py)
+and JavaScript (.js) files under tools. The weekly run uses the default
+branch. Run manually from the repository root with GitHub CLI:
+
+```sh
+gh workflow run codeql.yml
+gh run list --workflow codeql.yml --limit 5
+```
+
+Check all three jobs in Actions and review code scanning alerts in the
+repository security tab. A successful job can still produce alerts.

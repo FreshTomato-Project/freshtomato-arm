@@ -1,0 +1,104 @@
+# FreshTomato tools
+
+Run these commands from the **repository root** on a Linux host with Python 3,
+Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
+
+| I want to… | Tool |
+| --- | --- |
+| Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
+| Test a package patch series | [check-patches.py](ci/check-patches.py) |
+| Update patches after importing new sources | [refresh-patches.py](refresh-patches.py) |
+| Copy a patch-only commit between ARM and MIPS | [port-patches.py](port-patches.py) |
+
+## Run the checks locally
+
+```sh
+python3 tools/ci/check-platform-symbols.py
+python3 tools/ci/check-patches.py dnsmasq
+python3 tools/ci/check-patches.py busybox samba3 openssl
+```
+
+The symbol check expects each name exactly once in `router/config/config.in`,
+`router/config_base` and the shared catalogue in `router/PLATFORM-SYMBOLS.md`.
+A count of zero means a missing entry. The check compares names only, so review
+defaults and descriptions yourself.
+
+For package tools, use the directory name under `router/patches/`. Start with
+**unpatched package sources** and stop any build using that tree. The tools
+work on temporary copies. A previous build may have applied the patches already.
+
+### Add a package patch
+
+1. Place an ordinary unified diff in `router/patches/<package>/`. Use paths
+   relative to `router/`, e.g. `dnsmasq/src/option.c` for `patch -p0`.
+2. Pick a numbered filename that puts the patch after its dependencies.
+   New patches are shared by default. Check `router/patches/series.mk` for
+   platform and feature rules.
+3. Run the package check in each affected checkout. It tests the selected
+   series in build order, reverses it in reverse order, then applies it again.
+   It compares the restored and reapplied trees with their earlier snapshots.
+
+| Result | What to do |
+| --- | --- |
+| `OK` | Build and test the affected firmware variants. |
+| `offset` | The context matched at a different line. Refresh the patch, even if the warning appeared only during reverse. |
+| `fuzz` or failed hunk | Inspect the changed context and patch order. Try the previous source revision as a base. |
+| `inactive on this platform` | The series was skipped. Check it in a checkout where it is active. |
+
+## Refresh patches after a source update
+
+Save the old revision **before** replacing the package sources. Run the
+following steps in the same shell.
+
+```sh
+old=$(git rev-parse HEAD)
+```
+
+Import the new upstream sources without applying any patches. Keep the existing
+patch files unchanged. Preview the changes first.
+
+```sh
+python3 tools/refresh-patches.py dnsmasq --base "$old"
+```
+
+With a base revision, the tool can repair small changes to outer context lines.
+It checks the result against a three-way merge for each affected file. Without
+`--base`, it requires exact context. If a match is ambiguous or a merge fails,
+inspect the reported hunk before continuing.
+
+Once the preview looks right, write the updated patch files and review them.
+
+```sh
+python3 tools/refresh-patches.py dnsmasq --base "$old" --write
+git diff -- 'release/*/router/patches/dnsmasq/*.patch'
+python3 tools/ci/check-patches.py dnsmasq
+```
+
+`--write` requires a clean package patch directory. It leaves the package
+sources and Git index alone. Commit the patch updates separately from the
+source import if you plan to transfer them to the other repository.
+
+## Transfer a patch commit from MIPS to ARM
+
+Start in the MIPS checkout. Update the target sources first. The selected
+commit must have one parent and change only `.patch` files for one package.
+Replace `HEAD` with a commit ID if needed.
+
+```sh
+target=../freshtomato-arm
+mail=$(mktemp)
+python3 tools/port-patches.py "$target" HEAD > "$mail"
+```
+
+The exporter checks the commit against the target and tests its active series
+on a temporary copy. It writes a Git mailbox to standard output. **Only after
+a successful export**, review and apply it in the same shell.
+
+```sh
+git apply --stat "$mail"
+git -C "$target" am --directory=release/src-rt-6.x.4708/router "$mail"
+```
+
+For ARM to MIPS, set `target=../freshtomato-mips` and use
+`--directory=release/src/router`. Avoid `--whitespace=fix` when importing
+patch files. Spaces in their context lines can be significant.

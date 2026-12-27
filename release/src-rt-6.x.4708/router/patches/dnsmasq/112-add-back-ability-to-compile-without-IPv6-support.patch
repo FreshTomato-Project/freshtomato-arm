@@ -1495,7 +1495,7 @@
  static char *domain_rev6(int from_file, char *server, struct in6_addr *addr6, int size)
  {
    int i, j;
-@@ -1311,6 +1321,7 @@
+@@ -1311,6 +1322,7 @@
    
    return NULL;
  }
@@ -1503,7 +1503,7 @@
  
  static void if_names_add(const char *ifname)
  {
-@@ -2496,8 +2507,10 @@
+@@ -2496,8 +2508,10 @@
  	  unhide_metas(arg);
  	  if (inet_pton(AF_INET, arg, &new->addr.in.sin_addr) > 0)
  	    new->addr.sa.sa_family = AF_INET;
@@ -1551,7 +1551,7 @@
  		    else
  		      ret_err(gen_err);
  		  }
-@@ -2715,6 +2705,7 @@
+@@ -2715,6 +2735,7 @@
  			      }
  			  }
  		      }
@@ -1818,7 +1818,7 @@
  		   !lookup_domain(name, F_DOMAINSRV, NULL, NULL))
  	    {
  	      /* if no configured server, not in cache, enabled and private IPV4 address, return NXDOMAIN */
-@@ -1943,9 +1971,16 @@
+@@ -1943,9 +1962,16 @@
        
        for (flag = F_IPV4; flag; flag = (flag == F_IPV4) ? F_IPV6 : 0)
  	{

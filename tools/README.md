@@ -63,6 +63,25 @@ The scan continues after a package fails and lists failed names at the end.
 It exits with a nonzero status if any package failed or no series were found.
 To retry just the failures, pass their names instead of `all`.
 
+### Run a full check on GitHub
+
+Open **Actions → FreshTomato package patches → Run workflow**. Choose the
+branch and leave `package` set to `all`, or enter one directory name such as
+`dnsmasq`. Run each repository separately. The full scan downloads sources
+for all package directories and may take longer than a regular push check.
+
+From the checkout for the repository you want to test, you can also use
+the GitHub CLI. Replace `mips-master` with the branch you want to check.
+
+```sh
+gh workflow run patches.yml --ref mips-master -f package=all
+```
+
+The full run summary lists package counts, failed names and the number of
+offset warnings. One hunk can warn in multiple phases. Check the log for
+details. Warnings alone do not fail the job. Push and pull request runs
+continue to use the existing change-based selection.
+
 ## Refresh patches after a source update
 
 Save the old revision **before** replacing the package sources. Run the

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Directory under router/patches
+        description: Package directory under router/patches or all
         required: true
-        default: miniupnpd
+        default: all
         type: string
   push:
     branches: [arm-master, mips-master, mips-RT-AC]
@@ -28,7 +28,7 @@ permissions:
 jobs:
   patches:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.package == 'all' && 90 || 30 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +38,38 @@ jobs:
             /tools/ci/check-patches.py
             /release/src*/router/Makefile
             /release/src*/router/patches/series.mk
+      - name: Check all package patch series
+        if: github.event_name == 'workflow_dispatch' && inputs.package == 'all'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Discover packages from the commit before fetching their sources.
+          routers=(release/src*/router/patches/series.mk)
+          [[ ${#routers[@]} == 1 && -f ${routers[0]} ]]
+          router=${routers[0]%/patches/series.mk}
+          git ls-tree -d -z --name-only "HEAD:$router/patches" > "$RUNNER_TEMP/dirs"
+          {
+            printf '/%s/patches/\n' "$router"
+            while IFS= read -r -d '' pkg; do
+              [[ "$pkg" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.+-]*$ ]] || exit 1
+              printf '/%s/%s/\n' "$router" "$pkg"
+            done < "$RUNNER_TEMP/dirs"
+          } > "$RUNNER_TEMP/patterns"
+          git sparse-checkout add --stdin < "$RUNNER_TEMP/patterns"
+
+          status=0
+          log="$RUNNER_TEMP/patches.log"
+          python3 -u tools/ci/check-patches.py all | tee "$log" || status=$?
+          {
+            echo '### Package patch checks'
+            echo
+            awk '/^Packages: / || /^Failed packages: / { print "    " $0 }
+                 /^Warning: / { warnings++ }
+                 END { print "    Offset warnings: " warnings+0 }' "$log"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Select packages and check patch series
+        if: github.event_name != 'workflow_dispatch' || inputs.package != 'all'
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           PACKAGE: ${{ inputs.package }}

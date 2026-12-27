@@ -735,8 +735,10 @@ void start_adblock(int update)
 	if (!nvram_get_int("adblock_enable"))
 		return;
 
+#if !defined(TCONFIG_BCMARM) && !defined(TCONFIG_MIPSR2)
 	killall("adblock", SIGTERM);
 	sleep(1);
+#endif
 	if (update)
 		xstart(adblockexe, "update");
 	else
@@ -3183,6 +3185,16 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 			return 1;
 #ifdef TCONFIG_ADBLOCK
 		case SVCOP_ADBLOCK:
+#if defined(TCONFIG_BCMARM) || defined(TCONFIG_MIPSR2)
+			/* v2 resolves a Save under its worker lock. Never race two children. */
+			if (act_start && act_stop) {
+				if (!nvram_get_int("g_upgrade") && !nvram_get_int("g_reboot"))
+					xstart(adblockexe, "apply");
+				else
+					stop_adblock();
+				return 1;
+			}
+#endif
 			if (act_stop)
 				stop_adblock();
 			if (act_start)

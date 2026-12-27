@@ -9,7 +9,8 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ("rc", "httpd", "shared", "www", "mdu", "openvpn_plugin_auth_nvram")
+CORE = ("rc", "httpd", "shared", "www", "mdu", "openvpn_plugin_auth_nvram",
+        "others", "rom", "rstats", "cstats", "mssl", "nvram", "nvram_arm", "taskset", "wanuptime")
 NAME = re.compile(r"\bTCONFIG_[A-Za-z0-9_]+\b")
 DIRECTIVE = re.compile(r"^\s*#\s*(?:if|ifdef|ifndef|elif)\b")
 MAKE = re.compile(r"\$[({]|-DTCONFIG_|^\s*(?:override\s+|export\s+)?(?:ifn?def\s+|TCONFIG_\w+\s*[:?+]?=)")
@@ -23,9 +24,14 @@ def inputs(router):
             yield path
     for folder in CORE:
         for path in sorted((router / folder).rglob("*")):
+            if path.is_symlink() or not path.is_file():
+                continue
             if path.name == "Makefile" or path.suffix in (".c", ".h", ".mk", ".mak", ".asp", ".js", ".jsx"):
-                if path.is_file() and not path.is_symlink():
-                    yield path
+                yield path
+            elif folder in ("others", "rom"):
+                with path.open("rb") as stream:
+                    if path.suffix == ".sh" or path.name == "profile" or stream.read(2) == b"#!":
+                        yield path
     for path in sorted((router / "patches").glob("*/*.patch")):
         if path.is_file() and not path.is_symlink():
             yield path
@@ -35,6 +41,7 @@ def inputs(router):
 def references(path):
     patch = path.suffix == ".patch"
     make = path.name == "Makefile" or path.suffix in (".mak", ".mk")
+    script = not make and not patch and path.suffix not in (".c", ".h", ".asp", ".js", ".jsx")
     continuation = False
     comment = False
     for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -46,6 +53,11 @@ def references(path):
                 continuation = comment = False
                 continue
             line = line[1:]
+        if script:
+            if not line.lstrip().startswith("#"):
+                for symbol in sorted(set(re.findall(r"\$\{?(TCONFIG_\w+)\b", line))):
+                    yield number, symbol
+            continue
         if make:
             line = line.partition("#")[0]
             if not MAKE.search(line):

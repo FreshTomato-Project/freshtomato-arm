@@ -166,7 +166,10 @@ python3 tools/ci/check-symbol-usage.py --strict
 Compare literal `TCONFIG_*` names in preprocessor conditions and Make
 references with `router/config/config.in`. The scan covers the top-level
 Makefile and common.mak, router Makefile, patches/series.mk, rc, httpd,
-shared, www, mdu and openvpn_plugin_auth_nvram. In package patches it
+shared, www, mdu, openvpn_plugin_auth_nvram, others, rom, rstats, cstats,
+mssl, nvram, nvram_arm, taskset and wanuptime where present. In others
+and rom it also looks for `$TCONFIG_*` and `${TCONFIG_*}` references in
+.sh files, profile and scripts with a shebang. In package patches it
 checks added lines only. Locations refer to the patch file itself.
 
 Local runs report unknown names by default. FreshTomato checks uses

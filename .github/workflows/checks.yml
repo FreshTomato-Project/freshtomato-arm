@@ -13,6 +13,15 @@ on:
       - 'release/*/router/patches/series.mk'
       - 'release/*/router/patches/*/*.patch'
       - 'release/*/router/rc/**'
+      - 'release/*/router/others/**'
+      - 'release/*/router/rom/**'
+      - 'release/*/router/cstats/**'
+      - 'release/*/router/rstats/**'
+      - 'release/*/router/mssl/**'
+      - 'release/*/router/nvram/**'
+      - 'release/*/router/nvram_arm/**'
+      - 'release/*/router/taskset/**'
+      - 'release/*/router/wanuptime/**'
       - 'release/*/router/httpd/**'
       - 'release/*/router/shared/**'
       - 'release/*/router/www/**'
@@ -33,6 +42,15 @@ on:
       - 'release/*/router/patches/series.mk'
       - 'release/*/router/patches/*/*.patch'
       - 'release/*/router/rc/**'
+      - 'release/*/router/others/**'
+      - 'release/*/router/rom/**'
+      - 'release/*/router/cstats/**'
+      - 'release/*/router/rstats/**'
+      - 'release/*/router/mssl/**'
+      - 'release/*/router/nvram/**'
+      - 'release/*/router/nvram_arm/**'
+      - 'release/*/router/taskset/**'
+      - 'release/*/router/wanuptime/**'
       - 'release/*/router/httpd/**'
       - 'release/*/router/shared/**'
       - 'release/*/router/www/**'
@@ -64,6 +82,15 @@ jobs:
             /release/src*/router/patches/series.mk
             /release/src*/router/patches/*/*.patch
             /release/src*/router/rc/
+            /release/src*/router/others/
+            /release/src*/router/rom/
+            /release/src*/router/cstats/
+            /release/src*/router/rstats/
+            /release/src*/router/mssl/
+            /release/src*/router/nvram/
+            /release/src*/router/nvram_arm/
+            /release/src*/router/taskset/
+            /release/src*/router/wanuptime/
             /release/src*/router/httpd/
             /release/src*/router/shared/
             /release/src*/router/www/

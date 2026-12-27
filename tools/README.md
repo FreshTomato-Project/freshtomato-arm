@@ -6,6 +6,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | I want to… | Tool |
 | --- | --- |
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
+| Find unknown router symbols | [check-symbol-usage.py](ci/check-symbol-usage.py) |
 | Check package selection rules | [check-patch-policy.py](ci/check-patch-policy.py) |
 | Test a package patch series | [check-patches.py](ci/check-patches.py) |
 | Update patches after importing new sources | [refresh-patches.py](refresh-patches.py) |
@@ -27,6 +28,25 @@ defaults and descriptions yourself.
 For package tools, use the directory name under `router/patches/`. Start with
 **unpatched package sources** and stop any build using that tree. The tools
 work on temporary copies. A previous build may have applied the patches already.
+
+### Find unknown router symbols
+
+```sh
+python3 tools/ci/check-symbol-usage.py
+python3 tools/ci/check-symbol-usage.py --strict
+```
+
+Compare literal `TCONFIG_*` names in preprocessor conditions and Make
+references with `router/config/config.in`. The scan covers the top-level
+Makefile and common.mak, router Makefile, patches/series.mk, rc, httpd,
+shared, www, mdu and openvpn_plugin_auth_nvram. In package patches it
+checks added lines only. Locations refer to the patch file itself.
+
+The default report also appears in the FreshTomato checks job summary.
+Use `--strict` to fail on unknown names. Check suggested spellings against
+the intended feature before editing. A symbol supplied by another build
+file may be intentional. This text scan cannot resolve generated names,
+evaluate conditional branches or detect every reference in a macro.
 
 ### Check patch selection rules
 

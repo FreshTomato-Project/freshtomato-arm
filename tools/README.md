@@ -45,6 +45,24 @@ work on temporary copies. A previous build may have applied the patches already.
 | `fuzz` or failed hunk | Inspect the changed context and patch order. Try the previous source revision as a base. |
 | `inactive on this platform` | The series was skipped. Check it in a checkout where it is active. |
 
+### Check all packages
+
+```sh
+python3 tools/ci/check-patches.py all
+```
+
+`--all` is an alias. Use either form on its own. The checker scans the
+immediate subdirectories of `router/patches/` in alphabetical order, including
+new, uncommitted patches. Leftover `.patch.tmp` files trigger an error.
+
+Run this in each checkout to cover both platforms. The usual `series.mk`
+rules and feature variants still apply. The summary counts packages once,
+even when several variants run. Inactive packages are counted separately.
+
+The scan continues after a package fails and lists failed names at the end.
+It exits with a nonzero status if any package failed or no series were found.
+To retry just the failures, pass their names instead of `all`.
+
 ## Refresh patches after a source update
 
 Save the old revision **before** replacing the package sources. Run the

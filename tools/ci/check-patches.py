@@ -116,7 +116,7 @@ def series(router, name):
     patches = selected(router, name, arm)
     if not patches:
         print(f"{name}: inactive on this platform (series.mk)")
-        return
+        return False
     if not source.is_dir() or source.is_symlink():
         raise ValueError(f"Expected a real source directory at {source}")
     if name == "ebtables" or (not arm and name in ("openssl", "openssl-1.1")):
@@ -128,32 +128,65 @@ def series(router, name):
         check(source, " " + option + "=y", enabled)
     else:
         check(source, "", patches)
+    return True
+
+
+# Return package names alphabetically, including directories with leftover .patch.tmp files.
+def all_packages(router):
+    names = []
+    for folder in (router / "patches").iterdir():
+        if folder.is_dir() and (any(folder.glob("*.patch")) or any(folder.glob("*.patch.tmp"))):
+            names.append(folder.name)
+    return sorted(names)
 
 
 # Parse package names or list changed packages for Actions. Return a shell status.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--changed", type=Path, help="list packages from git diff --name-only -z")
-    parser.add_argument("packages", nargs="*")
+    parser.add_argument("--all", action="store_true", help="check all package series on this platform")
+    parser.add_argument("packages", nargs="*", help="package names or 'all'")
     args = parser.parse_args()
     routers = [ROOT / "release" / tree / "router" for tree in ("src", "src-rt-6.x.4708")]
     routers = [r for r in routers if (r / "Makefile").is_file()]
     if len(routers) != 1:
         parser.error("Expected one ARM or MIPS router Makefile")
+    if "all" in args.packages:
+        if args.all or args.packages != ["all"]:
+            parser.error("Use all by itself")
+        args.all = True
+        args.packages = []
+    if args.all:
+        if args.changed or args.packages:
+            parser.error("Use --all by itself")
+        try:
+            args.packages = all_packages(routers[0])
+        except OSError as exc:
+            parser.error(str(exc))
+        if not args.packages:
+            parser.error("No patch series found")
     if args.changed:
         for name in changed(routers[0], args.changed):
             print(name)
         return 0
     if not args.packages:
         parser.error("Specify at least one package")
-    failed = False
+    passed = inactive = 0
+    failed = []
     for name in args.packages:
         try:
-            series(routers[0], name)
+            if series(routers[0], name):
+                passed += 1
+            else:
+                inactive += 1
         except (ValueError, OSError, subprocess.CalledProcessError) as exc:
             print(f"{name}: {exc}", file=sys.stderr)
-            failed = True
-    return int(failed)
+            failed.append(name)
+    if args.all:
+        print(f"Packages: {passed} OK, {inactive} inactive, {len(failed)} failed")
+        if failed:
+            print("Failed packages:", " ".join(failed))
+    return int(bool(failed))
 
 
 if __name__ == "__main__":

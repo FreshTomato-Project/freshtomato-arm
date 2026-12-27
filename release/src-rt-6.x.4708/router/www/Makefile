@@ -122,7 +122,6 @@ ifneq ($(TCONFIG_CIFS),y)
 	sed -i $(INSTALLDIR)/www/admin-bwm.asp -e "/CIFS-BEGIN/,/CIFS-END/d"
 	sed -i $(INSTALLDIR)/www/admin-iptraffic.asp -e "/CIFS-BEGIN/,/CIFS-END/d"
 	sed -i $(INSTALLDIR)/www/admin-stats.js -e "/CIFS-BEGIN/,/CIFS-END/d"
-	sed -i $(INSTALLDIR)/www/nas-media.asp -e "/CIFS-BEGIN/,/CIFS-END/d"
 	sed -i $(INSTALLDIR)/www/nas-bittorrent.asp -e "/CIFS-BEGIN/,/CIFS-END/d"
 	sed -i $(INSTALLDIR)/www/isup.jsx -e "/CIFS-BEGIN/,/CIFS-END/d"
 endif
@@ -192,7 +191,6 @@ endif
 ifneq ($(TCONFIG_FTP),y)
 	rm -f $(INSTALLDIR)/www/nas-ftp.asp
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/FTP-BEGIN/,/FTP-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/FTP-BEGIN/,/FTP-END/d"
 	sed -i $(INSTALLDIR)/www/isup.js -e "/FTP-BEGIN/,/FTP-END/d"
 endif
 
@@ -200,14 +198,12 @@ endif
 ifneq ($(TCONFIG_SAMBASRV),y)
 	rm -f $(INSTALLDIR)/www/nas-samba.asp
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/SAMBA-BEGIN/,/SAMBA-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/SAMBA-BEGIN/,/SAMBA-END/d"
 endif
 
 # Only include the Media Server pages if Media Server is configured in.
 ifneq ($(TCONFIG_MEDIA_SERVER),y)
 	rm -f $(INSTALLDIR)/www/nas-media.asp
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/MEDIA-SRV-BEGIN/,/MEDIA-SRV-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/MEDIA-SRV-BEGIN/,/MEDIA-SRV-END/d"
 endif
 
 # Only include Captive Portal menu option and pages when configured.
@@ -229,18 +225,6 @@ endif
 ifneq ($(TCONFIG_DMZ),y)
 	rm -f $(INSTALLDIR)/www/forward-dmz.asp
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/\['DMZ',[[:space:]]*'dmz\.asp'\],/d"
-else
- ifneq ($(TCONFIG_DMZMAC),y)
-	sed -i $(INSTALLDIR)/www/forward-dmz.asp \
-		-e "/DMZMAC-BEGIN/,/DMZMAC-END/d" \
-		-e "/DMZMAC-NO-BEGIN/d" \
-		-e "/DMZMAC-NO-END/d"
- else
-	sed -i $(INSTALLDIR)/www/forward-dmz.asp \
-		-e "/DMZMAC-NO-BEGIN/,/DMZMAC-NO-END/d" \
-		-e "/DMZMAC-BEGIN/d" \
-		-e "/DMZMAC-END/d"
- endif
 endif
 
 # only add php-fpm part for ARM routers
@@ -257,7 +241,6 @@ ifneq ($(TCONFIG_NGINX),y)
 	rm -f $(INSTALLDIR)/www/adminer.php
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/NGINX-BEGIN/,/NGINX-END/d"
 	sed -i $(INSTALLDIR)/www/about.asp -e "/NGINX-BEGIN/,/NGINX-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/NGINX-BEGIN/,/NGINX-END/d"
 endif
 
 # Only include HFS/HFS+ option and pages when configured.
@@ -309,7 +292,6 @@ ifneq ($(TCONFIG_BT),y)
 	rm -f $(INSTALLDIR)/www/nas-bittorrent.asp
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/BT-BEGIN/,/BT-END/d"
 	sed -i $(INSTALLDIR)/www/about.asp -e "/BT-BEGIN/,/BT-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/BT-BEGIN/,/BT-END/d"
 endif
 
 # Only include the UPS pages if apcupsd is configured in.
@@ -326,7 +308,6 @@ ifneq ($(TCONFIG_TOR),y)
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/TOR-BEGIN/,/TOR-END/d"
 	sed -i $(INSTALLDIR)/www/about.asp -e "/TOR-BEGIN/,/TOR-END/d"
 	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp -e "/TOR-BEGIN/,/TOR-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/TOR-BEGIN/,/TOR-END/d"
 endif
 
 # Only include the USBAP warning if needed.
@@ -446,7 +427,6 @@ else
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/OPENVPN-BEGIN/,/OPENVPN-END/d"
 	sed -i $(INSTALLDIR)/www/about.asp -e "/OPENVPN-BEGIN/,/OPENVPN-END/d"
 	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp -e "/OPENVPN-BEGIN/,/OPENVPN-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/OPENVPN-BEGIN/,/OPENVPN-END/d"
 endif
 
 # Only include the PPTPD pages if PPTPD is compiled in
@@ -463,7 +443,6 @@ else
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/PPTPD-BEGIN/,/PPTPD-END/d"
 	sed -i $(INSTALLDIR)/www/about.asp -e "/PPTPD-BEGIN/,/PPTPD-END/d"
 	sed -i $(INSTALLDIR)/www/advanced-dhcpdns.asp -e "/PPTPD-BEGIN/,/PPTPD-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/PPTPD-BEGIN/,/PPTPD-END/d"
 	sed -i $(INSTALLDIR)/www/isup.js -e "/PPTPD-BEGIN/,/PPTPD-END/d"
 endif
 
@@ -484,7 +463,6 @@ endif
 # Only include the mmc pages if SDHC is compiled in
 ifneq ($(TCONFIG_SDHC),y)
 	rm -f $(INSTALLDIR)/www/admin-sdhc.asp || true
-	sed -i $(INSTALLDIR)/www/tomato.js -e "/SDHC-BEGIN/,/SDHC-END/d"
 	sed -i $(INSTALLDIR)/www/about.asp -e "/SDHC-BEGIN/,/SDHC-END/d"
 endif
 
@@ -505,7 +483,6 @@ else
 	sed -i $(INSTALLDIR)/www/tomato.css -e "/TINC-BEGIN/,/TINC-END/d"
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/TINC-BEGIN/,/TINC-END/d"
 	sed -i $(INSTALLDIR)/www/about.asp -e "/TINC-BEGIN/,/TINC-END/d"
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/TINC-BEGIN/,/TINC-END/d"
 endif
 
 # Only include the dnscrypt option if is compiled in
@@ -658,15 +635,6 @@ ifneq ($(TCONFIG_QRCODE),y)
 	sed -i $(INSTALLDIR)/www/status-overview.asp -e "/QRCODE-BEGIN/,/QRCODE-END/d"
 endif
 
-# distinguish version if ARM or MIPS
-ifeq ($(TCONFIG_OPENVPN),y)
- ifneq ($(TCONFIG_BCMARM),y)
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/BCMARM-BEGIN/,/BCMARM-END/d"
- else
-	sed -i $(INSTALLDIR)/www/isup.jsx -e "/BCMARM-NO-BEGIN/,/BCMARM-NO-END/d"
- endif
-endif
-
 # add porthealth and other stuff only on ARM routers
 ifneq ($(TCONFIG_BCMARM),y)
 	sed -i $(INSTALLDIR)/www/advanced-misc.asp -e "/BCMARM-BEGIN/,/BCMARM-END/d"
@@ -723,9 +691,7 @@ endif
 # Add wireless modes based on branch
 # Wireless Ethernet Bridge - doesn't work on ARM7
 ifeq ($(TCONFIG_BCM7),y)
- ifneq ($(TCONFIG_BCM714),y)
-	sed -i $(INSTALLDIR)/www/basic-network.asp -e "/BCMWL7-NO-BEGIN/,/BCMWL7-NO-END/d"	# remove on SDK7
- else
+ ifeq ($(TCONFIG_BCM714),y)
 	sed -i $(INSTALLDIR)/www/basic-network.asp -e "/BCMWL7-BEGIN/,/BCMWL7-END/d"		# remove on SDK714
  endif
 else

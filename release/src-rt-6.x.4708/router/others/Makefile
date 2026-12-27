@@ -124,9 +124,7 @@ endif
 # MOTD
 	install -m 0700 mymotd $(INSTALLDIR)/usr/sbin
 	sed -i $(INSTALLDIR)/usr/sbin/mymotd -e "s,@GIT_HASH@,$(GIT_HASH),g"
-ifneq ($(TCONFIG_BCMARM),y)
-	sed -i $(INSTALLDIR)/usr/sbin/mymotd -e "/BCMARM-BEGIN/,/BCMARM-END/d"
-else
+ifeq ($(TCONFIG_BCMARM),y)
 	sed -i $(INSTALLDIR)/usr/sbin/mymotd -e "/BCMARMNO-BEGIN/,/BCMARMNO-END/d"
 endif
 

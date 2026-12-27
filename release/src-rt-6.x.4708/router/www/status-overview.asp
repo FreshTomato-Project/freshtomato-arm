@@ -323,7 +323,7 @@ function visibility() {
 /* USB-BEGIN */
 		                        || (proto == 'lte')
 /* USB-END */
-		                        || (((proto == 'l2tp') || (proto == 'pptp')) && (nvram.pptp_dhcp == '1')));
+		                        || (((proto == 'l2tp') || (proto == 'pptp') || (proto == 'pppoe')) && (nvram['wan'+u+'_pptp_dhcp'] == '1')));
 		show_codi[uidx - 1] = ((proto == 'pppoe') || (proto == 'l2tp') || (proto == 'pptp')
 /* USB-BEGIN */
 		                        || (proto == 'lte') || (proto == 'ppp3g')

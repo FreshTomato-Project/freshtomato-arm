@@ -1,0 +1,117 @@
+name: Router CodeQL
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - '.github/workflows/codeql-router.yml'
+      - 'release/*/router/rc/*.[ch]'
+      - 'release/*/router/httpd/*.[ch]'
+      - 'release/*/router/shared/*.[ch]'
+      - 'release/*/router/mdu/*.[ch]'
+      - 'release/*/router/rstats/*.[ch]'
+      - 'release/*/router/cstats/*.[ch]'
+      - 'release/*/router/mssl/*.[ch]'
+      - 'release/*/router/nvram/*.[ch]'
+      - 'release/*/router/nvram_arm/*.[ch]'
+      - 'release/*/router/taskset/*.[ch]'
+      - 'release/*/router/wanuptime/*.[ch]'
+      - 'release/*/router/openvpn_plugin_auth_nvram/*.[ch]'
+      - 'release/*/router/www/*.js'
+      - '!release/*/router/www/html5-qrcode.js'
+      - '!release/*/router/www/md5.js'
+      - '!release/*/router/www/qrcode.js'
+      - '!release/*/router/www/termlib_min.js'
+      - '!release/*/router/www/wireguard.js'
+  pull_request:
+    paths:
+      - '.github/workflows/codeql-router.yml'
+      - 'release/*/router/rc/*.[ch]'
+      - 'release/*/router/httpd/*.[ch]'
+      - 'release/*/router/shared/*.[ch]'
+      - 'release/*/router/mdu/*.[ch]'
+      - 'release/*/router/rstats/*.[ch]'
+      - 'release/*/router/cstats/*.[ch]'
+      - 'release/*/router/mssl/*.[ch]'
+      - 'release/*/router/nvram/*.[ch]'
+      - 'release/*/router/nvram_arm/*.[ch]'
+      - 'release/*/router/taskset/*.[ch]'
+      - 'release/*/router/wanuptime/*.[ch]'
+      - 'release/*/router/openvpn_plugin_auth_nvram/*.[ch]'
+      - 'release/*/router/www/*.js'
+      - '!release/*/router/www/html5-qrcode.js'
+      - '!release/*/router/www/md5.js'
+      - '!release/*/router/www/qrcode.js'
+      - '!release/*/router/www/termlib_min.js'
+      - '!release/*/router/www/wireguard.js'
+  schedule:
+    - cron: '17 5 * * 3'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Router CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: c-cpp
+            sources: |
+              /release/src*/router/rc/*.[ch]
+              /release/src*/router/httpd/*.[ch]
+              /release/src*/router/shared/*.[ch]
+              /release/src*/router/mdu/*.[ch]
+              /release/src*/router/rstats/*.[ch]
+              /release/src*/router/cstats/*.[ch]
+              /release/src*/router/mssl/*.[ch]
+              /release/src*/router/nvram/*.[ch]
+              /release/src*/router/nvram_arm/*.[ch]
+              /release/src*/router/taskset/*.[ch]
+              /release/src*/router/wanuptime/*.[ch]
+              /release/src*/router/openvpn_plugin_auth_nvram/*.[ch]
+          - language: javascript-typescript
+            sources: |
+              /release/src*/router/www/*.js
+              !/release/src*/router/www/html5-qrcode.js
+              !/release/src*/router/www/md5.js
+              !/release/src*/router/www/qrcode.js
+              !/release/src*/router/www/termlib_min.js
+              !/release/src*/router/www/wireguard.js
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ matrix.sources }}
+
+      - name: Check scan inputs
+        shell: bash
+        env:
+          LANGUAGE_ID: ${{ matrix.language }}
+        run: |
+          set -euo pipefail
+          case "$LANGUAGE_ID" in
+            c-cpp) pattern='*.c' ;;
+            javascript-typescript) pattern='*.js' ;;
+            *) exit 1 ;;
+          esac
+          count=$(find release -type f -name "$pattern" -printf . | wc -c)
+          echo "$LANGUAGE_ID input files ($pattern): $count" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$count" -gt 0
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /router/language:${{ matrix.language }}

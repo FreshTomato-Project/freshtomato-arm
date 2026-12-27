@@ -327,3 +327,19 @@ gh run list --workflow codeql.yml --limit 5
 
 Check all three jobs in Actions and review code scanning alerts in the
 repository security tab. A successful job can still produce alerts.
+
+### Router CodeQL
+
+The separate Router CodeQL workflow checks top-level C sources and headers
+in rc, httpd, shared, mdu, rstats, cstats, mssl, nvram, nvram_arm, taskset,
+wanuptime and openvpn_plugin_auth_nvram where present. The JavaScript job
+takes standalone www/*.js files except html5-qrcode.js, md5.js, qrcode.js,
+termlib_min.js and wireguard.js. Keep event filters and sparse checkout
+patterns in sync. Each job has a distinct router analysis category.
+
+Run `gh workflow run codeql-router.yml` for a manual check. Relevant pushes
+and pull requests also trigger the workflow, as does a weekly schedule.
+The summary counts input files on disk. Check CodeQL diagnostics for actual
+extraction coverage. Without a firmware build, missing SDK headers, generated
+files and feature defines can affect C analysis. Keep target builds and
+check-www.js for filtered pages and ASP/JSX templates.

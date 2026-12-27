@@ -22,6 +22,7 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <limits.h>
 #include <errno.h>
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -85,15 +86,21 @@ static inline void mssl_cleanup(int err)
 
 static ssize_t mssl_read(void *cookie, char *buf, size_t len)
 {
-	logmsg(LOG_DEBUG, "*** [mssl] %s IN", __FUNCTION__);
-
 	mssl_cookie_t *kuki = cookie;
 	int total = 0;
-	int n, err;
+	int n, err, limit;
+
+	logmsg(LOG_DEBUG, "*** [mssl] %s IN", __FUNCTION__);
+
+	if (len == 0)
+		return 0;
+
+	/* SSL_read takes an int. A larger request can use a short read. */
+	limit = (len > (size_t)INT_MAX) ? INT_MAX : (int)len;
 
 	do {
-		n = SSL_read(kuki->ssl, &(buf[total]), len - total);
-		logmsg(LOG_DEBUG, "*** [mssl] SSL_read(max=%d) returned %d", len - total, n);
+		n = SSL_read(kuki->ssl, &(buf[total]), limit - total);
+		logmsg(LOG_DEBUG, "*** [mssl] SSL_read(max=%d) returned %d", limit - total, n);
 
 		err = SSL_get_error(kuki->ssl, n);
 		switch (err) {
@@ -101,7 +108,6 @@ static ssize_t mssl_read(void *cookie, char *buf, size_t len)
 			total += n;
 			break;
 		case SSL_ERROR_ZERO_RETURN:
-			total += n;
 			goto OUT;
 		case SSL_ERROR_WANT_WRITE:
 		case SSL_ERROR_WANT_READ:
@@ -113,7 +119,7 @@ static ssize_t mssl_read(void *cookie, char *buf, size_t len)
 				total = -1;
 			goto OUT;
 		}
-	} while ((len - total > 0) && SSL_pending(kuki->ssl));
+	} while ((total < limit) && SSL_pending(kuki->ssl));
 
 OUT:
 	logmsg(LOG_DEBUG, "*** [mssl] %s: returns %d", __FUNCTION__, total);

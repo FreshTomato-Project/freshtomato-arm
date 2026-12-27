@@ -1,0 +1,53 @@
+name: FreshTomato ARM and MIPS comparison
+
+on:
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: Fail if shared files differ
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 4 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'FreshTomato-Project/freshtomato-arm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: current
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/ci/compare-platforms.py
+      - name: Check out the opposite platform
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.event.repository.name == 'freshtomato-arm' && 'FreshTomato-Project/freshtomato-mips' || 'FreshTomato-Project/freshtomato-arm' }}
+          ref: ${{ github.event.repository.name == 'freshtomato-arm' && 'mips-master' || 'arm-master' }}
+          path: other
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/README.md
+      - name: Compare committed Git trees
+        shell: bash
+        env:
+          STRICT: ${{ inputs.strict }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$STRICT" == true ]]; then args+=(--strict); fi
+          status=0
+          python3 current/tools/ci/compare-platforms.py other "${args[@]}" | tee "$RUNNER_TEMP/comparison" || status=$?
+          {
+            echo '### FreshTomato ARM and MIPS'
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/comparison"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

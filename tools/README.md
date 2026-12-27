@@ -6,6 +6,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | I want to… | Tool |
 | --- | --- |
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
+| Compare ARM and MIPS | [compare-platforms.py](ci/compare-platforms.py) |
 | Check GUI JavaScript | [check-www.js](ci/check-www.js) |
 | Check shell syntax | [check-shell.py](ci/check-shell.py) |
 | Find unknown router symbols | [check-symbol-usage.py](ci/check-symbol-usage.py) |
@@ -30,6 +31,29 @@ defaults and descriptions yourself.
 For package tools, use the directory name under `router/patches/`. Start with
 **unpatched package sources** and stop any build using that tree. The tools
 work on temporary copies. A previous build may have applied the patches already.
+
+### Compare ARM and MIPS
+
+From the ARM repository, point the script at the MIPS checkout (or vice versa).
+
+```sh
+python3 tools/ci/compare-platforms.py ../freshtomato-mips
+python3 tools/ci/compare-platforms.py ../freshtomato-mips --strict
+```
+
+The report compares the two local HEAD commits without fetching or writing
+files. Check the printed commit IDs first. Staged and uncommitted changes
+are ignored. Git file modes and object IDs are compared for router/patches
+(including series.mk), router/PLATFORM-SYMBOLS.md, .github/workflows and
+tools, except the MIPS toolchain in tools/brcm and its tools/README.TXT.
+Differences are informational unless you select `--strict`.
+
+In Actions, run **FreshTomato ARM and MIPS comparison** from either
+repository. It compares the selected revision with the other platform's
+main development branch. Select mips-RT-AC in the MIPS repository to compare
+that branch with arm-master. The daily report runs from ARM at 04:17 UTC.
+Review differences before porting changes. Shared patches can target
+different upstream source revisions.
 
 ### Check GUI JavaScript
 

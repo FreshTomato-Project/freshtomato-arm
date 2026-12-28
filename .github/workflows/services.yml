@@ -1,0 +1,37 @@
+name: FreshTomato GUI services
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - '.github/workflows/services.yml'
+      - 'tools/ci/check-services.py'
+      - 'release/*/router/rc/services.[ch]'
+      - 'release/*/router/www/*'
+  pull_request:
+    paths:
+      - '.github/workflows/services.yml'
+      - 'tools/ci/check-services.py'
+      - 'release/*/router/rc/services.[ch]'
+      - 'release/*/router/www/*'
+
+permissions:
+  contents: read
+
+jobs:
+  services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/ci/check-services.py
+            /release/src*/router/rc/services.[ch]
+            /release/src*/router/www/*
+            !/release/src*/router/www/*/
+      - name: Check GUI service commands
+        run: python3 tools/ci/check-services.py

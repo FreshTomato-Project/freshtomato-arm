@@ -14,6 +14,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | Check shell syntax | [check-shell.py](ci/check-shell.py) |
 | Find unknown router symbols | [check-symbol-usage.py](ci/check-symbol-usage.py) |
 | Check package selection rules | [check-patch-policy.py](ci/check-patch-policy.py) |
+| Check GUI service commands | [check-services.py](ci/check-services.py) |
 | Test a package patch series | [check-patches.py](ci/check-patches.py) |
 | Update patches after importing new sources | [refresh-patches.py](refresh-patches.py) |
 | Copy a patch-only commit between ARM and MIPS | [port-patches.py](port-patches.py) |
@@ -202,6 +203,25 @@ job summary even when the check fails. Check suggested spellings against
 the intended feature before editing. A symbol supplied by another build
 file may be intentional. This text scan cannot resolve generated names,
 evaluate conditional branches or detect every reference in a macro.
+
+### Check GUI service commands
+
+```sh
+python3 tools/ci/check-services.py
+python3 tools/ci/check-services.py --verbose
+```
+
+Compare literal `_service` commands in top-level GUI files with `svc_table`
+in `rc/services.h` and the actions in `rc/services.c`. An unknown service
+or action fails the check. For example, `dnsmasq-restat` should be
+`dnsmasq-restart`. Empty fields and the global restart marker `*` are valid.
+
+The check recognizes single-line inputs, assignments, simple ternaries,
+object fields and literal query parameters. Use `--verbose` to locate
+skipped assignments. Review computed names and multiline expressions by
+hand. The check considers all feature guards together and checks numeric
+suffixes against their minimum only. It does not validate modifiers,
+build-specific limits or the final string assembled at runtime.
 
 ### Check patch selection rules
 

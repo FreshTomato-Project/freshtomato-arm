@@ -47,7 +47,7 @@ function save() {
 
 <!-- / / / -->
 
-<input type="hidden" name="_nextpage" value="basic.asp">
+<input type="hidden" name="_nextpage" value="basic-ident.asp">
 <input type="hidden" name="_service" value="*">
 
 <!-- / / / -->

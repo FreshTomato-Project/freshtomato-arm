@@ -268,7 +268,7 @@ function init() {
 
 <!-- / / / -->
 
-<input type="hidden" name="_nextpage" value="vpn-pptpd.asp">
+<input type="hidden" name="_nextpage" value="vpn-pptp-server.asp">
 <input type="hidden" name="_service" value="">
 <input type="hidden" name="_nofootermsg">
 <input type="hidden" name="pptpd_users">

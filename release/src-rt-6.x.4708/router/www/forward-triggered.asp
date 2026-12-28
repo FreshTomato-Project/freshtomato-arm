@@ -140,7 +140,7 @@ function init() {
 
 <!-- / / / -->
 
-<input type="hidden" name="_nextpage" value="forward.asp">
+<input type="hidden" name="_nextpage" value="forward-triggered.asp">
 <input type="hidden" name="_service" value="firewall-restart">
 <input type="hidden" name="trigforward">
 

@@ -123,7 +123,7 @@ function init() {
 
 <!-- / / / -->
 
-<input type="hidden" name="_nextpage" value="admin-misc.asp">
+<input type="hidden" name="_nextpage" value="admin-debug.asp">
 <input type="hidden" name="_service" value="">
 <input type="hidden" name="_reboot" value="0">
 <input type="hidden" name="debug_nocommit">

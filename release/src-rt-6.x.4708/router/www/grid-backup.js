@@ -87,6 +87,9 @@ function restoreGrid() {
 				b = JSON.parse(x.target.result);
 				currNext = getNextpage();
 				if (!currNext) { alert('Cannot restore: missing _nextpage field or filename.'); return; }
+				/* Older Triggered Port Forwarding backups used the original _nextpage value */
+				if (currNext === 'forward-triggered.asp' && b.nextpage === 'forward.asp')
+					b.nextpage = currNext;
 				if (b.nextpage !== currNext) { alert('Restore denied!\nThis backup is for \''+(b.nextpage || 'unknown')+'\',\nbut this page is \''+currNext+'\'.'); return; }
 				gridData = findGridFromButton();
 				if (!gridData) return;

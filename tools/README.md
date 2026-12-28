@@ -14,6 +14,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | Check shell syntax | [check-shell.py](ci/check-shell.py) |
 | Find unknown router symbols | [check-symbol-usage.py](ci/check-symbol-usage.py) |
 | Check package selection rules | [check-patch-policy.py](ci/check-patch-policy.py) |
+| Check local GUI links | [check-www-links.py](ci/check-www-links.py) |
 | Check GUI service commands | [check-services.py](ci/check-services.py) |
 | Test a package patch series | [check-patches.py](ci/check-patches.py) |
 | Update patches after importing new sources | [refresh-patches.py](refresh-patches.py) |
@@ -203,6 +204,25 @@ job summary even when the check fails. Check suggested spellings against
 the intended feature before editing. A symbol supplied by another build
 file may be intentional. This text scan cannot resolve generated names,
 evaluate conditional branches or detect every reference in a macro.
+
+### Check local GUI links
+
+```sh
+python3 tools/ci/check-www-links.py
+python3 tools/ci/check-www-links.py --strict
+```
+
+Look for missing local pages, scripts, stylesheets and images in top-level
+GUI files. The check reads literal attributes, `_nextpage` fields, CSS
+`url()` references and the navigation menu in `tomato.js`. It recognizes
+the `index.asp` alias and literal install renames in `www/Makefile`.
+
+CI reports unresolved links in the job log. Use `--strict` to fail on
+findings. Missing inputs fail in both modes. Before changing a link,
+check whether the target is generated or served by httpd and whether the
+field is still used. This source-level check skips external URLs, nested
+paths and computed filenames. It does not evaluate feature guards or
+verify which files are present in a particular firmware image.
 
 ### Check GUI service commands
 

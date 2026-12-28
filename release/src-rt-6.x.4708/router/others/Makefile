@@ -65,7 +65,7 @@ else
 endif
 
 # ntp2ip
-ifeq ($(or $(TCONFIG_DNSCRYPT),$(TCONFIG_STUBBY)),y)
+ifeq ($(or $(TCONFIG_DNSCRYPT),$(TCONFIG_STUBBY),$(TCONFIG_CTRLD)),y)
 	install -m 0700 ntp2ip $(INSTALLDIR)/usr/sbin
 endif
 

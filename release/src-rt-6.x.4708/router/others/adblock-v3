@@ -440,6 +440,36 @@ count_effective() {
 	sed -e 's/^[ \t]*//' "$1" | grep -Ev '^($|#)' | wc -l
 }
 
+# Print the rule count, byte size and display date for generation $1.
+# Pin its directory in the command substitution across a concurrent switch.
+# Fall back to counting older or externally modified lists without writing
+# into a live generation. Fail if the generation was retired during lookup.
+listStats() {
+	local dir="$1" count extra
+	cd -P "$dir" 2>/dev/null || return 1
+	set -f
+	set -- $(ls -lnL block 2>/dev/null)
+	case "$5" in '' | *[!0-9]*) return 1 ;; esac
+	if [ -f stats ] && [ ! -L stats ] && [ ! block -nt stats ] && read -r count extra 2>/dev/null <stats && [ -z "$extra" ]; then
+		case "$count" in
+			'' | *[!0-9]*) count= ;;
+			*) [ "$count" -le "$5" ] 2>/dev/null || count= ;;
+		esac
+	else
+		count=
+	fi
+	[ -n "$count" ] || count=$(count_effective block)
+	[ . -ef "$dir" ] && [ -s block ] || return 1
+	echo "$count $5 $8 on $7 $6"
+}
+
+# Return the published count for block path $1, including parked lists.
+publishedCount() {
+	local record
+	record=$(listStats "${1%/*}") || return 1
+	echo "${record%% *}"
+}
+
 # Signal the main dnsmasq process. Success only confirms signal delivery.
 dnsreload() {
 	local pid
@@ -486,7 +516,7 @@ dropSlot() {
 	[ ! -L "$slot" ] || return 1
 	[ -d "$slot" ] || return 0
 	[ ! "$slot" -ef "$CURRENT" ] && [ ! "$slot" -ef "$PARK" ] || return 1
-	rm -f "$slot/block" "$slot/allow" "$slot/conf" || return 1
+	rm -f "$slot/block" "$slot/allow" "$slot/conf" "$slot/stats" || return 1
 	if [ -L "$slot/store" ]; then
 		rm -f "$slot/store/$stem.block" "$slot/store/$stem.allow" "$slot/store" || return 1
 	fi
@@ -572,6 +602,11 @@ publishLists() {
 		loge "dnsmasq --test failed for slot $NEW (rc=$?)."
 		return 1
 	}
+	if [ "$1" != parked ]; then
+		# The tool already counted the sorted rules. Keep this small record
+		# with the slot even when its block and allow files live on USB.
+		printf '%s\n' "$effective" >"$slot/stats" || logw "Cannot save Adblock statistics for slot $NEW."
+	fi
 	if [ "$LOGL" -ge 6 ]; then
 		logi "dnsmasq --test passed for slot $NEW in $(elapsedSince "$started")s. block-file=$(fileBytes "$slot/block")B allow-file=$(fileBytes "$slot/allow")B"
 	fi
@@ -715,7 +750,7 @@ download() {
 	else
 		EXIT_REASON="There's no change of config and all the enabled lists are updated. Skipping..."
 		logn "$EXIT_REASON"
-		[ "$LOGL" -ge 6 ] && logi "$FINAL = $(count_effective "$FINAL" | number) domains in $(fileBytes "$FINAL" | number) Bytes."
+		[ "$LOGL" -ge 6 ] && logi "$FINAL = $(publishedCount "$FINAL" | number) domains in $(fileBytes "$FINAL" | number) Bytes."
 		rm -f "$VRFY"
 		cronAdd
 		adExit 5
@@ -1060,7 +1095,7 @@ dnsmasqStats() {
 		else
 			action="restart_check=$(elapsedSince "$pr")s"
 		fi
-		lines=${effective:-$(count_effective "$FINAL")}
+		lines=${effective:-$(publishedCount "$FINAL")}
 		logi "Dnsmasq pid=$pid $action blockfile=$(fileBytes "$FINAL")B lines=$lines VmSize=${vsz}KiB VmRSS=${rss}KiB"
 	fi
 	if [ "$rss" -gt 65536 ]; then
@@ -1166,6 +1201,59 @@ adExit() {
 	exit "$rc"
 }
 
+# Populate state, refs, size, date, percent and activity_info for status.
+# Never count a changing work file. Its size is a progress indicator only.
+blockStatus() {
+	local record bytes attempt work=
+	state="Not loaded"
+	refs="0 Domains"
+	size="0 Bytes"
+	percent=0
+	date="N/A"
+	activity_info=""
+	if [ -f "$TM" ]; then
+		work=$(fileBytes "$TM")
+		case "$work" in '' | *[!0-9]*) work= ;; esac
+		[ -z "$work" ] || activity_info="$(echo "$work" | number) Bytes"
+	fi
+	# Retry once if the worker retired or parked the selected generation.
+	for attempt in 1 2; do
+		if [ -s "$FINAL" ]; then
+			record=$(listStats "$CURRENT") || continue
+			state="Loaded"
+		elif [ -s "$UNLOADED" ]; then
+			record=$(listStats "$PARK") || continue
+			state="Parked"
+		fi
+		break
+	done
+	if [ "$state" = "Not loaded" ]; then
+		[ -n "$work" ] || return 0
+		state="Loading"
+		refs="Pending"
+		bytes=$work
+	else
+		refs="$(echo "${record%% *}" | number) Domains"
+		record=${record#* }
+		bytes=${record%% *}
+		date=${record#* }
+	fi
+	size="$(echo "$bytes" | number) Bytes"
+	if [ -n "$sizeLimit" ] && [ "$sizeLimit" -gt 0 ]; then
+		percent=$(awk -v bytes="$bytes" -v limit="$sizeLimit" 'BEGIN {printf "%.0f", int(bytes * 100 / limit)}')
+	fi
+	return 0
+}
+
+# Set HOLD_LEFT for a loaded list. Return success while the window for
+# unchanged settings is open. Only the update worker checks source hashes.
+holdMinutes() {
+	local stamp
+	[ -s "$CHK_FILE" ] && stamp=$(date -r "$FINAL" +%s 2>/dev/null) || return 1
+	HOLD_LEFT=$((hold - ($(date +%s) - stamp) / 60))
+	[ "$HOLD_LEFT" -le "$hold" ] && [ "$HOLD_LEFT" -gt 0 ]
+}
+
 # Print the current key-value status for the web interface.
 status_data() {
 	restarts=$(grep -E $(date +%b)" "+$(date +%d | sed 's/^0*//') /var/log/messages | grep -E '.*dnsmasq\[.*exiting' | wc -l)
@@ -1184,42 +1272,18 @@ status_data() {
 	restart_time="N/A"
 	[ -f "$DNS_TIME" ] && restart_time=$(cat "$DNS_TIME")
 	activity="Idle"
-	activity_info=""
+	blockStatus
 	if [ -f "$pidfile" ]; then
 		if [ -f "$VRFY" ]; then
 			activity="Checking"
 		else
 			activity="Loading"
-			[ -s "$TM" ] && activity_info="$(count_effective "$TM" | number) domains / $(wc -c <"$TM" | number) Bytes"
 		fi
 	fi
-	state="Not loaded"
-	refs="0 Domains"
-	size="0 Bytes"
+	[ "$activity" = Loading ] || activity_info=""
 	limit="Auto"
-	percent=0
-	date="N/A"
-	blockfile=""
 	if [ -n "$sizeLimit" ] && [ "$sizeLimit" -gt 0 ]; then
-		limit="$(echo $sizeLimit | number) Bytes"
-	fi
-	if [ -s "$UNLOADED" ] && [ ! -s "$FINAL" ]; then
-		state="Parked"
-		blockfile="$UNLOADED"
-	elif [ -s "$FINAL" ]; then
-		state="Loaded"
-		blockfile="$FINAL"
-	elif [ -f "$TM" ]; then
-		state="Loading"
-		blockfile="$TM"
-	fi
-	if [ -n "$blockfile" ]; then
-		refs="$(count_effective "$blockfile" | number) Domains"
-		size="$(wc -c <"$blockfile" | number) Bytes"
-		date="$(ls -lah "$blockfile" | awk '{print $8" on "$7" "$6}')"
-		if [ -n "$sizeLimit" ] && [ "$sizeLimit" -gt 0 ]; then
-			percent=$(awk -v bytes="$(wc -c <"$blockfile")" -v limit="$sizeLimit" 'BEGIN {printf "%.0f", int(bytes * 100 / limit)}')
-		fi
+		limit="$(echo "$sizeLimit" | number) Bytes"
 	fi
 	errors=0
 	warnings=0
@@ -1241,10 +1305,9 @@ status_data() {
 		[ -z "$trace" ] && trace="On"
 	fi
 	hold_text="Off"
-	if [ -s "$CHK_FILE" -a -s "$FINAL" ]; then
-		HOLD_LEFT=$(($hold - ($(date +%s) - $(date -r "$FINAL" +%s)) / 60))
-		if [ "$HOLD_LEFT" -le $hold -a "$HOLD_LEFT" -gt 0 -a $(hashblack | md5file) == $([ -s "$CHK_FILE" ] && { grep 'md5black' "${CHK_FILE}" | grep -Eo ^[a-zA-Z0-9]{32}; } || echo 0) ]; then
-			hold_text="${HOLD_LEFT} min left"
+	if [ "$state" = Loaded ]; then
+		if holdMinutes; then
+			hold_text="${HOLD_LEFT} min left if unchanged"
 		fi
 	fi
 	echo "ver=$ver"
@@ -1312,37 +1375,21 @@ Mapped adblock = $(grep -q 'conf-file=/etc/dnsmasq.adblock' /etc/dnsmasq.conf &&
 Calls today = $(grep -E $(date +%b)" "+$(date +%d | sed 's/^0*//') /var/log/messages | grep "Kick off" | wc -l)
 Activity = $([ -f ${pidfile} ] && { [ -f ${VRFY} ] && echo "${f_light_white}Checking...${reset}" || echo "${f_light_white}Running...${reset}"; } || echo "Idle")
 Last trace = $([ $LOGL -eq 7 ] && last_trace)
-Hold-time = $([ -s $CHK_FILE -a -s $FINAL ] && {
-		HOLD_LEFT=$((${hold} - ($(date +%s) - $(date -r "$FINAL" +%s)) / 60))
-		[ "$HOLD_LEFT" -le ${hold} -a "$HOLD_LEFT" -gt 0 -a $(hashblack | md5file) == $(cat ${CHK_FILE} | grep md5black | grep -Eo ^[a-zA-Z0-9]{32}) ] && echo -e "${f_light_white}On${reset} ~ ${HOLD_LEFT}min left" || echo "off"
-	} || echo "off")
+Hold-time = $(holdMinutes && echo -e "${f_light_white}On${reset} ~ ${HOLD_LEFT}min left if unchanged" || echo "off")
 ├──── Blockfile ────────────────────────────────────┤"
-	if [ -s "$FINAL" ]; then
+	blockStatus
+	if [ "$state" != "Not loaded" ]; then
+		case "$state" in
+			Parked) state="${f_grey}Parked${reset}" ;;
+			Loading) state="${f_light_white}Loading...${reset}" ;;
+		esac
 		echo -e "
-State = Loaded
+State = $state
 Destination = $DPATH
-References = $(count_effective "$FINAL" | number) Domains
-File size = $(wc -c <$FINAL | number) Bytes
-Maximum size = $(echo $max) Bytes
-File date = $(ls -lah $FINAL | awk '{print $8" on "$7" "$6}')
-"
-	elif [ -s "$UNLOADED" ] && [ ! -s "$FINAL" ]; then
-		echo -e "
-State = ${f_grey}Parked${reset}
-Destination = $DPATH
-References = $(count_effective "$UNLOADED" | number) Domains
-File size = $(ls -l $UNLOADED | awk '{ print $5}' | number) Bytes
+References = $refs
+File size = $size
 Maximum size = $max Bytes
-File date = $(ls -lah $UNLOADED | awk '{print $8" on "$7" "$6}')
-"
-	elif [ -f "$TM" ]; then
-		echo -e "
-State = ${f_light_white}Loading...${reset}
-Destination = $DPATH
-References = $(count_effective "$TM" | number) Domains
-File size = $(ls -l $TM | awk '{ print $5}' | number) Bytes
-Maximum size = $max Bytes
-File date = $(ls -lah $TM | awk '{print $8" on "$7" "$6}')
+File date = $date
 "
 	fi
 	echo "  └───────────────────────────────────────────────────┘

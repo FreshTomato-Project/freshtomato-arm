@@ -31,4 +31,4 @@ jobs:
             /release/src*/router/www/*
             !/release/src*/router/www/*/
       - name: Check local GUI links
-        run: python3 tools/ci/check-www-links.py
+        run: python3 tools/ci/check-www-links.py --strict

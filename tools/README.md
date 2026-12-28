@@ -217,8 +217,8 @@ GUI files. The check reads literal attributes, `_nextpage` fields, CSS
 `url()` references and the navigation menu in `tomato.js`. It recognizes
 the `index.asp` alias and literal install renames in `www/Makefile`.
 
-CI reports unresolved links in the job log. Use `--strict` to fail on
-findings. Missing inputs fail in both modes. Before changing a link,
+CI runs with `--strict` and fails on unresolved links. Omit `--strict` for
+a local report. Missing inputs fail in both modes. Before changing a link,
 check whether the target is generated or served by httpd and whether the
 field is still used. This source-level check skips external URLs, nested
 paths and computed filenames. It does not evaluate feature guards or

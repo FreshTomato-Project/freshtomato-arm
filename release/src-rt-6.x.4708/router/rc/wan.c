@@ -1239,11 +1239,13 @@ void start_wan_done(char *wan_ifname, char *prefix)
 			start_igmp_proxy();
 			start_udpxy();
 		}
-		if (nvram_get_int("ntp_ready") && !first_ntp_sync) {
-			stop_httpd();
-			start_httpd();
-		}
 	} /* is_primary */
+
+	/* httpd binds only to WAN addresses available at startup */
+	if ((is_primary || (wanup && nvram_get_int("remote_management"))) && nvram_get_int("ntp_ready") && !first_ntp_sync) {
+		stop_httpd();
+		start_httpd();
+	}
 
 	if ((wanup) || (proto == WP_DISABLED)) {
 		if (nvram_get_int("ntp_ready") && !first_ntp_sync) {

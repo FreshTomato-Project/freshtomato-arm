@@ -15,10 +15,10 @@ index c6fc2f8..dd74996 100644
  
 diff --git dnsmasq/src/blockfile.c dnsmasq/src/blockfile.c
 new file mode 100644
-index 0000000..80c9ce6
+index 0000000..1c271e1
 --- /dev/null
 +++ dnsmasq/src/blockfile.c
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,476 @@
 +/* FreshTomato Adblock v3. Files are immutable while mapped.
 + * Publish by rename, never by rewriting the active inode. */
 +#include "dnsmasq.h"
@@ -29,6 +29,12 @@ index 0000000..80c9ce6
 +#define BF_DOT   1
 +#define BF_PLAIN 2
 +
++/* Fold a rule or query byte using the same ASCII order as validation. */
++static unsigned char bf_fold(unsigned char c)
++{
++  return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
++}
++
 +/* Compare two bounded ASCII keys in the same order used for validation. */
 +static int bf_cmp(const char *a, size_t alen, const char *b, size_t blen)
 +{
@@ -37,44 +43,83 @@ index 0000000..80c9ce6
 +
 +  for (i = 0; i < alen && i < blen; i++)
 +    {
-+      x = a[i];
-+      y = b[i];
-+      if (x >= 'A' && x <= 'Z')
-+        x += 'a' - 'A';
-+      if (y >= 'A' && y <= 'Z')
-+        y += 'a' - 'A';
++      x = bf_fold(a[i]);
++      y = bf_fold(b[i]);
 +      if (x != y)
 +        return (int)x - (int)y;
 +    }
 +  return (alen > blen) - (alen < blen);
 +}
 +
-+/* Find a key in a validated mapping. Both bounds stay on line boundaries. */
++/* Map valid plain initials to sorted buckets for digits, '_' and letters.
++ * Return -1 for query bytes that cannot start a validated rule. */
++static int bf_bucket(unsigned char c)
++{
++  c = bf_fold(c);
++  if (c >= '0' && c <= '9')
++    return c - '0';
++  if (c == '_')
++    return 10;
++  return c >= 'a' && c <= 'z' ? c - 'a' + 11 : -1;
++}
++
++/* Return 1 if the selected range contains this base name. Every record
++ * in a range has the same prefix, so compare only the bytes after it.
++ * Stop on the first difference. Only a move to the right needs the next
++ * line, and the midpoint is already part way through the current one. */
 +static int bf_find(struct blockfile *bf, int kind, const char *key, size_t len)
 +{
 +  const char *d = bf->mmap_data;
-+  size_t lo = kind ? bf->bounds[kind - 1] : 0;
-+  size_t hi = bf->bounds[kind], start, end, next;
++  size_t lo = kind ? bf->index.bounds[kind - 1] : 0;
++  size_t hi = bf->index.bounds[kind], start, mid, pos, i;
 +  int cmp;
++
++  if (kind == BF_PLAIN && lo < hi)
++    {
++      int bucket = bf_bucket(key[0]);
++
++      if (bucket < 0)
++        return 0;
++      if (bucket)
++        lo = bf->index.plain[bucket - 1];
++      hi = bf->index.plain[bucket];
++    }
 +
 +  while (lo < hi)
 +    {
-+      start = lo + (hi - lo) / 2;
++      mid = start = lo + (hi - lo) / 2;
 +      while (start > lo && d[start - 1] != '\n')
 +        start--;
-+      end = start;
-+      while (end < hi && d[end] != '\n')
-+        end++;
-+      next = end < hi ? end + 1 : end;
-+      if (end > start && d[end - 1] == '\r')
-+        end--;
-+      cmp = bf_cmp(key, len, d + start, end - start);
-+      if (!cmp)
-+        return 1;
++      /* STAR, DOT and PLAIN have two, one and zero prefix bytes. */
++      pos = start + (BF_PLAIN - kind);
++      for (i = 0; ; i++, pos++)
++        {
++          if (pos == hi || d[pos] == '\r' || d[pos] == '\n')
++            {
++              if (i == len)
++                return 1;
++              cmp = 1;
++              break;
++            }
++          if (i == len)
++            {
++              cmp = -1;
++              break;
++            }
++          cmp = bf_fold(key[i]) - bf_fold(d[pos]);
++          if (cmp)
++            break;
++        }
 +      if (cmp < 0)
 +        hi = start;
 +      else
-+        lo = next;
++        {
++          lo = mid;
++          while (lo < hi && d[lo] != '\n')
++            lo++;
++          if (lo < hi)
++            lo++;
++        }
 +    }
 +  return 0;
 +}
@@ -83,29 +128,27 @@ index 0000000..80c9ce6
 + * then the last configured block. Plain exceptions are exact only. */
 +static struct blockfile *bf_lookup(const char *name)
 +{
-+  char key[255];
-+  const char *p = name, *end = name + strlen(name);
++  const char *dot, *p = name, *end = name + strlen(name);
 +  struct blockfile *bf, *winner;
 +  size_t n;
 +  int child;
 +
 +  do
 +    {
++      dot = strchr(p, '.');
 +      n = end - p;
 +      child = p != name;
 +      winner = NULL;
 +      if (n && n <= 253)
 +        {
-+          key[0] = '*';
-+          key[1] = '.';
-+          memcpy(key + 2, p, n);
 +          for (bf = daemon->block_files; bf; bf = bf->next)
 +            {
-+              if (winner && !bf->is_allow)
++              /* A final label cannot match a list of multi-label bases. */
++              if ((!dot && !bf->index.single) || (winner && !bf->is_allow))
 +                continue;
 +              if (((!child || !bf->is_allow) && bf_find(bf, BF_PLAIN, p, n)) ||
-+                  bf_find(bf, BF_DOT, key + 1, n + 1) ||
-+                  (child && bf_find(bf, BF_STAR, key, n + 2)))
++                  bf_find(bf, BF_DOT, p, n) ||
++                  (child && bf_find(bf, BF_STAR, p, n)))
 +                {
 +                  if (bf->is_allow)
 +                    return NULL;
@@ -115,9 +158,8 @@ index 0000000..80c9ce6
 +          if (winner)
 +            return winner;
 +        }
-+      p = strchr(p, '.');
 +    }
-+  while (p && ++p < end);
++  while (dot && (p = dot + 1) < end);
 +  return NULL;
 +}
 +
@@ -188,9 +230,10 @@ index 0000000..80c9ce6
 + * The binary search compares domains case-insensitively, then by length.
 + * Compare complete rules, including prefixes, in strictly increasing order.
 + * Keep validation streaming over the mapping: no per-domain allocations. */
-+static int bf_validate(const char *d, size_t sz, long *entries, size_t *bounds)
++static int bf_validate(const char *d, size_t sz, long *entries, struct bf_index *index)
 +{
 +  size_t pos = 0, prev = 0, prevlen = 0;
++  size_t *bounds = index->bounds, *plain = index->plain;
 +  long count = 0;
 +
 +  while (pos < sz)
@@ -247,6 +290,16 @@ index 0000000..80c9ce6
 +
 +      if (count && bf_cmp(d + prev, prevlen, d + start, len) >= 0)
 +        return 0;
++      if (label_len == len - prefix)
++        index->single = 1;
++      if (!prefix)
++        {
++          int bucket = bf_bucket(d[start]);
++
++          if (bucket < 0)
++            return 0;
++          plain[bucket] = pos;
++        }
 +      prev = start;
 +      prevlen = len;
 +      count++;
@@ -256,6 +309,10 @@ index 0000000..80c9ce6
 +    bounds[BF_DOT] = bounds[BF_STAR];
 +  if (!bounds[BF_PLAIN])
 +    bounds[BF_PLAIN] = bounds[BF_DOT];
++  /* Empty buckets end at the preceding boundary. */
++  for (pos = 0; pos < BF_BUCKETS; pos++)
++    if (!plain[pos])
++      plain[pos] = pos ? plain[pos - 1] : bounds[BF_DOT];
 +  *entries = count;
 +  return count != 0;
 +}
@@ -272,7 +329,7 @@ index 0000000..80c9ce6
 +  void *data;
 +  size_t size;
 +  long entries;
-+  size_t bounds[3];
++  struct bf_index index;
 +};
 +
 +void blockfile_load(void)
@@ -286,7 +343,7 @@ index 0000000..80c9ce6
 +      struct stat st;
 +      int fd;
 +      void *data = NULL;
-+      size_t bounds[3] = { 0, 0, 0 };
++      struct bf_index index = { { 0 }, { 0 }, 0 };
 +      long entries = 0;
 +
 +      if ((fd = open(bf->path, O_RDONLY | O_NONBLOCK)) < 0)
@@ -329,7 +386,7 @@ index 0000000..80c9ce6
 +              break;
 +            }
 +          if (!bf_marker(data, (size_t)st.st_size, bf->is_allow) &&
-+              !bf_validate(data, (size_t)st.st_size, &entries, bounds))
++              !bf_validate(data, (size_t)st.st_size, &entries, &index))
 +            {
 +              my_syslog(LOG_WARNING, "%s: invalid or unsorted rules in %s", bf->is_allow ? "allow-file" : "block-file", bf->path);
 +              munmap(data, (size_t)st.st_size);
@@ -356,7 +413,7 @@ index 0000000..80c9ce6
 +      candidate->data = data;
 +      candidate->size = (size_t)st.st_size;
 +      candidate->entries = entries;
-+      memcpy(candidate->bounds, bounds, sizeof(bounds));
++      candidate->index = index;
 +      candidate->next = pending;
 +      pending = candidate;
 +    }
@@ -382,7 +439,7 @@ index 0000000..80c9ce6
 +          size_t old_size = candidate->bf->mmap_size;
 +          candidate->bf->mmap_data = candidate->data;
 +          candidate->bf->mmap_size = candidate->size;
-+          memcpy(candidate->bf->bounds, candidate->bounds, sizeof(candidate->bounds));
++          candidate->bf->index = candidate->index;
 +
 +          if (old_data)
 +            munmap(old_data, old_size);
@@ -454,14 +511,22 @@ index eb2c8b3..43b9ee4 100644
  	if (daemon->port != 0)
  	  {
 diff --git dnsmasq/src/dnsmasq.h dnsmasq/src/dnsmasq.h
-index d6619ad..04738b9 100644
+index d6619ad..09a659e 100644
 --- dnsmasq/src/dnsmasq.h
 +++ dnsmasq/src/dnsmasq.h
-@@ -745,6 +745,21 @@ struct hostsfile {
+@@ -745,6 +745,29 @@ struct hostsfile {
    unsigned int index; /* matches to cache entries for logging */
  };
  
 +#ifdef TCONFIG_ADBLOCK3
++/* Exclusive byte offsets into one validated mapping. */
++#define BF_BUCKETS 37 /* 0-9, underscore, a-z */
++struct bf_index {
++  size_t bounds[3];
++  size_t plain[BF_BUCKETS];
++  int single;
++};
++
 +struct blockfile {
 +	struct blockfile *next;
 +	char            *path;
@@ -472,14 +537,14 @@ index d6619ad..04738b9 100644
 +	int              has_addr;
 +	int              is_v6;
 +	int              do_log;
-+	size_t           bounds[3];
++	struct bf_index  index;
 +};
 +
 +#endif
  struct dyndir {
    struct dyndir *next;
    struct hostsfile *files;
-@@ -1236,6 +1251,9 @@ extern struct daemon {
+@@ -1236,6 +1259,9 @@ extern struct daemon {
    u8 umbrella_device[8];
    int host_index;
    struct hostsfile *addn_hosts;
@@ -489,7 +554,7 @@ index d6619ad..04738b9 100644
    struct dhcp_context *dhcp, *dhcp6;
    struct ra_interface *ra_interfaces;
    struct dhcp_config *dhcp_conf;
-@@ -2005,6 +2023,12 @@ void dump_packet_icmp(int mask, void *packet, size_t len, union mysockaddr *src,
+@@ -2005,6 +2031,12 @@ void dump_packet_icmp(int mask, void *packet, size_t len, union mysockaddr *src,
  		      union mysockaddr *dst);
  #endif
  

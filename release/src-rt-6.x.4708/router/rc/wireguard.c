@@ -561,8 +561,18 @@ static int replace_in_file(const char *filename, const char *old_str, const char
 			fputs(buf, fp_out);
 	}
 
+	if (ferror(fp_in)) {
+		fclose(fp_in);
+		fclose(fp_out);
+		unlink(tmp_filename);
+		return -1;
+	}
 	fclose(fp_in);
-	fclose(fp_out);
+	/* The substituted script replaces the original inode. */
+	if (close_rc_script(fp_out, 0700) != 0) {
+		unlink(tmp_filename);
+		return -1;
+	}
 
 	if (rename(tmp_filename, filename) != 0) {
 		logmsg(LOG_ERR, "failed to overwrite %s: %s", filename, strerror(errno));
@@ -613,7 +623,7 @@ static int wg_detect_routing_mode(const int unit, const int is_default_route)
 	return 0;
 }
 
-static void wg_build_firewall(const int unit)
+static int wg_build_firewall(const int unit)
 {
 	FILE *fp;
 	wg_script_ctx_t *ctx = &wg_script_ctx[unit];
@@ -739,9 +749,12 @@ static void wg_build_firewall(const int unit)
 			            unit);
 		}
 		fprintf(fp, "exit \"${STATUS:-0}\"\n");
-		fclose(fp);
-		chmod(buffer, (S_IRUSR | S_IWUSR | S_IXUSR));
+		if (close_rc_script(fp, 0700) == 0)
+			return 0;
+		unlink(buffer);
 	}
+
+	return -1;
 }
 
 static void wg_build_routing(const int unit, const char *fwmark_mask, const char *wgrouting_mark)
@@ -1081,8 +1094,11 @@ static void wg_setup_watchdog(const int unit)
 			            unit,
 			            unit,
 			            unit);
-			fclose(fp);
-			chmod(buffer, (S_IRUSR | S_IWUSR | S_IXUSR));
+			if (close_rc_script(fp, 0700) != 0) {
+				logmsg(LOG_ERR, "failed to finish %s", buffer);
+				unlink(buffer);
+				return;
+			}
 
 			snprintf(taskname, BUF_SIZE_32,"CheckWireguard%d", unit);
 			snprintf(buffer2, BUF_SIZE_64, "*/%d * * * * %s", nvi, buffer);
@@ -1246,7 +1262,10 @@ static void wg_iface_script(const int unit, const char *script_name)
 			return;
 		}
 		fprintf(fp, "#!/bin/sh\n%s\n", script); /* write the content */
-		fclose(fp);
+		if (close_rc_script(fp, 0600) != 0) {
+			unlink(path);
+			return;
+		}
 
 		/* replace %i with interface */
 		snprintf(buffer, BUF_SIZE_32, "wg%d", unit);
@@ -1258,7 +1277,6 @@ static void wg_iface_script(const int unit, const char *script_name)
 			logmsg(LOG_DEBUG, "interface substitution in %s script for wireguard interface wg%d has executed successfully", script_name, unit);
 
 		/* run script */
-		chmod(path, (S_IRUSR | S_IWUSR | S_IXUSR));
 		if (wg_execute_script(path) != 0) {
 			logmsg(LOG_WARNING, "unable to execute %s script for wireguard interface wg%d!", script_name, unit);
 			return;
@@ -2207,7 +2225,10 @@ void start_wireguard(const int unit)
 	}
 
 	/* create firewall script & DNS rules */
-	wg_build_firewall(unit);
+	if (wg_build_firewall(unit) != 0) {
+		logmsg(LOG_WARNING, "failed to write firewall script - rolling back wg%d", unit);
+		goto out;
+	}
 
 	/* start script */
 	if (use_routing_snapshot) {

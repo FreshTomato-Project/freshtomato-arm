@@ -1,0 +1,1446 @@
+#!/bin/sh
+# Adblock (a.k.a. DNS-filtering) FreshTomato GUI back-end
+
+
+. nvram_ops
+
+ver="v3.00 - 2026/12/28" # rs232, pedro
+PID=$$
+pidfile="/var/run/adblock.pid"
+export PATH=/bin:/usr/bin:/sbin:/usr/sbin:/home/root
+pre=$(date +%s)
+OPS="/tmp/adblock-ops"
+DEBUG_FILE="$OPS/adblock.debug.output.${pre}"
+DEBUG_GLOB="$OPS/adblock.debug.output.*"
+DNS_TIME="$OPS/dnsmasq.time"
+mkdir -p "$OPS"
+ADHELPER="$OPS/adblock.helper"
+
+# Print sorted non-comment lines from stdin or the specified files.
+only() { sed -e 's/^[ \t]*//' "$@" | grep -Ev '^($|#|!)' | sort; }
+DELAY=0
+
+# Print settings and custom sources used for the blocklist checksum.
+hashblack() {
+	hb="=B+ $(NG adblock_blacklist | tr '>' '\n' | grep -E ^1 | cut -d/ -f3- | sort | cut -f1 -d'<') $(NG adblock_enable) $(NG adblock_path) $(NG adblock_limit) $(NG adblock_target) $(NG adblock_lazy) $(NG adblock_blocklog) =BC+ $(NG adblock_blacklist_custom | only) =BCF+"
+	for i in $(NG adblock_blacklist_custom | only | grep -E ^/); do hb="$hb $(cat ${i} | only)"; done
+	echo "$hb" | tr " " "\n" | grep -Ev '^($|#|!)'
+}
+
+# Print settings and sources used for the exception checksum.
+hashwhite() {
+	hw="=W+ $(NG adblock_whitelist | only) =WF+"
+	for i in $(NG adblock_whitelist | only | grep -E ^/); do hw="$hw $(cat ${i} | only)"; done
+	echo "$hw" | tr " " "\n" | grep -Ev '^($|#|!)'
+}
+
+# Print the checksum of stdin without the filename.
+md5file() { md5sum | awk '{print $1}'; }
+[ $(NG adblock_logs | wc -c) -gt 0 ] && { LOGL=$(NG adblock_logs); } || { LOGL=3; }
+alias logo='logger -p NOTICE -t adblock[$PID]'
+[ $LOGL -ge 7 ] && alias logd='logger -p DEBUG -t adblock[$PID]' || alias logd=':'
+[ $LOGL -ge 6 ] && alias logi='logger -p INFO -t adblock[$PID]' || alias logi=':'
+[ $LOGL -ge 5 ] && alias logn='logger -p NOTICE -t adblock[$PID]' || alias logn=':'
+[ $LOGL -ge 4 ] && alias logw='logger -p WARN -t adblock[$PID]' || alias logw=':'
+[ $LOGL -ge 3 ] && alias loge='logger -p ERROR -t adblock[$PID]' || alias loge=':'
+
+hold=30
+
+# Print the last redirect location from header file $1.
+redirect_url() { grep -i '^Location:' "$1" | tail -1 | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r'; }
+
+# Print distinct HTTP and HTTPS sources from file $1.
+list_urls() { sed -e 's/^[ 	]*//' "$1" | tr -d '\r' | awk '/^https?:\/\// && !seen[$1]++ {print $1}'; }
+
+# Print hostnames from the supplied URL list or stdin.
+url_domains() { grep -Eo '((([a-zA-Z]{1,2})|([0-9]{1,2})|([a-zA-Z0-9]{1,2})|([a-zA-Z0-9][a-zA-Z0-9-]{1,61}[a-zA-Z0-9]))\.)+(xn--[a-zA-Z0-9-]{1,59}|[a-zA-Z]{2,63})\s*/\s*' "$@" | tr "/" " "; }
+# Restart dnsmasq without passing either lock to service. Fail on rc errors.
+dnsrestart() {
+	read -r pr ignored </proc/uptime
+	service dnsmasq restart 8>&- 9>&- >/dev/null 2>&1 || return 1
+	awk -v start="$pr" '{printf "%.2fs\n", $1-start}' /proc/uptime >"$DNS_TIME"
+	return 0
+}
+
+# No arguments. Return success while no control command is waiting.
+# A waiter holds fd 8 until it gets the worker lock on fd 9.
+continueUpdate() {
+	flock -n 8 || return 1
+	flock -u 8
+}
+
+# No arguments. Wait ten seconds, returning failure on a pending request.
+waitForUpdate() {
+	local left=10
+	while [ "$left" -gt 0 ]; do
+		continueUpdate || return 1
+		sleep 1
+		left=$((left - 1))
+	done
+}
+
+# Keep rc asynchronous. Only the script waits, never the service dispatcher.
+writer=0
+request=$1
+[ "$1" = list-size ] && [ "$2" = delete ] && request=delete-cache
+case "$request" in
+	'' | start | update | delay | apply | stop | clear | clean | reset | enable | disable | delete-cache)
+		exec 8>>/var/run/adblock.control 9>>/var/run/adblock.worker
+		case "$request" in
+			update | delete-cache)
+				flock -n 9 || {
+					logn "Adblock busy, skipping $request."
+					exit 1
+				}
+				continueUpdate || exit 1
+				;;
+			*)
+				flock 8 && flock 9 && flock -u 8 || {
+					loge "Cannot lock Adblock."
+					exit 1
+				}
+				;;
+		esac
+		writer=1
+		VRFY="$OPS/adblock.verify"
+		echo "$PID" >"$pidfile" || exit 1
+		trap 'rm -f "$pidfile" "$VRFY"' EXIT
+		trap 'exit 1' HUP INT TERM
+		if [ "$LOGL" -eq 7 ]; then
+			exec 2>"$DEBUG_FILE"
+			set -x
+		fi
+		(ls -1tr $DEBUG_GLOB | head -n -10 | while read -r file; do rm -f "$file"; done) 2>/dev/null
+		;;
+esac
+
+USERAGENT="Mozilla/5.0 (X11; Linux x86_64; rv:10.0) Gecko/20100101 Firefox/109.0"
+[ $LOGL -eq 7 ] && Q=" " || Q="-q"
+
+# Run wget with the supplied arguments and propagate its exit status.
+yget() { wget --no-check-certificate -T 15 $Q -U "$USERAGENT" --header "Cache-Control: no-cache" "$@"; }
+# Extract hostnames from router settings supplied on stdin or in files.
+domain() {
+	sed -E 's/[#!].*//;s#(https?://[^/?[:space:]]*)[/?][^[:space:]]*#\1#g' "$@" | tr 'A-Z' 'a-z' |
+		grep -Eo '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(xn--[a-z0-9-]{1,59}|[a-z]{2,63})' |
+		grep -vE '\.(gif|jpe?g|png|jsp?|css|ico|aspx?|php|cer|cfm|cgi|x?html?|rss|vb|json)$'
+}
+
+
+# Group decimal digits from stdin or files for display.
+number() { sed ':a;s/\B[0-9]\{3\}\>/,&/;ta' "$@"; }
+WARNCOUNT=0
+alias warnadd='WARNCOUNT=$((WARNCOUNT+1))'
+DPATH=$(NG adblock_path)
+case "$DPATH" in
+	'') DPATH=/etc ;;
+	/*) DPATH="${DPATH%/}/adblock" ;;
+	*)
+		loge "Invalid Adblock path."
+		exit 1
+		;;
+esac
+case "$DPATH" in
+	/jffs/*)
+		logw "Consider storing Adblock lists on USB instead of JFFS."
+		warnadd
+		;;
+esac
+
+# Read a positive byte limit from NVRAM or leave it empty.
+readlimit() {
+	sizeLimit=$(NG adblock_limit | sed 's/^0*//')
+
+	# Treat only a positive decimal integer as a configured byte limit.
+	# Empty, zero, malformed and out-of-range values are "not configured".
+	case "$sizeLimit" in
+		'' | *[!0-9]*) sizeLimit="" ;;
+		*) [ "$sizeLimit" -gt 0 ] 2>/dev/null && [ "$sizeLimit" -le 2147483647 ] || sizeLimit="" ;;
+	esac
+}
+
+readlimit
+
+# Set the default only if no valid limit was configured.
+setlimit() {
+	readlimit
+	[ -z "$sizeLimit" ] && {
+		sizeLimit=$(awk -v path="$DPATH" '/^MemTotal:/ {printf "%.0f", $2 * (path=="/etc" ? 65 : 100); exit}' /proc/meminfo)
+		[ "$sizeLimit" -gt 0 ] 2>/dev/null || return 1
+		NS adblock_limit="$sizeLimit"
+		NC
+		logi "The nvram adblock_limit variable is now reset to the default value of $sizeLimit"
+	}
+	return 0
+}
+
+PREFIX=/tmp/adblock-lists
+if [ "$writer" = 1 ]; then
+	mkdir -p "$PREFIX" && cd "$PREFIX" || exit 1
+fi
+[ "$DPATH" == '/etc' ] && D=$PREFIX || D=$DPATH
+ENABLE=$(NG adblock_enable)
+if [ "$1" = apply ]; then
+	if [ "$ENABLE" = 1 ]; then
+		set -- update
+	else
+		set -- stop
+	fi
+fi
+case "$request" in
+	'' | start | delay | apply | update)
+		if [ "$ENABLE" = 1 ]; then
+			mkdir -p "$DPATH" || exit 1
+		fi
+		;;
+esac
+FINAL="${DPATH}/dnsmasq.adblock.block"
+FINAL_ALLOW="${DPATH}/dnsmasq.adblock.allow"
+CONF_FINAL="${DPATH}/dnsmasq.adblock"
+UNLOADED="${DPATH}/dnsmasq.adblock.block.unloaded"
+UNLOADED_ALLOW="${DPATH}/dnsmasq.adblock.allow.unloaded"
+ACTIVE_CONF="/etc/dnsmasq.adblock"
+ACTIVE_BLOCK="/etc/dnsmasq.adblock.block"
+ACTIVE_ALLOW="/etc/dnsmasq.adblock.allow"
+TM="$PREFIX/adblock.temp"
+TM_ALLOW="$PREFIX/adblock.allow"
+TM_CONF="$PREFIX/adblock.conf"
+
+TM_PRUNE="$PREFIX/adblock.prune"
+CHK_FILE="$OPS/adblock.time"
+RTN=0
+alias rtn='[ $RTN -ne 255 ] && { echo $RTN ; return; }'
+BLACKLIST=$(NG adblock_blacklist)
+TARGET=$(NG adblock_target | cut -d, -f1)
+TARGET_IP=$(NG adblock_target | cut -d, -f2)
+ADLAZY=$(NG adblock_lazy)
+[ -z "$ADLAZY" ] && ADLAZY=0
+ADBLOCKLOG=$(NG adblock_blocklog)
+[ -z "$ADBLOCKLOG" ] && ADBLOCKLOG=0
+WHITELIST=$(NG adblock_whitelist | only)
+CUSTOM=$(NG adblock_blacklist_custom | only)
+TRIMPERC=5
+ADHEAD="$OPS/adblock.headers"
+NOWB="$OPS/adblock.nowb"
+THENB="$OPS/adblock.thenb"
+NOWW="$OPS/adblock.noww"
+THENW="$OPS/adblock.thenw"
+WHITISH_FILE="$OPS/adblock.whitish"
+WHITIS_FILE="$OPS/adblock.whitis"
+DNSMASQ_TEST="$OPS/adblock.dnsmasq.test"
+SNAPSHOT_PREFIX="$OPS/adblock.snapshot"
+
+# Print the newest trace path, if present.
+last_trace() { ls -1tr $DEBUG_GLOB 2>/dev/null | tail -1; }
+CHGCOUNT=0
+alias chgcount='CHGCOUNT=$((CHGCOUNT+1))'
+ERRCOUNT=0
+alias erroradd='ERRCOUNT=$((ERRCOUNT+1))'
+VRFY="$OPS/adblock.verify"
+itest=0
+DNSMASQ_ACTION=restart
+extra="$(NG adblock_path | sed 's/\/$//')/adblock.extra"
+[ -s "$extra" ] && {
+	[ $(ls -l "$extra" | cut -c4,7,10) != "xxx" ] && { chmod +x "$extra"; }
+	. "$extra"
+}
+
+# Check URL $2 for list $1, subgroup $3 and cache key $4. Print status.
+checkList() { # 0=fetch_local / 1=download / 2=issues / 3=duplicated
+	urinameh=$(echo "${4}".header)
+	urinamel=$(echo "${4}".list)
+	logd "[$1] checkList(A) - Header presence"
+	[ ! -f "$PREFIX/${urinameh}" ] && {
+		yget "$2" -O /dev/null -S --spider 2>"$PREFIX/${urinameh}"
+		[ $(echo $?) -gt 0 ] && {
+			logd "[$1] checkList(A2) = Can't download the list headers"
+			[ $DPATH != '/etc' -a -s "$DPATH/${urinameh}" -a -s "$DPATH/${urinamel}" ] && {
+				logd "[$1] checkList(A2) = Found a stored older copy of ${urinameh}. Using it..."
+				cp -f "$DPATH/${urinameh}" "$PREFIX"
+				RTN=255
+			} || RTN=2
+		} || RTN=255
+	}
+	rtn
+	logd "[$1] checkList(B) - Duplicated lists check"
+	cat ${ADHEAD} 2>/dev/null | grep -Eq ${4} && {
+		logd "[$1] checkList(B1) = The list is already downloaded. Is this perhaps a duplicate?"
+		RTN=3
+	} || RTN=255
+	rtn
+	logd "[$1] checkList(C) - URI Redirection"
+	cat "$PREFIX/${urinameh}" | grep -q "Location:" && {
+		yget "$(cat "$PREFIX/${urinameh}" | grep Location: | tail -1 | awk '{print $2}')" -O /dev/null -S --spider 2>"$PREFIX/${urinameh}"
+		RTN=255
+	} || RTN=255
+	logd "[$1] checkList(D) - \$PATH control"
+	[ "$DPATH" == '/etc' ] && {
+		logd "[$1] checkList(D1) = Using RAM only, skipping further controls"
+		RTN=1
+	} || { RTN=255; }
+	rtn
+	logd "[$1] checkList(E) - Stored list"
+	[ ! -f "$D/${urinamel}" ] && {
+		logd "[$1] checkList(E1) - The list is not yet downloaded, skipping further controls"
+		RTN=1
+	} || { RTN=255; }
+	rtn
+	logd "[$1] checkList(F) - Header content"
+	[ $(wc -c <"$PREFIX/${urinameh}") -lt 80 -o $(grep -E 'timed out|reset|No route to host' <"$PREFIX/${urinameh}" | wc -l) -ge 1 ] && {
+		logd "[$1] checkList(F1) = Errors have been found in the header, skipping further controls"
+		RTN=1
+	} || { RTN=255; }
+	rtn
+	logd "[$1] checkList(G) - ETag"
+	[ -f $D/${urinameh} ] && { [ $(grep -i 'etag:' <"$PREFIX/${urinameh}" | tr -d '"' | awk '{print $2}' | sed 's/[^a-zA-Z0-9]//g') == $(grep -i 'etag:' <"$D/${urinameh}" | tr -d '"' | awk '{print $2}' | sed 's/[^a-zA-Z0-9]//g') ] && {
+		logd "[$1] checkList(G0) = ETag confirms the list is already updated"
+		RTN=0
+	} || { RTN=255; }; }
+	rtn
+	logd "[$1] checkList(H) - Last-Modified"
+	grep -q 'Last-Modified' <"$PREFIX/${urinameh}" && {
+		[ "$(grep -i 'Last-Modified' <"$PREFIX/${urinameh}" | awk '{print $3" "$4" "$5" "$6}')" != "$(grep -i 'Last-Modified' <"$D/${urinameh}" | awk '{print $3" "$4" "$5" "$6}')" ] && {
+			logd "[$1] checkList(H1) = Last modified confirmed the list has been modified -> Forcing download"
+			RTN=1
+		} || { RTN=255; }
+		rtn
+	}
+	logd "[$1] checkList(K) = None of the checks are conclusive. Forcing a download."
+	RTN=1
+	rtn
+}
+
+# Print available KiB without swap, or fail on missing memory statistics.
+availableMemory() {
+	awk '
+		$2 !~ /^[0-9]+$/ { next }
+		/^MemAvailable:/ { avail=$2; have=1; exit }
+		/^MemFree:/ { free=$2; valid=1 }
+		/^Buffers:/ { buffers=$2 }
+		/^Cached:/ { cached=$2 }
+		/^Shmem:/ { shmem=$2; shared=1 }
+		/^Active\(file\):/ { active=$2; a=1 }
+		/^Inactive\(file\):/ { inactive=$2; i=1 }
+		END {
+			if (have) { print avail; exit }
+			if (!valid) exit 1
+			cache=0
+			if (shared && cached > shmem) cache=cached-shmem
+			if (shared) cache+=buffers
+			else if (a && i) cache=active+inactive
+			printf "%.0f\n", free+cache
+		}' /proc/meminfo
+}
+
+# Print 0 when list $4 fits the limit and available RAM, 1 otherwise.
+checkRam() {
+	local listSize currentSize availableKb
+	listSize=$(awk 'tolower($1)=="content-length:" {sub(/\r$/, "", $2); if ($2 ~ /^[0-9]+$/) size=$2+0}
+		END {printf "%.0f", (size>2147483647 ? 2147483647 : size)}' "$PREFIX/$4.header" 2>/dev/null) || listSize=0
+	currentSize=$(wc -c <"$TM") || {
+		echo 1
+		return
+	}
+	availableKb=$(availableMemory) || availableKb=0
+	awk -v bytes="$currentSize" -v list="$listSize" -v max="$sizeLimit" -v ram="$availableKb" 'BEGIN {
+		print ((list && ((bytes+list)*1.2 >= max || list*1.2 >= ram*1024)) || ram<32768) ? 1 : 0
+}'
+}
+
+# Log tmpfs and file sizes for stage $1 on failure or at debug level.
+buildStats() {
+	local stage="$1" free_kb shmem_kb tmp_avail tmp_used tm_bytes tm_lines
+	# Only collect routine metrics when debug logging is enabled.
+	# Failures keep a one-off snapshot at ERROR priority.
+	case "$stage" in
+		failed:*) ;;
+		*) [ "$LOGL" -ge 7 ] || return 0 ;;
+	esac
+	free_kb=$(awk '/^MemFree:/ { print $2; exit }' /proc/meminfo)
+	shmem_kb=$(awk '/^Shmem:/ { print $2; exit }' /proc/meminfo)
+	tmp_used=$(df -k /tmp | awk 'NR==2 {print $3}')
+	tmp_avail=$(df -k /tmp | awk 'END {print $(NF-2)}')
+	tm_bytes=0
+	tm_lines=0
+	[ -f "$TM" ] && {
+		tm_bytes=$(wc -c <"$TM")
+		tm_lines=$(wc -l <"$TM")
+	}
+	case "$stage" in
+		failed:*) loge "BUILD[$stage]: temp=${tm_bytes}B/${tm_lines}lines MemFree=${free_kb}KiB Shmem=${shmem_kb}KiB tmpfs_used=${tmp_used}KiB tmpfs_avail=${tmp_avail}KiB" ;;
+		*) logd "BUILD[$stage]: temp=${tm_bytes}B/${tm_lines}lines MemFree=${free_kb}KiB Shmem=${shmem_kb}KiB tmpfs_used=${tmp_used}KiB tmpfs_avail=${tmp_avail}KiB" ;;
+	esac
+}
+
+# Report failed stage $1 and status $2, then return failure.
+buildFailed() {
+	loge "BUILD FAILED at $1 (rc=$2). Keeping previous blockfile; no dnsmasq restart."
+	buildStats "failed:$1"
+	erroradd
+	return 1
+}
+
+# Fail stage $1 if tmpfs or RAM cannot accommodate $2 extra bytes.
+# The floor is deliberately conservative for 256 MiB routers with no swap.
+# These checks do not replace the kernel's memory allocator and cannot
+# eliminate brief allocation spikes inside an individual command.
+buildSpaceGuard() {
+	local stage="$1" extra_bytes="${2:-0}" free_kb available_kb need_kb
+	free_kb=$(df -k "$PREFIX" 2>/dev/null | awk 'END {print $(NF-2)}')
+	available_kb=$(availableMemory) || available_kb=
+	case "$free_kb:$available_kb:$extra_bytes" in
+		*[!0-9:]* | :* | *::* | *:)
+			buildFailed "space-stat:$stage" 1
+			return 1
+			;;
+	esac
+	# 16 MiB tmpfs reserve, plus the expected temporary output.
+	need_kb=$((extra_bytes / 1024 + (extra_bytes % 1024 != 0) + 16384))
+	if [ "$free_kb" -lt "$need_kb" ] || [ "$available_kb" -lt 32768 ]; then
+		loge "BUILD GUARD[$stage]: tmpfs_free=${free_kb}KiB required=${need_kb}KiB available=${available_kb}KiB (minimum 32768KiB)."
+		buildFailed "low-memory:$stage" 1
+		return 1
+	fi
+	return 0
+}
+
+# Print the number of rules in $1 or zero when absent.
+count_effective() {
+	[ -f "$1" ] || {
+		echo 0
+		return
+	}
+	sed -e 's/^[ \t]*//' "$1" | grep -Ev '^($|#)' | wc -l
+}
+
+# Signal the main dnsmasq process. Success only confirms signal delivery.
+dnsreload() {
+	local pid
+	read -r pid </var/run/dnsmasq.pid || return 1
+	case "$pid" in
+		'' | *[!0-9]*) return 1 ;;
+	esac
+	[ "$pid" -gt 1 ] && grep -q '^Name:[[:space:]]*dnsmasq$' "/proc/$pid/status" && kill -HUP "$pid"
+}
+
+# Print the configured reply suffix. NXDOMAIN uses the empty suffix.
+block_reply() {
+	case "$TARGET" in
+		1) echo "#0.0.0.0" ;;
+		2) echo "#127.0.0.1" ;;
+		3)
+			echo "$TARGET_IP" | grep -Eq '^(([0-9]{1,3})\.){3}[0-9]{1,3}$' && echo "#$TARGET_IP"
+			;;
+		*) echo "" ;;
+	esac
+}
+
+# Write marker $2 to private file $1. Propagate write errors.
+write_placeholder() {
+	printf '# %s\n' "$2" >"$1"
+}
+
+# Replace an external link by rename. Arguments are target and active path.
+activateLink() {
+	local link="$2.link"
+	rm -f "$link" && ln -s "$1" "$link" && mv -f "$link" "$2"
+}
+
+# Prepare all files before switching any active name. Fail on staging errors.
+publishLists() {
+	local dst
+	build_conf "$TM_CONF" || return 1
+	dnsmasq --test -C "$TM_CONF" >"$DNSMASQ_TEST" 2>&1 || return 1
+	set_dnsmasq_action "$TM_CONF"
+	for dst in "$FINAL" "$FINAL_ALLOW" "$CONF_FINAL"; do
+		[ ! -d "$dst" ] && rm -f "$dst.new" || return 1
+	done
+	mv -f "$TM" "$FINAL.new" && mv -f "$TM_ALLOW" "$FINAL_ALLOW.new" && mv -f "$TM_CONF" "$CONF_FINAL.new" || return 1
+	continueUpdate || return 1
+	rm -f "$CHK_FILE"
+	for dst in "$FINAL" "$FINAL_ALLOW" "$CONF_FINAL"; do
+		mv -f "$dst.new" "$dst" || return 1
+	done
+	if [ "$DPATH" != /etc ]; then
+		activateLink "$FINAL" "$ACTIVE_BLOCK" && activateLink "$FINAL_ALLOW" "$ACTIVE_ALLOW" && activateLink "$CONF_FINAL" "$ACTIVE_CONF" || return 1
+	fi
+	return 0
+}
+
+# Write the block and allow directives to $1. Fail on a write error.
+build_conf() {
+	reply=$(block_reply)
+	lazy=0
+	blocklog=0
+	[ "$ADLAZY" != "0" ] && lazy=1
+	[ "$ADBLOCKLOG" != "0" ] && blocklog=1
+	printf 'block-file=%s%s,%s,%s\n' "$ACTIVE_BLOCK" "$reply" "$lazy" "$blocklog" >"$1" || return 1
+	printf 'allow-file=%s\n' "$ACTIVE_ALLOW" >>"$1"
+}
+
+# Compare candidate $1 with the active configuration to select SIGHUP.
+set_dnsmasq_action() {
+	DNSMASQ_ACTION=restart
+	[ -f /var/run/dnsmasq.pid ] && [ -s "$ACTIVE_CONF" ] || return 0
+	grep -Fqx "conf-file=$ACTIVE_CONF" /etc/dnsmasq.conf 2>/dev/null && cmp -s "$1" "$ACTIVE_CONF" && DNSMASQ_ACTION=reload
+	return 0
+}
+
+# Process $2 as inline rules and file paths for mode $1. Append to $3 and
+# optional prune file $4 in source order. Abort on any read or write failure.
+append_rules() {
+	local mode="$1" entries="$2" dest="$3" roots="$4" item file counts
+	local batch="$PREFIX/$1.rules" list="$PREFIX/$1.entries"
+	printf '%s\n' "$entries" | tr ' ' '\n' >"$list" || return 1
+	set -- "$dest"
+	[ -z "$roots" ] || set -- "$dest" "$roots"
+	while IFS= read -r item; do
+		case "$item" in
+			'' | '#'* | '!'*) continue ;;
+			/*)
+				[ -f "$item" ] || { loge "Cannot read $item"; return 1; }
+				for file in "$batch" "$item"; do
+					counts=$(/sbin/adblock-tool "$mode" "$file" "$@") || return 1
+					if [ "$mode" = custom ]; then COUNT_CUSTOM=$((COUNT_CUSTOM + ${counts%% *})); fi
+				done
+				: >"$batch" || return 1
+				;;
+			*)
+				case "$item" in %*) logw "Legacy % exception treated as plain allow."; warnadd ;; esac
+				printf '%s\n' "$item" >>"$batch" || return 1
+				;;
+		esac
+	done <"$list"
+	counts=$(/sbin/adblock-tool "$mode" "$batch" "$@") || return 1
+	if [ "$mode" = custom ]; then COUNT_CUSTOM=$((COUNT_CUSTOM + ${counts%% *})); fi
+	rm -f "$list" "$batch"
+}
+
+# Build and publish the lists. Return failure before service activation on error.
+download() {
+	COUNT=0
+	SUBLIST=0
+
+	COUNT_CUSTOM=0
+	[ "$DELAY" == "1" ] && {
+		logo "Kick off (10 seconds delay)"
+		waitForUpdate || adExit 5
+	} || {
+		logo "Kick off"
+	}
+	rm -rf "$PREFIX"/*
+	buildSpaceGuard start 0 || return 1
+	echo "1COUNT 2URL 3uriname 4listresult 5ramresult 0" >"$ADHEAD" || return 1
+	touch "$VRFY"
+	for i in $(echo "$BLACKLIST" | grep -Ev '^$' | tr " " "_" | tr ">" "\n"); do
+		continueUpdate || adExit 5
+		ENBL=$(echo "$i" | cut -d "<" -f1)
+		URL=$(echo "$i" | cut -d "<" -f2 | sed -e 's/_$//' -e 's/^[ \t]*//')
+		COUNT=$((COUNT + 1))
+		[ "$ENBL" -eq "1" ] && {
+			uriname=$(echo "$URL" | md5sum | awk '{print $1}')
+			logn "[$COUNT][$URL][$uriname] Fetching fresh list-headers"
+			listresult=$(checkList $COUNT $URL none $uriname)
+			logd "[$COUNT] Result of checkList($listresult) ................ 0=storage / 1=download / 2=issues / 3=duplicated"
+			echo "$COUNT $URL $uriname $listresult" >>"$ADHEAD" || return 1
+		}
+	done
+	pending=$([ -s "$ADHEAD" ] && { cat "$ADHEAD" | grep -Ev ' 0$' | wc -l; } || echo 1)
+	if [ ! -s "$CHK_FILE" ] || [ ! -s "$FINAL" ] || [ ! -f "$FINAL_ALLOW" ] || [ ! -s "$ACTIVE_CONF" ] || [ "$pending" -gt 0 ]; then
+		logo "Clear run or change in the lists detected. Executing full run."
+		rm -f "$VRFY"
+	elif [ $(hashblack | md5file) != $([ -s "$CHK_FILE" ] && { grep 'md5black' "$CHK_FILE" | grep -Eo ^[a-zA-Z0-9]{32}; } || echo 0) -o $(hashwhite | md5file) != $([ -s "$CHK_FILE" ] && { grep 'md5white' "$CHK_FILE" | grep -Eo ^[a-zA-Z0-9]{32}; } || echo 0) ]; then
+		logi "Configuration change detected. Executing full run."
+		rm -f "$VRFY"
+	else
+		EXIT_REASON="There's no change of config and all the enabled lists are updated. Skipping..."
+		logn "$EXIT_REASON"
+		[ "$LOGL" -ge 6 ] && logi "$FINAL = $(count_effective "$FINAL" | number) domains in $(wc -c <"$FINAL" | number) Bytes."
+		rm -f "$VRFY"
+		cronAdd
+		adExit 5
+	fi
+	continueUpdate || adExit 5
+	: >"$TM" || return 1
+	: >"$TM_ALLOW" || return 1
+
+	: >"$TM_PRUNE" || return 1
+	rm -f "$PREFIX/white.url"
+	COUNT=0
+	for i in $(echo "$BLACKLIST" | grep -Ev '^$' | tr " " "_" | tr ">" "\n"); do
+		continueUpdate || adExit 5
+		ENBL=$(echo "$i" | cut -d "<" -f1)
+		URL=$(echo "$i" | cut -d "<" -f2 | sed -e 's/_$//' -e 's/^[ \t]*//')
+		COUNT=$((COUNT + 1))
+		[ "$ENBL" -eq "1" ] && {
+			uriname=$(echo "$URL" | md5sum | awk '{print $1}')
+			logn "[$COUNT][$URL][$uriname] Processing blacklist"
+			listresult=$(awk -v h="$uriname" '$3 == h {print $4; exit}' "$ADHEAD")
+			ramresult=$(checkRam $COUNT $URL none $uriname)
+			[ "$ramresult" = 0 ] || {
+				buildFailed "memory-$COUNT" 1
+				return 1
+			}
+			logd "[$COUNT] Result of checkRam($ramresult) ................ 0=OK / 1=failed"
+			if [ "$listresult" = 0 ]; then
+				logi "[$COUNT][$URL] The list is already updated. No download needed. Loading from storage."
+			elif [ $listresult -eq 2 ]; then
+				loge "[$COUNT][$URL] Unable to download the list headers, please check the source."
+				erroradd
+				return 1
+			elif [ $listresult -eq 3 ]; then
+				logw "[$COUNT][$URL] It appears like this list is a duplicate. Skipping..."
+				warnadd
+				continue
+			elif [ "$listresult" = 1 ]; then
+				logi "[$COUNT][$URL] checkRam() passed."
+				logn "[$COUNT][$URL] The list is being downloaded."
+				redir=$(redirect_url "$PREFIX/${uriname}.header")
+				[ -n "$redir" ] && {
+					logi "[$COUNT][$URL] The file is redirected to a new URL. Handling this."
+					URL="$redir"
+				}
+				yget "$URL" -O "$PREFIX/${uriname}.list" || return 1
+				if [ "$DPATH" != /etc ]; then
+					cp -f "$PREFIX/${uriname}.header" "$D" && mv -f "$PREFIX/${uriname}.list" "$D" || return 1
+				fi
+				usleep 200
+			fi
+			[ ! -f "$D/${uriname}.list" ] && [ ! -f "$PREFIX/${uriname}.list" ] && {
+				loge "[$COUNT][$URL] This list was not downloaded. Skipping..."
+				erroradd
+			} || {
+				grep -q -E '^[[:space:]]*https?://' "$D/${uriname}.list" && {
+					logn "[$COUNT][$URL] Group-of-lists (List of URLs) format >> Parsing..."
+					list_urls "$D/${uriname}.list" >"$PREFIX/group.urls" || return 1
+					if [ "$D" = "$PREFIX" ]; then rm -f "$PREFIX/$uriname.list"; fi
+					while IFS= read -r u; do
+						continueUpdate || adExit 5
+						SUBLIST=$((SUBLIST + 1))
+						urinamed=$(echo "$u" | md5sum | awk '{print $1}')
+						logn "[$COUNT][$SUBLIST][$u][$uriname] Processing black(sub)list"
+						listresult=$(checkList $COUNT $u $SUBLIST $urinamed)
+						ramresult=$(checkRam $COUNT $u $SUBLIST $urinamed)
+						[ "$ramresult" = 0 ] || {
+							buildFailed "memory-$COUNT" 1
+							return 1
+						}
+						logd "[$COUNT][$SUBLIST] Result of checkList($listresult) ................ 0=storage / 1=download / 2=issues / 3=duplicated"
+						logd "[$COUNT][$SUBLIST] Result of checkRam($ramresult) ................ 0=OK / 1=failed"
+						if [ "$listresult" = 0 ]; then
+							logi "[$COUNT][$SUBLIST][$u] The (sub)list is already updated. No download needed. Loading from storage."
+						elif [ $listresult -eq 2 ]; then
+							loge "[$COUNT][$SUBLIST][$u] Unable to download the (sub)list headers. Please verify the source. Skipping..."
+							erroradd
+							return 1
+						elif [ $listresult -eq 3 ]; then
+							logw "[$COUNT][$SUBLIST][$u] It appears like this (sub)list is a duplicate. Skipping..."
+							warnadd
+							continue
+						elif [ "$listresult" = 1 ]; then
+							logi "[$COUNT][$SUBLIST][$u] Free RAM check passed."
+							logi "[$COUNT][$SUBLIST][$u] The (sub)list is being downloaded."
+							yget "$u" -O "$PREFIX/${urinamed}.list" || return 1
+							if [ "$DPATH" != /etc ]; then
+								cp -f "$PREFIX/${urinamed}.header" "$D" && mv -f "$PREFIX/${urinamed}.list" "$D" || return 1
+							fi
+							usleep 200
+							echo "${COUNT}-${SUBLIST} $u $urinamed $listresult" >>"$ADHEAD"
+						fi
+						[ ! -f "$D/${urinamed}.list" ] && {
+							loge "[$COUNT][$SUBLIST][$u] Sublist download error! Please verify the URL"
+							erroradd
+						} || {
+							printf '%s\n' "$u" >>"$PREFIX/white.url" || return 1
+							parsefile "$D/${urinamed}.list" "$u" "$COUNT" || return 1
+						}
+						if [ "$D" = "$PREFIX" ]; then rm -f "$PREFIX/$urinamed.list"; fi
+					done <"$PREFIX/group.urls"
+					rm -f "$PREFIX/group.urls"
+					continue
+				}
+				parsefile "$D/${uriname}.list" "$URL" "$COUNT" || return 1
+			}
+			# Keep persistent caches. Release RAM downloads after extraction.
+			if [ "$D" = "$PREFIX" ]; then rm -f "$PREFIX/$uriname.list"; fi
+		} || {
+			logi "[$COUNT][$URL] Disabled."
+		}
+	done
+	continueUpdate || adExit 5
+	if [ -n "$CUSTOM" ]; then
+		: >"$PREFIX/custom.rules" || return 1
+		append_rules custom "$CUSTOM" "$TM" "$TM_PRUNE" || return 1
+	fi
+	set -f
+	logi "Whitelisting domains used in other parts of FreshTomato"
+	subsed="freshtomato.org groov.pl linksysinfo.org"
+	subsed="$subsed tomatothemebase.eu"
+	for i in $(NG "ttb_url" | tr " " "\n" | domain); do subsed="$subsed ${i}"; done
+	subsed="$subsed $(NG vpnc1_addr | domain)"
+	subsed="$subsed $(NG vpnc2_addr | domain)"
+	subsed="$subsed $(NG vpnc3_addr | domain)"
+	subsed="$subsed $(NG pptpc_srvip | domain)"
+	subsed="$subsed $(NG wg0_peers | domain)"
+	subsed="$subsed $(NG wg1_peers | domain)"
+	subsed="$subsed $(NG wg2_peers | domain)"
+	for i in $(NG tinc_hosts | tr "<>" "\n" | domain); do subsed="$subsed ${i}"; done
+	for i in $(NG ntp_server | tr " " "\n" | domain); do subsed="$subsed ${i}"; done
+	# STUBBY-BEGIN
+	for i in $(NG stubby_resolvers | tr ">" "\n" | domain); do subsed="$subsed ${i}"; done
+	# STUBBY-END
+	for slot in ddnsx0 ddnsx1 ddnsx2 ddnsx3; do
+		provider=$(NG "$slot" | grep -Eo '^[a-zA-Z0-9]+')
+		case "$provider" in
+			'') continue ;;
+			custom) subsed="$subsed $(NG "$slot" | domain)" ;;
+			*) subsed="$subsed $(grep -F "['$provider'" /www/basic-ddns.asp 2>/dev/null | domain | head -1)" ;;
+		esac
+	done
+	[ "$(NG ddnsx_ip)" == "@" ] && subsed="$subsed checkip.dyndns.org dynamic.zoneedit.com ip1.dynupdate.no-ip.com myip.dnsomatic.com myip.pairnic.com ip.changeip.com"
+	logi "Whitelisting domains defined in Blacklist URL"
+	for i in $(echo $BLACKLIST | tr "<" "\n" | grep -E 'https?' | url_domains); do
+		subsed="$subsed ${i}"
+	done
+	[[ -f $PREFIX/white.url ]] && {
+		logd "Whitelisting domains found in Group-of-lists URLs"
+		for i in $(url_domains "$PREFIX/white.url"); do
+			subsed="$subsed ${i}"
+		done
+	}
+	printf '%s\n' "$subsed" | tr ' ' '\n' >"$PREFIX/allow.rules" || return 1
+	append_rules allow "$WHITELIST" "$TM_ALLOW" || return 1
+	set +f
+	# Keep all blocked parents. dnsmasq resolves exact exceptions at lookup.
+	continueUpdate || adExit 5
+	if [ -s "$TM_ALLOW" ]; then
+		buildSpaceGuard allow 0 || return 1
+		/sbin/adblock-tool sort "$TM_ALLOW" >/dev/null || {
+			buildFailed allow "$?"
+			return 1
+		}
+	fi
+	effective=0
+	if [ -s "$TM_PRUNE" ]; then
+		continueUpdate || adExit 5
+		buildSpaceGuard prune 0 || return 1
+		/sbin/adblock-tool prune "$TM" "$TM_PRUNE" || {
+			buildFailed prune "$?"
+			return 1
+		}
+		rm -f "$TM_PRUNE"
+	fi
+	continueUpdate || adExit 5
+	if [ -s "$TM" ]; then
+		buildSpaceGuard sort 0 || return 1
+		logn "Sorting rules and removing duplicates"
+		read -r started ignored </proc/uptime
+		bytes=$(wc -c <"$TM") || return 1
+		counts=
+		# Preserve first occurrences and trim in input order when needed.
+		# Otherwise the sort alone removes duplicates without a hash table.
+		if [ "$bytes" -gt "$sizeLimit" ]; then
+			counts=$(/sbin/adblock-tool dedup "$TM" "$sizeLimit") || {
+				buildFailed dedup "$?"
+				return 1
+			}
+			continueUpdate || adExit 5
+		fi
+		sorted=$(/sbin/adblock-tool sort "$TM") || {
+			buildFailed sort "$?"
+			return 1
+		}
+		[ -n "$counts" ] || counts=$sorted
+		pred=${counts%% *}
+		redun=${counts#* }
+		trimmed=${redun#* }
+		redun=${redun%% *}
+		case "$pred:$redun:$trimmed" in
+			*[!0-9:]* | :* | *::* | *:)
+				buildFailed "dedup-counts" 1
+				return 1
+				;;
+		esac
+		set -- $sorted
+		effective=$(($1 - $2 - $3))
+		buildStats after-sort
+		# Avoid 32-bit shell arithmetic overflow when processing large lists.
+		if [ "$pred" -gt 0 ]; then
+			efficiency=$(awk -v removed="$redun" -v total="$pred" 'BEGIN { printf "%.2f", (removed * 100) / total }')
+		else
+			efficiency="0.00"
+		fi
+		if [ "$LOGL" -ge 6 ]; then
+			elapsed=$(awk -v start="$started" '{printf "%.2f", $1-start}' /proc/uptime)
+			logi "Deduplication efficiency = ${efficiency}% / $redun lines removed. elapsed=${elapsed}s"
+		fi
+		if [ "$trimmed" -gt 0 ]; then
+			logw "Trimmed $trimmed leading lines to fit the $sizeLimit byte limit. Consider using fewer or smaller lists."
+		fi
+		continueUpdate || adExit 5
+	elif [ "$ERRCOUNT" -gt 0 ] || [ "$COUNT_CUSTOM" -gt 0 ] || printf '%s\n' "$BLACKLIST" | tr '>' '\n' | grep -q '^1'; then
+		buildFailed empty-block 1
+		return 1
+	else
+		write_placeholder "$TM" "adblock block file" || return 1
+	fi
+	buildSpaceGuard "publish" 0 || return 1
+	publishLists || {
+		buildFailed publish 1
+		return 1
+	}
+	rm -f "$UNLOADED" "$UNLOADED_ALLOW"
+	[ "$DPATH" != /etc ] && cp -fp "$ADHEAD" "$D"
+	[ "$LOGL" -ge 6 ] && logi "$FINAL now contains $effective domains."
+	echo "$(hashblack | md5file) md5black" >"$CHK_FILE"
+	echo "$(hashwhite | md5file) md5white" >>"$CHK_FILE"
+	echo "=BC+" >>"$CHK_FILE"
+	hashblack | grep -A99999 =BC+ | grep -B99999 =BCF+ | grep -v ^= >>"$CHK_FILE"
+	echo "=BCF+" >>"$CHK_FILE"
+	echo "=W+" >>"$CHK_FILE"
+	hashwhite | grep -A99999 =W+ | grep -v ^= >>"$CHK_FILE"
+	echo "=WF+" >>"$CHK_FILE"
+	continueUpdate || rm -f "$CHK_FILE"
+	return 0
+}
+
+# Append domains from list $1. Fail on I/O errors or an unusable source.
+parsefile() {
+	local counts
+	buildSpaceGuard "extract-$3" "$(wc -c <"$1")" || return 1
+	counts=$(/sbin/adblock-tool extract "$1" "$TM") || return 1
+	if [ "${counts%% *}" -eq 0 ]; then
+		loge "[$3][$2] No valid domains found."
+		return 1
+	fi
+	logi "[$3][$2] Accepted ${counts%% *} domains, rejected ${counts#* } entries."
+	buildSpaceGuard "extracted-$3" 0
+}
+
+# Install the daily update job if missing. Report errors through cru.
+cronAdd() {
+	cru l | grep -q adblockJob || {
+		MINS=$((2 + $RANDOM % 56)) # Between 02 and 58min for each hour
+		HOUR=$((3 + $RANDOM % 2))  # Between 03:02 and 05:58
+		cru a adblockJob "$MINS $HOUR * * * /usr/sbin/adblock update"
+		logi "Added cron job for automatic updates"
+	}
+}
+
+# Remove the scheduled update job if present.
+cronDel() {
+	cru l | grep -q adblockJob && {
+		cru d adblockJob
+		logi "Removed cron job for updates"
+	}
+}
+
+# Sample the main process after a confirmed restart. Missing data is harmless.
+dnsmasqStats() {
+	local pid stats rss vsz elapsed bytes lines
+	[ "$LOGL" -ge 4 ] || return 0
+	read -r pid 2>/dev/null </var/run/dnsmasq.pid || return 0
+	case "$pid" in
+		'' | 0 | *[!0-9]*) return 0 ;;
+	esac
+	stats=$(awk '
+		/^Name:/ { name=$2 }
+		/^VmRSS:/ { rss=$2 }
+		/^VmSize:/ { vsz=$2 }
+		END { if (name=="dnsmasq" && rss!="" && vsz!="") print rss, vsz }
+	' "/proc/$pid/status" 2>/dev/null)
+	[ -n "$stats" ] || return 0
+	rss=${stats% *}
+	vsz=${stats#* }
+	if [ "$LOGL" -ge 6 ]; then
+		elapsed=$(awk -v start="$pr" '{printf "%.2f", $1-start}' /proc/uptime)
+		bytes=$(wc -c <"$FINAL") || return 0
+		lines=$(wc -l <"$FINAL") || return 0
+		logi "Dnsmasq pid=$pid restart_check=${elapsed}s blockfile=${bytes}B lines=$lines VmSize=${vsz}KiB VmRSS=${rss}KiB"
+	fi
+	if [ "$rss" -gt 65536 ]; then
+		logw "Dnsmasq VmRSS=${rss}KiB exceeds 64 MiB including mapped lists."
+	fi
+	return 0
+}
+
+# Apply the published files. Fall back to restart if SIGHUP cannot be sent.
+safeDnsmasqRestart() {
+	local left=10 pid
+	if [ "$DNSMASQ_ACTION" = reload ] && dnsreload; then
+		logi "Sent SIGHUP to dnsmasq."
+		return 0
+	fi
+	dnsrestart || return 1
+	while [ "$left" -gt 0 ]; do
+		if read -r pid 2>/dev/null </var/run/dnsmasq.pid && [ "$pid" -gt 1 ] 2>/dev/null && grep -q '^Name:[[:space:]]*dnsmasq$' "/proc/$pid/status" 2>/dev/null; then
+			dnsmasqStats
+			return 0
+		fi
+		sleep 1
+		left=$((left - 1))
+	done
+	return 1
+}
+
+# Detach the installed paths even if Save changed the storage location.
+# Preserve a matching pair for a manual start. Return failure on I/O errors.
+unloadLists() {
+	if [ -f "$ACTIVE_BLOCK" ] && [ -f "$ACTIVE_ALLOW" ] && [ "$ACTIVE_BLOCK" -ef "$FINAL" ] && [ "$ACTIVE_ALLOW" -ef "$FINAL_ALLOW" ]; then
+		mv -f "$FINAL" "$UNLOADED" && mv -f "$FINAL_ALLOW" "$UNLOADED_ALLOW" || return 1
+	fi
+	rm -f "$ACTIVE_CONF" "$ACTIVE_BLOCK" "$ACTIVE_ALLOW" "$CHK_FILE" || return 1
+	dnsrestart
+}
+
+# Finish a worker with status $1 and release the locks only on exit.
+adExit() {
+	local rc="$1"
+	rm -rf "$PREFIX"/*
+	case "$rc" in
+		0)
+			if safeDnsmasqRestart; then
+				EXIT_REASON="Adblock/DNS-filtering completed successfully."
+			else
+				rm -f "$CHK_FILE"
+				EXIT_REASON="Unable to apply Adblock lists to dnsmasq."
+				erroradd
+				rc=2
+			fi
+			;;
+		1)
+			if unloadLists; then rc=0; else
+				rc=2
+				erroradd
+			fi
+			;;
+		4)
+			cronDel
+			rm -f "$ACTIVE_CONF" "$ACTIVE_BLOCK" "$ACTIVE_ALLOW" "$CONF_FINAL" "$FINAL" "$FINAL_ALLOW" "$UNLOADED" "$UNLOADED_ALLOW" "$CHK_FILE"
+			rm -f "$OPS"/adblock.* "$DNS_TIME"
+			if [ "$DPATH" != /etc ]; then
+				for f in "$DPATH"/*.list "$DPATH"/*.header; do
+					printf '%s\n' "${f##*/}" | grep -Eq '^[0-9a-f]{32}\.(list|header)$' && rm -f "$f"
+				done
+				rm -f "$DPATH/adblock.headers"
+			fi
+			if dnsrestart; then rc=0; else rc=2; fi
+			;;
+		5)
+			[ -n "$EXIT_REASON" ] || EXIT_REASON="Build failed or superseded by a control request."
+			;;
+	esac
+	[ -n "$EXIT_REASON" ] || EXIT_REASON="Adblock/DNS-filtering exited."
+
+	[ $ERRCOUNT -gt 0 ] && logo "$ERRCOUNT error/s were experienced."
+	runtime=$(date -d@$(($(date +%s) - $pre)) -u +%H"h "%M"m "%Ss)
+	echo "warnings: ${WARNCOUNT}" >"$ADHELPER"
+	echo "errors: ${ERRCOUNT}" >>"$ADHELPER"
+	echo "runtime: ${runtime}" >>$ADHELPER
+	echo "reason: ${EXIT_REASON}" >>$ADHELPER
+	logo "$EXIT_REASON"
+	logo "Exiting $rc - Execution time: ${runtime}"
+	exit "$rc"
+}
+
+# Print the current key-value status for the web interface.
+status_data() {
+	restarts=$(grep -E $(date +%b)" "+$(date +%d | sed 's/^0*//') /var/log/messages | grep -E '.*dnsmasq\[.*exiting' | wc -l)
+	calls=$(grep -E $(date +%b)" "+$(date +%d | sed 's/^0*//') /var/log/messages | grep "Kick off" | wc -l)
+	mapped=$([ $(grep 'conf-file=/etc/dnsmasq.adblock' /etc/dnsmasq.conf | wc -l) -eq 1 ] && echo "Yes" || echo "No")
+	ramt=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+	mem_avail=$(availableMemory) || mem_avail=0
+	ramu=$((ramt - mem_avail))
+	[ -z "$ramu" ] && ramu=0
+	rampu=$(awk -v u="$ramu" -v t="$ramt" 'BEGIN{ if (t>0) printf "%.1f", (u*100)/t; else printf "0.0" }')
+	load_avg=$(cat /proc/loadavg | awk '{print $1" / "$2" / "$3}')
+	dns_owner=$(ps | grep '[d]nsmasq.*async$' | awk 'NR==1 {print $2}')
+	[ -z "$dns_owner" ] && dns_owner="unknown"
+	owner="$dns_owner"
+	[ "$dns_owner" == "root" ] && owner="Restarting"
+	restart_time="N/A"
+	[ -f "$DNS_TIME" ] && restart_time=$(cat "$DNS_TIME")
+	activity="Idle"
+	activity_info=""
+	if [ -f "$pidfile" ]; then
+		if [ -f "$VRFY" ]; then
+			activity="Checking"
+		else
+			activity="Loading"
+			[ -s "$TM" ] && activity_info="$(count_effective "$TM" | number) domains / $(wc -c <"$TM" | number) Bytes"
+		fi
+	fi
+	state="Not loaded"
+	refs="0 Domains"
+	size="0 Bytes"
+	limit="Auto"
+	percent=0
+	date="N/A"
+	blockfile=""
+	if [ -n "$sizeLimit" ] && [ "$sizeLimit" -gt 0 ]; then
+		limit="$(echo $sizeLimit | number) Bytes"
+	fi
+	if [ -s "$UNLOADED" ]; then
+		state="Parked"
+		blockfile="$UNLOADED"
+	elif [ -s "$FINAL" ]; then
+		state="Loaded"
+		blockfile="$FINAL"
+	elif [ -f "$TM" ]; then
+		state="Loading"
+		blockfile="$TM"
+	fi
+	if [ -n "$blockfile" ]; then
+		refs="$(count_effective "$blockfile" | number) Domains"
+		size="$(wc -c <"$blockfile" | number) Bytes"
+		date="$(ls -lah "$blockfile" | awk '{print $8" on "$7" "$6}')"
+		if [ -n "$sizeLimit" ] && [ "$sizeLimit" -gt 0 ]; then
+			percent=$(awk -v bytes="$(wc -c <"$blockfile")" -v limit="$sizeLimit" 'BEGIN {printf "%.0f", int(bytes * 100 / limit)}')
+		fi
+	fi
+	errors=0
+	warnings=0
+	runtime="N/A"
+	reason="N/A"
+	if [ -s "$ADHELPER" ]; then
+		warnings=$(grep '^warnings:' "$ADHELPER" | awk '{print $2}')
+		errors=$(grep '^errors:' "$ADHELPER" | awk '{print $2}')
+		runtime=$(grep '^runtime:' "$ADHELPER" | cut -d: -f2- | sed 's/^ //')
+		reason=$(grep '^reason:' "$ADHELPER" | cut -d: -f2- | sed 's/^ //')
+	fi
+	[ -z "$warnings" ] && warnings=0
+	[ -z "$errors" ] && errors=0
+	[ -z "$runtime" ] && runtime="N/A"
+	[ -z "$reason" ] && reason="N/A"
+	trace="Off"
+	if [ $LOGL -eq 7 ]; then
+		trace=$(last_trace)
+		[ -z "$trace" ] && trace="On"
+	fi
+	hold_text="Off"
+	if [ -s "$CHK_FILE" -a -s "$FINAL" ]; then
+		HOLD_LEFT=$(($hold - ($(date +%s) - $(date -r "$FINAL" +%s)) / 60))
+		if [ "$HOLD_LEFT" -le $hold -a "$HOLD_LEFT" -gt 0 -a $(hashblack | md5file) == $([ -s "$CHK_FILE" ] && { grep 'md5black' "${CHK_FILE}" | grep -Eo ^[a-zA-Z0-9]{32}; } || echo 0) ]; then
+			hold_text="${HOLD_LEFT} min left"
+		fi
+	fi
+	echo "ver=$ver"
+	echo "version=${ver#v}"
+	echo "enabled=$([ $ENABLE -eq 1 ] && echo Enabled || echo Disabled)"
+	echo "dnsmasq=$([ -f "/var/run/dnsmasq.pid" ] && echo Online || echo Offline)"
+	echo "owner=$owner"
+	echo "mapped=$mapped"
+	echo "activity=$activity"
+	echo "activity_info=$activity_info"
+	echo "calls=$calls"
+	echo "restarts=$restarts"
+	echo "restart_time=$restart_time"
+	echo "memory=$(echo $ramu | number) / $(echo $ramt | number) KBytes"
+	echo "memory_percent=$rampu"
+	mem_buffers=$(grep '^Buffers:' /proc/meminfo | awk '{print $2}')
+	mem_cache=$(grep '^Cached:' /proc/meminfo | awk '{print $2}')
+	[ -z "$mem_buffers" ] && mem_buffers=0
+	[ -z "$mem_cache" ] && mem_cache=0
+	echo "memory_buffers=$mem_buffers"
+	echo "memory_cache=$mem_cache"
+	echo "memory_total_kb=$ramt"
+	echo "memory_used_kb=$ramu"
+	echo "load=$load_avg"
+	echo "block_state=$state"
+	echo "block_dest=$DPATH"
+	echo "block_refs=$refs"
+	echo "block_size=$size"
+	echo "block_limit=$limit"
+	echo "block_percent=$percent"
+	echo "block_date=$date"
+	echo "last_warns=$warnings"
+	echo "last_errors=$errors"
+	echo "last_runtime=$runtime"
+	echo "last_reason=$reason"
+	echo "trace=$trace"
+	echo "hold=$hold_text"
+}
+
+case "$1" in
+	'' | start | update | delay)
+		if [ "$ENABLE" = 1 ] && [ "$(NG dhcpd_dmdns)" = 0 ]; then
+			EXIT_REASON="Internal DNS is disabled! Adblock/DNS-filtering is enabled but cannot run. Exiting..."
+			loge "$EXIT_REASON"
+			erroradd
+			cronDel
+			adExit 2
+		fi
+		;;
+esac
+if [ "$1" == "status" ]; then
+	[ ! -z $sizeLimit ] && max=$(echo $sizeLimit | number) || max="Calculated at the next run"
+	echo -e "
+┌────────────────── FreshTomato ────────────────────┐
+│                                                   │
+│                 ${f_light_white}Adblock  ${ver%% *} ${reset}                  │
+│                                                   │
+├───── Dnsmasq ─────────────────────────────────────┤
+Running = $([ -f "/var/run/dnsmasq.pid" ] && echo "yes" || echo "${f_red}no${reset}")
+Owner = $([ $(ps | grep '[d]nsmasq.*async$' | awk '{print $2}') == "root" ] && echo "${f_red}root${reset}" || echo "nobody")
+Restarts today = $(grep -E $(date +%b)" "+$(date +%d | sed 's/^0*//') /var/log/messages | grep -E '.*dnsmasq\[.*exiting' | wc -l)
+Restart time = $([ -f $DNS_TIME ] && cat $DNS_TIME || echo "N/A")
+Mapped adblock = $(grep -q 'conf-file=/etc/dnsmasq.adblock' /etc/dnsmasq.conf && echo "yes" || echo "${f_red}no${reset}")
+├────── Adblock ────────────────────────────────────┤
+Calls today = $(grep -E $(date +%b)" "+$(date +%d | sed 's/^0*//') /var/log/messages | grep "Kick off" | wc -l)
+Activity = $([ -f ${pidfile} ] && { [ -f ${VRFY} ] && echo "${f_light_white}Checking...${reset}" || echo "${f_light_white}Running...${reset}"; } || echo "Idle")
+Last trace = $([ $LOGL -eq 7 ] && last_trace)
+Hold-time = $([ -s $CHK_FILE -a -s $FINAL ] && {
+		HOLD_LEFT=$((${hold} - ($(date +%s) - $(date -r "$FINAL" +%s)) / 60))
+		[ "$HOLD_LEFT" -le ${hold} -a "$HOLD_LEFT" -gt 0 -a $(hashblack | md5file) == $(cat ${CHK_FILE} | grep md5black | grep -Eo ^[a-zA-Z0-9]{32}) ] && echo -e "${f_light_white}On${reset} ~ ${HOLD_LEFT}min left" || echo "off"
+	} || echo "off")
+├──── Blockfile ────────────────────────────────────┤"
+	if [ -s "$FINAL" ]; then
+		echo -e "
+State = Loaded
+Destination = $DPATH
+References = $(count_effective "$FINAL" | number) Domains
+File size = $(wc -c <$FINAL | number) Bytes
+Maximum size = $(echo $max) Bytes
+File date = $(ls -lah $FINAL | awk '{print $8" on "$7" "$6}')
+"
+	elif [ -s "$UNLOADED" ]; then
+		echo -e "
+State = ${f_grey}Parked${reset}
+Destination = $DPATH
+References = $(count_effective "$UNLOADED" | number) Domains
+File size = $(ls -l $UNLOADED | awk '{ print $5}' | number) Bytes
+Maximum size = $max Bytes
+File date = $(ls -lah $UNLOADED | awk '{print $8" on "$7" "$6}')
+"
+	elif [ -f "$TM" ]; then
+		echo -e "
+State = ${f_light_white}Loading...${reset}
+Destination = $DPATH
+References = $(count_effective "$TM" | number) Domains
+File size = $(ls -l $TM | awk '{ print $5}' | number) Bytes
+Maximum size = $max Bytes
+File date = $(ls -lah $TM | awk '{print $8" on "$7" "$6}')
+"
+	fi
+	echo "  └───────────────────────────────────────────────────┘
+"
+	exit
+elif [ "$1" == "status-data" ]; then
+	status_data
+	exit
+elif [ "$1" == "reset" ]; then
+	NU adblock_limit
+	setlimit
+	exit
+elif [ "$1" == "clear" -o "$1" == "clean" ]; then
+	EXIT_REASON="Clearing up all the file relevant to Adblock/DNS-filtering from the filesystem."
+	logn "$EXIT_REASON"
+	adExit 4
+elif [ "$1" == "test" ]; then
+	[ $# -eq 2 -a $(echo $2 | domain | wc -l) -gt 0 ] && {
+		dom=$(echo $2 | domain | head -1)
+		int=$(nslookup $dom 127.0.0.1 2>/dev/null | grep -A999 ^$ | grep Address || echo "${f_grey}Unresolvable")
+		ext=$(nslookup $dom $(NG wan_checker) 2>/dev/null | grep -A999 ^$ | grep Address || echo "${f_grey}Unresolvable")
+		[ "$ext" != "${f_grey}Unresolvable" -a "$int" == "${f_grey}Unresolvable" ] && int=$(echo "${f_red}Blocked")
+		TEST_BLOCK="$OPS/adblock.test.block.$PID"
+		TEST_ALLOW="$OPS/adblock.test.allow.$PID"
+		TEST_TMP="$OPS/adblock.test.tmp.$PID"
+		: >"$TEST_BLOCK"
+		: >"$TEST_ALLOW"
+		suffix="$dom"
+		while [ -n "$suffix" ]; do
+			for candidate in "$suffix" ".$suffix" "*.$suffix"; do
+				[ -s "$FINAL" ] && grep -xF "$candidate" "$FINAL" >>"$TEST_BLOCK" 2>/dev/null || true
+				[ -s "$FINAL_ALLOW" ] && grep -xF "$candidate" "$FINAL_ALLOW" >>"$TEST_ALLOW" 2>/dev/null || true
+			done
+			case "$suffix" in
+				*.*) suffix="${suffix#*.}" ;;
+				*) suffix="" ;;
+			esac
+		done
+		if [ -s "$TEST_BLOCK" ]; then
+			LC_ALL=C sort -u "$TEST_BLOCK" >"$TEST_TMP" && mv -f "$TEST_TMP" "$TEST_BLOCK"
+			block_refs=$(wc -l <"$TEST_BLOCK")
+			blo="${f_red}$(cat "$TEST_BLOCK")"
+		else
+			block_refs=0
+			blo="${f_grey}Not found"
+		fi
+		if [ -s "$TEST_ALLOW" ]; then
+			LC_ALL=C sort -u "$TEST_ALLOW" >"$TEST_TMP" && mv -f "$TEST_TMP" "$TEST_ALLOW"
+			allow_refs=$(wc -l <"$TEST_ALLOW")
+			alo="${f_green}$(cat "$TEST_ALLOW")"
+		else
+			allow_refs=0
+			alo="${f_grey}Not found"
+		fi
+		echo -en "
+─────────────────────────────────── adblock test ──
+── dnsmasq answer ─────────────────────────────────${f_green}
+$int${reset}
+── cloudflare answer ──────────────────────────────${f_light_white}
+$ext${reset}
+── allow-file refs: ${allow_refs} $FINAL_ALLOW
+$alo${reset}
+── block-file refs: ${block_refs} $FINAL
+$blo${reset}
+───────────────────────────────────────────────────
+"
+		rm -f "$TEST_BLOCK" "$TEST_ALLOW" "$TEST_TMP"
+		echo -e "───────────────────────────────── test completed ──
+"
+	} || echo -e "Please provide an indivudual domain to be tested e.g.: ${f_light_white}adblock test example.com${reset}"
+	exit
+elif [ "$1" == "help" ]; then
+	echo -e "
+┌────────────────── FreshTomato ────────────────────┐
+│                                                   │
+│                 ${f_light_white}Adblock  ${ver%% *} ${reset}                  │
+│                                                   │
+├───────────────────────────────────────────────────┤
+│                                                   │
+│       - Supported command line options -          │
+│                                                   │
+│      ${f_light_white}help${reset}  This screen                            │
+│    ${f_light_white}status${reset}  General running info                   │
+│                                                   │
+│     ${f_light_white}start${reset}  Same as no parameter: will load        │
+│      ${f_light_white}stop${reset}  Will unload the script                 │
+│    ${f_light_white}update${reset}  Update lists while script is running   │
+│                                                   │
+│      ${f_light_white}test  example.com${reset} Verify domain resolution   │
+│                                                   │
+│     ${f_light_white}reset${reset}  Resets the maximum filesize            │
+│     ${f_light_white}clear${reset}  Remove any relevant file found         │
+│     ${f_light_white}trace${reset}  Displays the very last trace file      │
+│  ${f_light_white}snapshot${reset}  Stores info into /tmp/debug.adblock    │
+│                                                   │
+│    ${f_light_white}enable${reset}  Enable adblock                         │
+│   ${f_light_white}disable${reset}  Disable adblock                        │
+│                                                   │
+└───────────────────────────────────────────────────┘
+"
+	exit
+elif [ "$1" == "trace" ]; then
+	trace=$(last_trace)
+	[ -n "$trace" ] && {
+		echo $trace
+		read -n1 -p "press c for cat | l for less | m for more | n for nano | v for vi | any other key to quit"$'\n' -s ans
+		if [[ -z $ans ]]; then
+			exit
+		elif [[ $ans == "c" ]]; then
+			cat <$trace
+		elif [[ $ans == "l" ]]; then
+			less <$trace
+		elif [[ $ans == "m" ]]; then
+			more <$trace
+		elif [[ $ans == "n" ]]; then
+			nano $trace
+		elif [[ $ans == "v" ]]; then
+			vi $trace
+		else
+			exit
+		fi
+	}
+	exit
+elif [ "$1" == "stop" ]; then
+	cronDel
+	EXIT_REASON="Stopping Adblock/DNS-filtering..."
+	logn "$EXIT_REASON"
+	adExit 1
+elif [ "$1" == "enable" ]; then
+	logo "️ Enabled Adblock/DNS-filtering..."
+	NS adblock_enable=1
+	NC
+	echo -e "Adblock has been enabled (adblock set adblock_enable=1)"
+	exit
+elif [ "$1" == "disable" ]; then
+	logo "Disabled Adblock/DNS-filtering..."
+	NS adblock_enable=0
+	NC
+	echo -e "Adblock has been disabled (adblock set adblock_enable=0)"
+	exit
+elif [ "$1" == "snapshot" ]; then
+	now=$(date +%s)
+	snapshot="$SNAPSHOT_PREFIX.$now"
+	echo -e "" >$snapshot
+	(
+		echo -e "\n--- ls -l $PREFIX/ "
+		ls -l $PREFIX/
+		echo -e "\n--- ls -lp /etc/dnsmasq*"
+		ls -lp /etc/dnsmasq*
+		echo -e "\n--- ls -lp $OPS/"
+		ls -lp $OPS/
+		echo -e "\n--- cat $CHK_FILE"
+		cat $CHK_FILE
+		echo -e "\n--- Current config/lists"
+		echo -e $(hashblack)
+		echo -e $(hashwhite)
+		echo -e "\n--- ls -lp $OPS/*dnsmasq*"
+		ls -lp $OPS/*dnsmasq*
+		[ $PATH != '/etc' ] && echo -e "\n--- ls -l $DPATH/*"
+		ls -l $DPATH/*
+		echo -e "\n--- ls -l /var/run/ | grep -E '*adblock.pid$|*dnsmasq.pid$'"
+		ls -l /var/run/ | grep -E '.*adblock.pid$|.*dnsmasq.pid$'
+	) >>$snapshot 2>/dev/null
+	echo -e "Debug output saved to file. Use cat $snapshot to view"
+	logo "Snapshot taken and saved in $snapshot"
+	exit
+elif [ "$1" == "list-size" ]; then
+	if [ "$2" = "delete" ] && [ -n "$3" ]; then
+		target="$3"
+		if echo "$target" | grep -Eq '^[a-f0-9]{32}$'; then
+			mn="$target"
+		else
+			mn=$(echo "$target" | md5sum | awk '{print $1}')
+		fi
+		for f in "$D/${mn}.list" "$D/${mn}.header" "$PREFIX/${mn}.list" "$PREFIX/${mn}.header"; do
+			[ -e "$f" ] && : >"$f"
+		done
+		echo ok
+		exit
+	fi
+	if [ -z "$2" ]; then
+		echo "$BLACKLIST" | tr '>' '\n' | while read item; do
+			[ -n "$item" ] || continue
+			enabled=$(echo "$item" | cut -d '<' -f1)
+			url=$(echo "$item" | cut -d '<' -f2 | sed -e 's/_$//' -e 's/^[ 	]*//')
+			[ "$enabled" = "1" ] || continue
+			[ -n "$url" ] || continue
+			mn=$(echo "$url" | md5sum | awk '{print $1}')
+			listfile=""
+			headerfile=""
+			for candidate in "$D/${mn}.list" "$PREFIX/${mn}.list"; do
+				[ -f "$candidate" ] && {
+					listfile="$candidate"
+					break
+				}
+			done
+			for candidate in "$D/${mn}.header" "$PREFIX/${mn}.header"; do
+				[ -f "$candidate" ] && {
+					headerfile="$candidate"
+					break
+				}
+			done
+			sz=$($0 list-size "$url" 2>/dev/null)
+			[ -n "$sz" ] || sz=0
+			lines=0
+			file=""
+			header=""
+			mtime=""
+			if [ -n "$listfile" ]; then
+				lines=$(wc -l <"$listfile")
+				file="$listfile"
+				mtime=$(date -r "$listfile" '+%Y-%m-%d %H:%M' 2>/dev/null)
+			elif [ -n "$headerfile" ]; then
+				file="${headerfile%.header}.list"
+			fi
+			if [ -n "$headerfile" ]; then
+				header=$(awk 'BEGIN{ORS=""} {gsub(/%/, "%25"); gsub(/\t/, "%09"); gsub(/\r/, "%0D"); printf "%s%%0A", $0}' "$headerfile" 2>/dev/null)
+			fi
+			echo "$mn	$sz	$lines	$file	$header	$mtime"
+		done
+		exit
+	fi
+	target="$2"
+	if [ -f "$target" ]; then
+		wc -c <"$target"
+		exit
+	fi
+	if echo "$target" | grep -Eq '^[a-f0-9]{32}$'; then
+		mn="$target"
+	else
+		mn=$(echo "$target" | md5sum | awk '{print $1}')
+	fi
+	if [ -f "$D/${mn}.list" ]; then
+		wc -c <"$D/${mn}.list"
+		exit
+	fi
+	if [ -f "$PREFIX/${mn}.list" ]; then
+		wc -c <"$PREFIX/${mn}.list"
+		exit
+	fi
+	for h in "$D/${mn}.header" "$PREFIX/${mn}.header"; do
+		if [ -s "$h" ]; then
+			cl=$(grep -i 'Content-Length' "$h" | tail -1 | awk '{print $2}' | tr -d '\r')
+			[ -n "$cl" ] && {
+				echo "$cl"
+				exit
+			}
+		fi
+	done
+	if [ -n "$target" ] && command -v wget >/dev/null 2>&1; then
+		tmp="$OPS/adblock.listsize.$PID"
+		yget "$target" -O /dev/null -S --spider 2>"$tmp"
+		cl=$(grep -i 'Content-Length' "$tmp" | tail -1 | awk '{print $2}' | tr -d '\r')
+		[ -n "$cl" ] && {
+			echo "$cl"
+			rm -f "$tmp"
+			exit
+		}
+		rm -f "$tmp"
+	fi
+	echo 0
+	exit
+elif [ "$1" == "update" -o "$1" == "start" -o "$1" == "delay" -o $# -eq 0 ]; then
+	if [ "$ENABLE" = 1 ]; then
+		continueUpdate || adExit 5
+		[ "$1" == "delay" ] && DELAY=1
+		[ $(NG adblock_blacklist | tr ">" "\n" | grep ^1 | wc -l) -gt 0 ] && {
+			[[ $(NP mwan_ckdst) -eq 1 && $(NG mwan_ckdst | tr ',' '\n' | domain | wc -l) -gt 0 ]] && { itarget=$(NG mwan_ckdst | tr ',' '\n' | domain | head -1); } || { itarget="google.com"; }
+			while ! (traceroute -n -m10 -w1 -q1 -z1 "$itarget" >/dev/null 2>&1 && [ $(date +%Y) -gt 2023 ]); do {
+				[ $itest -eq 0 ] && echo "Waiting for Internet connectivity..." | tee /dev/tty | logn
+				itest=$((itest + 1))
+				waitForUpdate || adExit 5
+				pre=$(date +%s)
+			}; done
+			[ $itest -gt 0 ] && echo "...restored Internet connectivity" | tee /dev/tty | logn
+		}
+		continueUpdate || adExit 5
+		[ -s "$FINAL" ] && [ -f "$FINAL_ALLOW" ] && [ -s "$ACTIVE_CONF" ] && {
+			pending=$([ -s ${ADHEAD} ] && { cat ${ADHEAD} | grep -Ev ' 0$' | wc -l; } || echo 1)
+			HOLD_LEFT=$(($hold - ($(date +%s) - $(date -r "$FINAL" +%s)) / 60))
+			[ "$HOLD_LEFT" -lt $hold -a "$HOLD_LEFT" -gt 0 -a $(hashblack | md5file) == $([ -s "$CHK_FILE" ] && { grep 'md5black' "${CHK_FILE}" | grep -Eo ^[a-zA-Z0-9]{32}; } || echo 0) -a $(hashwhite | md5file) == $([ -s "$CHK_FILE" ] && { grep 'md5white' "${CHK_FILE}" | grep -Eo ^[a-zA-Z0-9]{32}; } || echo 0) -a $pending -eq 0 ] && {
+				EXIT_REASON="Configuration unchanged. Skipping update (${HOLD_LEFT} minutes left)."
+				logn "$EXIT_REASON"
+				cronAdd
+				adExit 5
+			}
+		}
+		[ $(cat /proc/sys/vm/overcommit_ratio) -le 90 ] && echo 90 >/proc/sys/vm/overcommit_ratio
+		setlimit || adExit 5
+		days=$((60 * 60 * 24 * 15)) #15 days
+		[ "$DPATH" != '/etc' ] && {
+			el=$(echo "$BLACKLIST" | grep -Ev '^$' | tr " " "_" | tr ">" "\n" | grep ^1 | cut -d "<" -f2 | sed -e 's/_$//' -e 's/^[ \t]*//' | while read line; do echo $line | md5sum | awk '{print $1}'; done)
+			ls -1 "$DPATH" | grep -E '^[0-9a-f]{32}\.(list|header)$' | grep -v "adblock\|$el" | while read line; do
+				[ $(($(date +%s) - $days)) -gt $(date -r "$DPATH/$line" +%s) ] && {
+					rm -f "$DPATH/$line" &>/dev/null
+					logi "Removing unused (and 15+ days old) file $DPATH/$line"
+				}
+			done
+		}
+		if [ "$1" != update ] && [ -s "$UNLOADED" ] && [ -f "$UNLOADED_ALLOW" ]; then
+			continueUpdate || adExit 5
+			build_conf "$TM_CONF" && dnsmasq --test -C "$TM_CONF" >"$DNSMASQ_TEST" 2>&1 || adExit 5
+			mv -f "$UNLOADED" "$FINAL" && mv -f "$UNLOADED_ALLOW" "$FINAL_ALLOW" && mv -f "$TM_CONF" "$CONF_FINAL" || adExit 5
+			if [ "$DPATH" != /etc ]; then
+				activateLink "$FINAL" "$ACTIVE_BLOCK" && activateLink "$FINAL_ALLOW" "$ACTIVE_ALLOW" && activateLink "$CONF_FINAL" "$ACTIVE_CONF" || adExit 5
+			fi
+			logn "Using parked Adblock lists."
+		else
+			download || {
+				rm -f "$FINAL.new" "$FINAL_ALLOW.new" "$CONF_FINAL.new" "$CHK_FILE"
+				adExit 5
+			}
+		fi
+		cronAdd
+	else
+		EXIT_REASON="Adblock/DNS-filtering is disabled! Exiting..."
+		logn "$EXIT_REASON"
+		adExit 3
+	fi
+else
+	echo -e " ${f_light_white}$1${reset} = parameter not understood. Typo?"
+	exit
+fi
+adExit 0

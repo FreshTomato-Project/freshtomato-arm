@@ -31,7 +31,7 @@ OBJS = rc.o init.o interface.o network.o wan.o services.o dhcp.o \
        dnsmasq.o format.o
 
 ifeq ($(TCONFIG_ADBLOCK),y)
-ifeq ($(or $(TCONFIG_BCMARM),$(TCONFIG_MIPSR2)),y)
+ifneq ($(filter y,$(TCONFIG_BCMARM) $(TCONFIG_MIPSR2)),)
  OBJS += adblock-tool.o
 endif
 endif
@@ -137,6 +137,13 @@ ifeq ($(TCONFIG_BCMARM),y)
 endif
 
 all: rc
+
+ifneq ($(filter adblock-tool.o,$(OBJS)),)
+adblock-tool.o: $(TOP)/.config
+ifeq ($(TCONFIG_ADBLOCK3),y)
+adblock-tool.o: CFLAGS += -DTCONFIG_ADBLOCK3
+endif
+endif
 
 %.o: %.c
 	@echo " [rc] CC $@"

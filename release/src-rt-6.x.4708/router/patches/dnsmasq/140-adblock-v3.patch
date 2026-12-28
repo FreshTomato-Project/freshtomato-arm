@@ -1,0 +1,600 @@
+diff --git dnsmasq/Makefile dnsmasq/Makefile
+index c6fc2f8..dd74996 100644
+--- dnsmasq/Makefile
++++ dnsmasq/Makefile
+@@ -83,6 +83,10 @@ objs = cache.o rfc1035.o util.o option.o forward.o network.o \
+        poll.o rrfilter.o edns0.o arp.o crypto.o dump.o ubus.o \
+        metrics.o domain-match.o nftset.o landlock.o
+ 
++ifneq ($(filter -DTCONFIG_ADBLOCK3,$(COPTS)),)
++objs += blockfile.o
++endif
++
+ hdrs = dnsmasq.h config.h dhcp-protocol.h dhcp6-protocol.h \
+        dns-protocol.h radv-protocol.h ip6addr.h metrics.h
+ 
+diff --git dnsmasq/src/blockfile.c dnsmasq/src/blockfile.c
+new file mode 100644
+index 0000000..80c9ce6
+--- /dev/null
++++ dnsmasq/src/blockfile.c
+@@ -0,0 +1,419 @@
++/* FreshTomato Adblock v3. Files are immutable while mapped.
++ * Publish by rename, never by rewriting the active inode. */
++#include "dnsmasq.h"
++#include <sys/mman.h>
++
++/* Sorted rules form three contiguous ranges: "*.", ".", plain. */
++#define BF_STAR  0
++#define BF_DOT   1
++#define BF_PLAIN 2
++
++/* Compare two bounded ASCII keys in the same order used for validation. */
++static int bf_cmp(const char *a, size_t alen, const char *b, size_t blen)
++{
++  size_t i;
++  unsigned char x, y;
++
++  for (i = 0; i < alen && i < blen; i++)
++    {
++      x = a[i];
++      y = b[i];
++      if (x >= 'A' && x <= 'Z')
++        x += 'a' - 'A';
++      if (y >= 'A' && y <= 'Z')
++        y += 'a' - 'A';
++      if (x != y)
++        return (int)x - (int)y;
++    }
++  return (alen > blen) - (alen < blen);
++}
++
++/* Find a key in a validated mapping. Both bounds stay on line boundaries. */
++static int bf_find(struct blockfile *bf, int kind, const char *key, size_t len)
++{
++  const char *d = bf->mmap_data;
++  size_t lo = kind ? bf->bounds[kind - 1] : 0;
++  size_t hi = bf->bounds[kind], start, end, next;
++  int cmp;
++
++  while (lo < hi)
++    {
++      start = lo + (hi - lo) / 2;
++      while (start > lo && d[start - 1] != '\n')
++        start--;
++      end = start;
++      while (end < hi && d[end] != '\n')
++        end++;
++      next = end < hi ? end + 1 : end;
++      if (end > start && d[end - 1] == '\r')
++        end--;
++      cmp = bf_cmp(key, len, d + start, end - start);
++      if (!cmp)
++        return 1;
++      if (cmp < 0)
++        hi = start;
++      else
++        lo = next;
++    }
++  return 0;
++}
++
++/* For name return the winning block or NULL. Longest base wins, then allow,
++ * then the last configured block. Plain exceptions are exact only. */
++static struct blockfile *bf_lookup(const char *name)
++{
++  char key[255];
++  const char *p = name, *end = name + strlen(name);
++  struct blockfile *bf, *winner;
++  size_t n;
++  int child;
++
++  do
++    {
++      n = end - p;
++      child = p != name;
++      winner = NULL;
++      if (n && n <= 253)
++        {
++          key[0] = '*';
++          key[1] = '.';
++          memcpy(key + 2, p, n);
++          for (bf = daemon->block_files; bf; bf = bf->next)
++            {
++              if (winner && !bf->is_allow)
++                continue;
++              if (((!child || !bf->is_allow) && bf_find(bf, BF_PLAIN, p, n)) ||
++                  bf_find(bf, BF_DOT, key + 1, n + 1) ||
++                  (child && bf_find(bf, BF_STAR, key, n + 2)))
++                {
++                  if (bf->is_allow)
++                    return NULL;
++                  winner = bf;
++                }
++            }
++          if (winner)
++            return winner;
++        }
++      p = strchr(p, '.');
++    }
++  while (p && ++p < end);
++  return NULL;
++}
++
++/* Parse path[#IP|#NX][,log] or v3 path[#IP|#NX],lazy,log.
++ * Accept the lazy field for compatibility. Validation always runs at reload.
++ * Return zero on malformed configuration or allocation failure. */
++int blockfile_add_config(const char *arg, int is_allow)
++{
++  struct blockfile *bf;
++  char *reply, *flags;
++
++  if (!arg || !*arg || !(bf = whine_malloc(sizeof(*bf))))
++    return 0;
++  memset(bf, 0, sizeof(*bf));
++  bf->is_allow = is_allow;
++  if (!(bf->path = whine_malloc(strlen(arg) + 1)))
++    goto bad;
++  memcpy(bf->path, arg, strlen(arg) + 1);
++
++  if ((flags = strchr(bf->path, ',')))
++    {
++      *flags++ = 0;
++      if (is_allow || (*flags != '0' && *flags != '1'))
++        goto bad;
++      if (flags[1] == ',')
++        flags += 2;
++      if ((*flags != '0' && *flags != '1') || flags[1])
++        goto bad;
++      bf->do_log = *flags == '1';
++    }
++  if ((reply = strchr(bf->path, '#')))
++    {
++      *reply++ = 0;
++      if (is_allow)
++        goto bad;
++      if (inet_pton(AF_INET, reply, &bf->addr.addr4) == 1)
++        bf->has_addr = 1;
++#ifndef NO_IPV6
++      else if (inet_pton(AF_INET6, reply, &bf->addr.addr6) == 1)
++        bf->has_addr = bf->is_v6 = 1;
++#endif
++      else if (strcasecmp(reply, "NX") != 0)
++        goto bad;
++    }
++  if (!*bf->path)
++    goto bad;
++  bf->next = daemon->block_files;
++  daemon->block_files = bf;
++  return 1;
++
++bad:
++  free(bf->path);
++  free(bf);
++  return 0;
++}
++
++/* Accept only the explicit empty markers emitted by the v3 script. */
++static int bf_marker(const char *d, size_t size, int allow)
++{
++  const char *a = allow ? "# adblock allow file\n" : "# adblock block file\n";
++  const char *b = allow ? "# adblock unloaded allow file\n" : "# adblock unloaded block file\n";
++
++  return (size == strlen(a) && !memcmp(d, a, size)) ||
++         (size == strlen(b) && !memcmp(d, b, size));
++}
++
++/* Validate the complete file before activating its mapping.
++ * The binary search compares domains case-insensitively, then by length.
++ * Compare complete rules, including prefixes, in strictly increasing order.
++ * Keep validation streaming over the mapping: no per-domain allocations. */
++static int bf_validate(const char *d, size_t sz, long *entries, size_t *bounds)
++{
++  size_t pos = 0, prev = 0, prevlen = 0;
++  long count = 0;
++
++  while (pos < sz)
++    {
++      size_t start = pos, len, i, label_len = 0, prefix = 0;
++
++      while (pos < sz && d[pos] != '\n' && d[pos] != '\r')
++        pos++;
++      len = pos - start;
++
++      /* CRLF is accepted; isolated CR and empty lines are not. */
++      if (pos < sz && d[pos] == '\r')
++        {
++          if (pos + 1 >= sz || d[pos + 1] != '\n')
++            return 0;
++          pos += 2;
++        }
++      else if (pos < sz)
++        pos++;
++
++      if (len && d[start] == '.')
++        prefix = 1;
++      else if (len >= 2 && d[start] == '*' && d[start + 1] == '.')
++        prefix = 2;
++      bounds[prefix == 2 ? BF_STAR : prefix ? BF_DOT : BF_PLAIN] = pos;
++      if (len <= prefix || len - prefix > 253)
++        return 0;
++
++      for (i = prefix; i < len; i++)
++        {
++          unsigned char c = (unsigned char)d[start + i];
++          if (c == '.')
++            {
++              if (label_len == 0 || label_len > 63 ||
++                  d[start + i - 1] == '-')
++                return 0;
++              label_len = 0;
++            }
++          else
++            {
++              if (!((c >= 'a' && c <= 'z') ||
++                    (c >= 'A' && c <= 'Z') ||
++                    (c >= '0' && c <= '9') ||
++                    c == '-' || c == '_'))
++                return 0;
++              if (label_len == 0 && c == '-')
++                return 0;
++              label_len++;
++            }
++        }
++      if (label_len == 0 || label_len > 63 ||
++          d[start + len - 1] == '-')
++        return 0;
++
++      if (count && bf_cmp(d + prev, prevlen, d + start, len) >= 0)
++        return 0;
++      prev = start;
++      prevlen = len;
++      count++;
++    }
++
++  if (!bounds[BF_DOT])
++    bounds[BF_DOT] = bounds[BF_STAR];
++  if (!bounds[BF_PLAIN])
++    bounds[BF_PLAIN] = bounds[BF_DOT];
++  *entries = count;
++  return count != 0;
++}
++
++/* ---------------------------------------------------------------------------
++ * (Re)load all block-file / allow-file entries.
++ * No arguments or return value. Stage all files before switching maps.
++ * A failed candidate aborts the entire reload, preserving the previous set.
++ * ---------------------------------------------------------------------------
++ */
++struct bf_candidate {
++  struct bf_candidate *next;
++  struct blockfile *bf;
++  void *data;
++  size_t size;
++  long entries;
++  size_t bounds[3];
++};
++
++void blockfile_load(void)
++{
++  struct blockfile *bf;
++  struct bf_candidate *pending = NULL, *candidate, *next;
++  int failed = 0;
++
++  for (bf = daemon->block_files; bf; bf = bf->next)
++    {
++      struct stat st;
++      int fd;
++      void *data = NULL;
++      size_t bounds[3] = { 0, 0, 0 };
++      long entries = 0;
++
++      if ((fd = open(bf->path, O_RDONLY | O_NONBLOCK)) < 0)
++        {
++          my_syslog(LOG_WARNING, "%s: cannot open %s: %s",
++                    bf->is_allow ? "allow-file" : "block-file", bf->path, strerror(errno));
++          failed = 1;
++          break;
++        }
++
++      if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size < 0 || (!st.st_size && !bf->is_allow))
++        {
++          my_syslog(LOG_WARNING, "%s: %s is empty or not a regular file",
++                    bf->is_allow ? "allow-file" : "block-file", bf->path);
++          close(fd);
++          failed = 1;
++          break;
++        }
++
++      if ((off_t)(size_t)st.st_size != st.st_size)
++        {
++          my_syslog(LOG_WARNING,
++                    "%s: %s is too large to map on this architecture",
++                    bf->is_allow ? "allow-file" : "block-file", bf->path);
++          close(fd);
++          failed = 1;
++          break;
++        }
++
++      /* mmap maps the inode opened by fd. Producers must use rename(),
++       * never truncate or overwrite an active mapping in place. */
++      if (st.st_size)
++        {
++          data = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
++          if (data == MAP_FAILED)
++            {
++              my_syslog(LOG_WARNING, "%s: mmap %s: %s", bf->is_allow ? "allow-file" : "block-file", bf->path, strerror(errno));
++              close(fd);
++              failed = 1;
++              break;
++            }
++          if (!bf_marker(data, (size_t)st.st_size, bf->is_allow) &&
++              !bf_validate(data, (size_t)st.st_size, &entries, bounds))
++            {
++              my_syslog(LOG_WARNING, "%s: invalid or unsorted rules in %s", bf->is_allow ? "allow-file" : "block-file", bf->path);
++              munmap(data, (size_t)st.st_size);
++              close(fd);
++              failed = 1;
++              break;
++            }
++        }
++      close(fd);
++
++      candidate = malloc(sizeof(*candidate));
++      if (!candidate)
++        {
++          my_syslog(LOG_WARNING,
++                    "%s: cannot stage mapping for %s: out of memory",
++                    bf->is_allow ? "allow-file" : "block-file", bf->path);
++          if (data)
++            munmap(data, (size_t)st.st_size);
++          failed = 1;
++          break;
++        }
++
++      candidate->bf = bf;
++      candidate->data = data;
++      candidate->size = (size_t)st.st_size;
++      candidate->entries = entries;
++      memcpy(candidate->bounds, bounds, sizeof(bounds));
++      candidate->next = pending;
++      pending = candidate;
++    }
++
++  if (failed)
++    my_syslog(LOG_WARNING,
++              "block-file: reload aborted; keeping previous block and allow lists");
++
++  /* Commit only if every candidate validated.
++   * dnsmasq processes reloads and DNS queries on its event loop. */
++  for (candidate = pending; candidate; candidate = next)
++    {
++      next = candidate->next;
++
++      if (failed)
++        {
++          if (candidate->data)
++            munmap(candidate->data, candidate->size);
++        }
++      else
++        {
++          void *old_data = candidate->bf->mmap_data;
++          size_t old_size = candidate->bf->mmap_size;
++          candidate->bf->mmap_data = candidate->data;
++          candidate->bf->mmap_size = candidate->size;
++          memcpy(candidate->bf->bounds, candidate->bounds, sizeof(candidate->bounds));
++
++          if (old_data)
++            munmap(old_data, old_size);
++
++          my_syslog(LOG_INFO, "read %s - %ld rules, %lu bytes",
++                    candidate->bf->path, candidate->entries, (unsigned long)candidate->size);
++        }
++      free(candidate);
++    }
++}
++
++/* Answer one parsed IN question. Return zero to continue normal resolution. */
++size_t blockfile_answer(struct dns_header *header, char *limit, size_t qlen,
++                        char *name, unsigned short qclass, unsigned short qtype)
++{
++  struct blockfile *bf;
++  unsigned char *ansp;
++  unsigned int flags;
++  int trunc = 0;
++  const unsigned char *p;
++
++  if (!daemon->block_files || qclass != C_IN || !(bf = bf_lookup(name)) ||
++      !(ansp = skip_questions(header, qlen)))
++    return 0;
++
++  if (!bf->has_addr)
++    flags = F_NXDOMAIN;
++  else if (qtype == (bf->is_v6 ? T_AAAA : T_A))
++    flags = bf->is_v6 ? F_IPV6 : F_IPV4;
++  else
++    flags = F_NOERR;
++
++  setup_reply(header, flags, EDE_UNSET);
++  if (flags == F_IPV4 || flags == F_IPV6)
++    {
++      if (add_resource_record(header, limit, &trunc, sizeof(*header), &ansp,
++                              daemon->local_ttl, NULL, qtype, C_IN,
++                              bf->is_v6 ? "6" : "4", (char *)&bf->addr))
++        header->ancount = htons(1);
++      else
++        header->hb3 |= HB3_TC;
++    }
++  else
++    flags = F_NEG | (flags == F_NXDOMAIN ? F_NXDOMAIN : 0);
++
++  if (bf->do_log)
++    {
++      for (p = (const unsigned char *)name; *p && *p >= 32 && *p < 127; p++)
++        ;
++      my_syslog(LOG_INFO, "block-file %s: blocked %s type %u", bf->path,
++                *p ? "<unprintable>" : name, (unsigned int)qtype);
++    }
++  log_query(F_FORWARD | F_CONFIG | flags, name, &bf->addr, NULL, qtype);
++  return (size_t)(ansp - (unsigned char *)header);
++}
+diff --git dnsmasq/src/dnsmasq.c dnsmasq/src/dnsmasq.c
+index eb2c8b3..43b9ee4 100644
+--- dnsmasq/src/dnsmasq.c
++++ dnsmasq/src/dnsmasq.c
+@@ -1649,6 +1649,10 @@ static void async_event(int pipe, time_t now)
+ 	
+       case EVENT_INIT:
+ 	clear_cache_and_reload(now);
++#ifdef TCONFIG_ADBLOCK3
++	if (daemon->port != 0 && daemon->block_files)
++		blockfile_load();
++#endif
+ 	
+ 	if (daemon->port != 0)
+ 	  {
+diff --git dnsmasq/src/dnsmasq.h dnsmasq/src/dnsmasq.h
+index d6619ad..04738b9 100644
+--- dnsmasq/src/dnsmasq.h
++++ dnsmasq/src/dnsmasq.h
+@@ -745,6 +745,21 @@ struct hostsfile {
+   unsigned int index; /* matches to cache entries for logging */
+ };
+ 
++#ifdef TCONFIG_ADBLOCK3
++struct blockfile {
++	struct blockfile *next;
++	char            *path;
++	char            *mmap_data;
++	size_t           mmap_size;
++	union all_addr   addr;
++	int              is_allow;
++	int              has_addr;
++	int              is_v6;
++	int              do_log;
++	size_t           bounds[3];
++};
++
++#endif
+ struct dyndir {
+   struct dyndir *next;
+   struct hostsfile *files;
+@@ -1236,6 +1251,9 @@ extern struct daemon {
+   u8 umbrella_device[8];
+   int host_index;
+   struct hostsfile *addn_hosts;
++#ifdef TCONFIG_ADBLOCK3
++	struct blockfile *block_files;
++#endif
+   struct dhcp_context *dhcp, *dhcp6;
+   struct ra_interface *ra_interfaces;
+   struct dhcp_config *dhcp_conf;
+@@ -2005,6 +2023,12 @@ void dump_packet_icmp(int mask, void *packet, size_t len, union mysockaddr *src,
+ 		      union mysockaddr *dst);
+ #endif
+ 
++#ifdef TCONFIG_ADBLOCK3
++int blockfile_add_config(const char *arg, int is_allow);
++void blockfile_load(void);
++size_t blockfile_answer(struct dns_header *header, char *limit, size_t qlen, char *name, unsigned short qclass, unsigned short qtype);
++
++#endif
+ /* domain-match.c */
+ void build_server_array(void);
+ int lookup_domain(char *qdomain, int flags, int *lowout, int *highout);
+diff --git dnsmasq/src/landlock.c dnsmasq/src/landlock.c
+index f5817ef..622ccc7 100644
+--- dnsmasq/src/landlock.c
++++ dnsmasq/src/landlock.c
+@@ -211,10 +211,17 @@ int landlock_sandbox(void)
+   if (daemon->port != 0)
+     {
+       struct resolvc *res;
++#ifdef TCONFIG_ADBLOCK3
++	struct blockfile *bf;
++#endif
+ 
+       if (!option_bool(OPT_NO_HOSTS))
+ 	allow_read(HOSTSFILE);
+       allow_read_list(daemon->addn_hosts);
++#ifdef TCONFIG_ADBLOCK3
++	for (bf = daemon->block_files; bf; bf = bf->next)
++		allow_read(bf->path);
++#endif
+ 
+       for (res = daemon->resolv_files; res; res = res->next)
+ 	allow_read(res->name);
+diff --git dnsmasq/src/option.c dnsmasq/src/option.c
+index 5d7461c..bb321d4 100644
+--- dnsmasq/src/option.c
++++ dnsmasq/src/option.c
+@@ -202,6 +202,10 @@ struct myoption {
+ #define LOPT_SPLIT_RELAY   390
+ #define LOPT_LOG_MALLOC    391
+ #define LOPT_SANDBOX       392
++#ifdef TCONFIG_ADBLOCK3
++#define LOPT_BLOCKFILE     393
++#define LOPT_ALLOWFILE     394
++#endif
+ 
+ #ifdef HAVE_GETOPT_LONG
+ static const struct option opts[] =  
+@@ -405,6 +409,10 @@ static const struct myoption opts[] =
+     { "leasequery", 2, 0, LOPT_LEASEQUERY },
+     { "log-malloc", 0, 0, LOPT_LOG_MALLOC },
+     { "sandbox", 0, 0, LOPT_SANDBOX },
++#ifdef TCONFIG_ADBLOCK3
++	{ "block-file", 1, 0, LOPT_BLOCKFILE },
++	{ "allow-file", 1, 0, LOPT_ALLOWFILE },
++#endif
+     { NULL, 0, 0, 0 }
+   };
+ 
+@@ -615,6 +623,10 @@ static struct {
+   { LOPT_MAX_PROCS, ARG_ONE, "<integer>", gettext_noop("Maximum number of concurrent tcp connections."), NULL },
+   { LOPT_LOG_MALLOC, OPT_LOG_MALLOC, NULL, gettext_noop("Log memory allocation for debugging."), NULL },
+   { LOPT_SANDBOX, OPT_SANDBOX, NULL, gettext_noop("Restrict file access of the running daemon with Landlock."), NULL },
++#ifdef TCONFIG_ADBLOCK3
++	{ LOPT_BLOCKFILE, ARG_DUP, "<path>[#<reply>][,[<lazy>,]<log>]", gettext_noop("Block domains in a sorted file."), NULL },
++	{ LOPT_ALLOWFILE, ARG_DUP, "<path>", gettext_noop("Allow exceptions in a sorted file."), NULL },
++#endif
+   { 0, 0, NULL, NULL, NULL }
+ }; 
+ 
+@@ -2475,6 +2487,16 @@ static int one_opt(int option, char *arg, char *errstr, char *gen_err, int comma
+ 	
+ 	break;
+       }
++#ifdef TCONFIG_ADBLOCK3
++
++	case LOPT_BLOCKFILE:
++	case LOPT_ALLOWFILE:
++		if (arg)
++			unhide_metas(arg);
++		if (!blockfile_add_config(arg, option == LOPT_ALLOWFILE))
++			ret_err(_("bad block/allow-file syntax"));
++		break;
++#endif
+ 
+     case LOPT_DHCP_INOTIFY:  /* --dhcp-hostsdir */
+     case LOPT_DHOPT_INOTIFY: /* --dhcp-optsdir */
+diff --git dnsmasq/src/rfc1035.c dnsmasq/src/rfc1035.c
+index 7ecaf79..54585c6 100644
+--- dnsmasq/src/rfc1035.c
++++ dnsmasq/src/rfc1035.c
+@@ -1688,6 +1688,15 @@ size_t answer_request(struct dns_header *header, char *limit, size_t qlen,
+   
+   GETSHORT(qtype, p); 
+   GETSHORT(qclass, p);
++#ifdef TCONFIG_ADBLOCK3
++
++	if (daemon->block_files && qclass == C_IN) {
++		len = blockfile_answer(header, limit, qlen, name, (unsigned short)qclass, (unsigned short)qtype);
++
++		if (len)
++			return len;
++	}
++#endif
+   
+   ans = 0; /* have we answered this question */
+   

@@ -398,6 +398,7 @@ feature. Each optional choice permits at most one member.
 | `TCONFIG_TINC` | n | Tinc mesh VPN | — |
 | `TCONFIG_HTTPS` | y | HTTPS management | — |
 | `TCONFIG_ADBLOCK` | y | Ad blocking | `HTTPS` |
+| `TCONFIG_ADBLOCK3` | n | Install Adblock v3, enable rc list processing and dnsmasq block/allow files | `ADBLOCK` and (`BCMARM` or `MIPSR2`) |
 | `TCONFIG_DNSSEC` | n | DNSSEC validation | — |
 | `TCONFIG_OPENSSL35` | n | OpenSSL 3.5 provider | TLS choice |
 | `TCONFIG_OPENSSL30` | n | OpenSSL 3.0 provider | TLS choice |
@@ -505,6 +506,16 @@ feature. Each optional choice permits at most one member.
   another family. EA6500V1 also requires `MIPS32=r2`, `NVRAM_64K=y`,
   `NAND=y`, `NVRAM_SIZE=0` and `ASUS_TRX=0`. The two NVRAM inputs
   have different roles. Preserve both checks.
+
+### Adblock backend
+
+- The optional image variable `ADBLOCK3=y` requests `TCONFIG_ADBLOCK3`
+  through RouterOptions. No image enables it by default. Kconfig requires
+  Adblock and either ARM or MIPS R2. Disabling HTTPS or Adblock disables v3.
+- With Adblock enabled, MIPS R1 keeps v1. ARM and MIPS R2 use v2 unless
+  v3 is selected. The rc applet keeps its v2 commands in both builds.
+  Only v3 builds include native extraction, pruning, sorting and the
+  dnsmasq block-file and allow-file implementation.
 
 ### Numeric limits
 

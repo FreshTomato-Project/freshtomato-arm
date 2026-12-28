@@ -226,6 +226,11 @@ config TCONFIG_ADBLOCK
 	depends on TCONFIG_HTTPS
 	default y
 
+config TCONFIG_ADBLOCK3
+	bool "Adblock v3"
+	depends on TCONFIG_ADBLOCK && (TCONFIG_BCMARM || TCONFIG_MIPSR2)
+	default n
+
 config TCONFIG_DNSSEC
 	bool "DNSSEC"
 	default n

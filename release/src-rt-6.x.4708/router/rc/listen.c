@@ -27,6 +27,7 @@
 #include "rc.h"
 
 #include <sys/ioctl.h>
+#include <sys/file.h>
 #include <arpa/inet.h>
 /* for PF_PACKET */
 #include <features.h>
@@ -322,16 +323,48 @@ EXIT:
 	return ret;
 }
 
+/* Publish the PID at path. Return the per-WAN lock fd on success or -1 on failure. */
+static int listen_claim_pid(const char *path)
+{
+	char lockpath[80];
+	int fd, failed, n;
+	FILE *fp;
+
+	/* Keep the lock inode stable across PID file removal and restarts. */
+	n = snprintf(lockpath, sizeof(lockpath), "%s.lock", path);
+	if (n < 0 || (size_t)n >= sizeof(lockpath))
+		return -1;
+	fd = open(lockpath, O_CREAT | O_RDWR, 0600);
+	if (fd < 0)
+		return -1;
+	if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 || flock(fd, LOCK_EX | LOCK_NB) < 0) {
+		close(fd);
+		return -1;
+	}
+
+	if (!(fp = fopen(path, "w"))) {
+		close(fd);
+		return -1;
+	}
+	failed = fprintf(fp, "%ld", (long)getpid()) < 0;
+	if (fclose(fp) != 0 || failed) {
+		unlink(path);
+		close(fd);
+		return -1;
+	}
+
+	return fd;
+}
+
 int listen_main(int argc, char *argv[])
 {
 	char *interface;
 	char pid_file[64];
 	char prefix[] = "wanXX";
-	FILE *fp;
-	pid_t  pid;
-	pid_t rpid;
+	pid_t pid;
+	int lockfd;
 
-	if (argc < 2)
+	if (argc < 3)
 		usage_exit(argv[0], "<interface> <wanN>");
 
 	interface = argv[1];
@@ -340,34 +373,15 @@ int listen_main(int argc, char *argv[])
 	printf("Starting listen on %s ...", interface);
 
 	pid = fork();
-
-	if (pid != 0)	/* foreground process */
+	if (pid < 0)
+		return EXIT_FAILURE;
+	if (pid > 0)
 		return 0;
 
-	if (pid == 0) {	/* forked process */
-		snprintf(pid_file, sizeof(pid_file), "/var/run/listen-%s.pid", prefix);
-
-		/* read / write pid */
-		if (access(pid_file, F_OK) != -1) {	/* pid file exists */
-			fp = fopen(pid_file, "r");
-			fscanf(fp, "%d", &rpid);
-			fclose(fp);
-			if (kill(rpid, 0) == 0)		/* process running */
-				return EXIT_FAILURE;
-			else {	/* no process */
-				if ((fp = fopen(pid_file, "w")) != NULL) {
-					fprintf(fp, "%d", getpid());	/* write new one */
-					fclose(fp);
-				}
-			}
-		}
-		else if ((fp = fopen(pid_file, "w")) != NULL) {	/* file doesn't exist */
-			fprintf(fp, "%d", getpid());
-			fclose(fp);
-		}
-		else
-			return EXIT_FAILURE;
-	}
+	snprintf(pid_file, sizeof(pid_file), "/var/run/listen-%s.pid", prefix);
+	lockfd = listen_claim_pid(pid_file);
+	if (lockfd < 0)
+		return EXIT_FAILURE;
 
 	while (1) {
 		switch (listen_interface(interface, get_wanx_proto(prefix), prefix)) {
@@ -375,25 +389,27 @@ int listen_main(int argc, char *argv[])
 				logmsg(LOG_DEBUG, "*** %s: LAN to %s packet received", __FUNCTION__, prefix);
 				force_to_dial(prefix);
 				if (check_wanup(prefix))
-					return 0;
+					goto done;
 				/* Connect fail, we want to re-connect session */
 				sleep(3);
 				break;
 			case L_UPGRADE:
 				logmsg(LOG_DEBUG, "*** %s: upgrade: nothing to do ...", __FUNCTION__);
-				unlink(pid_file);
-				return 0;
+				goto done;
 			case L_ESTABLISHED:
 				logmsg(LOG_DEBUG, "*** %s: the link had been established", __FUNCTION__);
-				unlink(pid_file);
-				return 0;
+				goto done;
 			case L_ERROR:
 				logmsg(LOG_DEBUG, "*** %s: ERROR", __FUNCTION__);
-				unlink(pid_file);
-				return 0;
+				goto done;
 //			case L_FAIL:
 //				logmsg(LOG_DEBUG, "*** %s: FAIL", __FUNCTION__);
 //				break;
 		}
 	}
+
+done:
+	unlink(pid_file);
+	close(lockfd);
+	return 0;
 }

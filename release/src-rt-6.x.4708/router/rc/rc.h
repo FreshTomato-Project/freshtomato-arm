@@ -140,6 +140,7 @@ extern void chains_log_detection(void);
 extern void fix_chain_in_drop(void);
 extern int env2nv(char *env, char *nv);
 extern int serialize_restart(char *service, int start);
+extern int close_rc_script(FILE *fp, mode_t mode);
 extern void run_del_firewall_script(const char *infile, char *outfile);
 #if defined(TCONFIG_OPENVPN) || defined(TCONFIG_WIREGUARD)
 #ifdef TCONFIG_IPV6

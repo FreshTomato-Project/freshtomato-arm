@@ -245,8 +245,11 @@ static void ovpn_setup_watchdog(ovpn_type_t type, const int unit)
 			            instanceType, unit,
 			            instanceType, unit,
 			            instanceType, unit);
-			fclose(fp);
-			chmod(buffer, (S_IRUSR | S_IWUSR | S_IXUSR));
+			if (close_rc_script(fp, 0700) != 0) {
+				logmsg(LOG_ERR, "failed to finish %s", buffer);
+				unlink(buffer);
+				return;
+			}
 
 			snprintf(taskname, BUF_SIZE_32,"CheckVPN%s%d", instanceType, unit);
 			snprintf(buffer2, BUF_SIZE_64, "*/%d * * * * %s", nvi, buffer);
@@ -986,7 +989,14 @@ void start_ovpn_server(int unit)
 								stop_ovpn_server(unit);
 								return;
 							}
-							chmod(chp, (S_IRUSR | S_IWUSR));
+							if (fchmod(fileno(ccd), 0600) != 0) {
+								logmsg(LOG_ERR, "failed to set CCD permissions: %s", strerror(errno));
+								fclose(ccd);
+								free(ccd_val);
+								fclose(fp);
+								stop_ovpn_server(unit);
+								return;
+							}
 						}
 
 						nvi -= strlen(chp) + 1;

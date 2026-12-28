@@ -10,6 +10,7 @@
 
 
 #include "rc.h"
+#include <sys/stat.h>
 
 #if defined(TCONFIG_OPENVPN) || defined(TCONFIG_WIREGUARD)
  #include <netdb.h>
@@ -219,6 +220,18 @@ int serialize_restart(char *service, int start)
 	return 0;
 }
 
+/* Flush and close script fp with the requested mode. Return 0 on success or -1 on failure. */
+int close_rc_script(FILE *fp, mode_t mode)
+{
+	int failed;
+
+	failed = ferror(fp) || fflush(fp) != 0 || fchmod(fileno(fp), mode) != 0;
+	if (fclose(fp) != 0)
+		failed = 1;
+
+	return failed ? -1 : 0;
+}
+
 /* replace -A, -I and -N in the FW script with -D and execute it */
 void run_del_firewall_script(const char *infile, char *outfile)
 {
@@ -246,10 +259,18 @@ void run_del_firewall_script(const char *infile, char *outfile)
 		}
 		fputs(line, ofp);
 	}
+	if (ferror(ifp)) {
+		fclose(ifp);
+		fclose(ofp);
+		unlink(outfile);
+		return;
+	}
 	fclose(ifp);
-	fclose(ofp);
-
-	chmod(outfile, (S_IRUSR | S_IWUSR | S_IXUSR));
+	if (close_rc_script(ofp, 0700) != 0) {
+		logmsg(LOG_ERR, "failed to finish %s", outfile);
+		unlink(outfile);
+		return;
+	}
 
 	if (eval(outfile))
 		logmsg(LOG_DEBUG, "*** %s: unable to remove iptable rules, file: %s!", __FUNCTION__, infile);

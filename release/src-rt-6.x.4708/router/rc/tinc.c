@@ -132,8 +132,10 @@ static int write_tinc_hook(const char *path, const char *body)
 		return 0;
 
 	fprintf(fp, "#!/bin/sh\n%s\n", body);
-	fclose(fp);
-	chmod(path, 0744);
+	if (close_rc_script(fp, 0744) != 0) {
+		unlink(path);
+		return 0;
+	}
 
 	return 1;
 }

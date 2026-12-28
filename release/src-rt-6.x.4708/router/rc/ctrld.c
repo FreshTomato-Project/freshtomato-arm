@@ -72,21 +72,24 @@ static const char *valid_choice(const char *s, const char *a, const char *b, con
  */
 static int ctrld_prepare_private_dir(const char *path)
 {
-	struct stat st;
+	int fd, saved_errno;
 
-	if (lstat(path, &st) != 0) {
-		if (errno != ENOENT || mkdir(path, 0700) != 0)
-			return -1;
-	}
-	else if (!S_ISDIR(st.st_mode)) {
-		errno = ENOTDIR;
-		return -1;
-	}
-	/* Root owns the directory while staging files, preventing symlink races */
-	if (chown(path, 0, 0) != 0 || chmod(path, 0700) != 0)
+	if (mkdir(path, 0700) != 0 && errno != EEXIST)
 		return -1;
 
-	return 0;
+	/* Pin the directory while restoring root ownership and private mode. */
+	fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+	if (fd < 0)
+		return -1;
+
+	if (fchown(fd, 0, 0) != 0 || fchmod(fd, 0700) != 0) {
+		saved_errno = errno;
+		close(fd);
+		errno = saved_errno;
+		return -1;
+	}
+
+	return close(fd);
 }
 
 static int ctrld_prepare_file_log(uid_t uid, gid_t gid)

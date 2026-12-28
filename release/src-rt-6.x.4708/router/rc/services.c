@@ -1894,7 +1894,8 @@ void start_ntpd(void)
 
 	set_tz();
 
-	if ((nvram_get_int("dnscrypt_proxy")) || (nvram_get_int("stubby_proxy")))
+	/* Encrypted DNS may need a valid clock before it can resolve NTP server names. */
+	if (dns_backend_active() != DNS_BACKEND_NONE)
 		eval("ntp2ip");
 
 	/* this is the nvram var defining how the server should be run / how often to sync */

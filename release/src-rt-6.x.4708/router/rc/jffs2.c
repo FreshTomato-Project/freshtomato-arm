@@ -106,7 +106,7 @@ void start_jffs2(void)
 			nvram_set("jffs2_size", s);
 			nvram_commit_x();
 		}
-		else if ((p != NULL) && (*p != 0)) {
+		else if (*p) {
 			error("verifying known size of (unformatted?)");
 			return;
 		}

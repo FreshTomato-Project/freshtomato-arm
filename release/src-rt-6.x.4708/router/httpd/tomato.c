@@ -88,6 +88,9 @@ typedef struct {
 		VT_LENGTH,	/* check length of string */
 		VT_TEXT,	/* strip \r, check length of string */
 		VT_RANGE,	/* expect an integer, check range */
+#if defined(TCONFIG_ADBLOCK) && defined(TCONFIG_ADBLOCK3) && (defined(TCONFIG_BCMARM) || defined(TCONFIG_MIPSR2))
+		VT_ADBLOCK_REPLY,	/* preset or 3,IPv4 */
+#endif
 		VT_IP,		/* expect an ip address */
 		VT_MAC,		/* expect a mac address */
 #ifdef TCONFIG_IPV6
@@ -830,6 +833,11 @@ static const nvset_t nvset_list[] = {
 	{ "adblock_logs",		V_RANGE(0, 7)			},
 	{ "adblock_limit",		V_LENGTH(0, 32)			},
 	{ "adblock_path",		V_LENGTH(0, 64)			},
+ #if defined(TCONFIG_ADBLOCK3) && (defined(TCONFIG_BCMARM) || defined(TCONFIG_MIPSR2))
+	{ "adblock_target",		VT_ADBLOCK_REPLY, { }, { }	},
+	{ "adblock_blocklog",		V_01			},
+	{ "adblock_lazy",		V_01			},
+ #endif
 #endif /* TCONFIG_ADBLOCK */
 
 /* advanced-misc */
@@ -2181,6 +2189,9 @@ static int webcgi_nvram_set(const nvset_t *v, const char *name, int write)
 	unsigned u[6];
 	int ok;
 	int dirty;
+#if defined(TCONFIG_ADBLOCK) && defined(TCONFIG_ADBLOCK3) && (defined(TCONFIG_BCMARM) || defined(TCONFIG_MIPSR2))
+	struct in_addr ip;
+#endif
 #ifdef TCONFIG_IPV6
 	struct in6_addr addr;
 #endif
@@ -2206,6 +2217,14 @@ static int webcgi_nvram_set(const nvset_t *v, const char *name, int write)
 			if ((p == e) || (*e) || (l < v->va.l) || (l > v->vb.l))
 				ok = 0;
 			break;
+#if defined(TCONFIG_ADBLOCK) && defined(TCONFIG_ADBLOCK3) && (defined(TCONFIG_BCMARM) || defined(TCONFIG_MIPSR2))
+		case VT_ADBLOCK_REPLY:
+			if (strncmp(p, "3,", 2) == 0)
+				ok = (inet_pton(AF_INET, p + 2, &ip) == 1);
+			else
+				ok = (p[0] >= '0' && p[0] <= '2' && !p[1]);
+			break;
+#endif
 		case VT_IP:
 			if (strlen(p) > 0 || v->va.i) {
 				char tail;

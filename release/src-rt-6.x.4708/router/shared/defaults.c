@@ -1118,6 +1118,11 @@ struct nvram_tuple router_defaults[] = {
 	{ "adblock_logs",		"3"				},
 	{ "adblock_limit",		""				},
 	{ "adblock_path",		""				},
+ #if defined(TCONFIG_ADBLOCK3) && (defined(TCONFIG_BCMARM) || defined(TCONFIG_MIPSR2))
+	{ "adblock_target",		"0"				},
+	{ "adblock_blocklog",		"0"				},
+	{ "adblock_lazy",		"0"				},
+ #endif
 #endif /* TCONFIG_ADBLOCK */
 
 /* advanced-mac */

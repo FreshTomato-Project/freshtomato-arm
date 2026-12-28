@@ -527,20 +527,19 @@ else
 	sed -i $(INSTALLDIR)/www/tomato.css -e "/ADVPING-BEGIN/,/ADVPING-END/d"
 endif
 
-# Only include Adblock if it is configured in
+# Match the script selected in others/Makefile.
 ifeq ($(TCONFIG_ADBLOCK),y)
-# Only include Adblock v2 if it is required (not for MIPS R1)
  ifeq ($(or $(TCONFIG_BCMARM),$(TCONFIG_MIPSR2)),y)
-	rm -f $(INSTALLDIR)/www/advanced-adblock-v1.asp
-	mv $(INSTALLDIR)/www/advanced-adblock-v2.asp $(INSTALLDIR)/www/advanced-adblock.asp || true
+	mv $(INSTALLDIR)/www/advanced-adblock-$(if $(filter y,$(TCONFIG_ADBLOCK3)),v3,v2).asp $(INSTALLDIR)/www/advanced-adblock.asp
  else
-	rm -f $(INSTALLDIR)/www/advanced-adblock-v2.asp
-	mv $(INSTALLDIR)/www/advanced-adblock-v1.asp $(INSTALLDIR)/www/advanced-adblock.asp || true
+	mv $(INSTALLDIR)/www/advanced-adblock-v1.asp $(INSTALLDIR)/www/advanced-adblock.asp
  endif
 else
-	rm -f $(INSTALLDIR)/www/advanced-adblock-v1.asp
-	rm -f $(INSTALLDIR)/www/advanced-adblock-v2.asp
 	sed -i $(INSTALLDIR)/www/tomato.js -e "/ADBLOCK-BEGIN/,/ADBLOCK-END/d"
+endif
+	rm -f $(INSTALLDIR)/www/advanced-adblock-v[123].asp
+ifneq ($(and $(filter y,$(TCONFIG_ADBLOCK)),$(filter y,$(TCONFIG_ADBLOCK3)),$(filter y,$(TCONFIG_BCMARM) $(TCONFIG_MIPSR2))),y)
+	sed -i $(INSTALLDIR)/www/tomato.css -e "/ADBLOCK3-BEGIN/,/ADBLOCK3-END/d"
 endif
 
 # Only include the https option if it is compiled in

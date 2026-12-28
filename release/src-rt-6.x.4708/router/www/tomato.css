@@ -1808,6 +1808,136 @@ div[id^="wg"] td.co10 {
 	line-height: 14px;
 }
 
+/* ADBLOCK3-BEGIN */
+.adblock-v3 #adblock-grid table {
+	table-layout: fixed;
+	width: 100%;
+}
+
+.adblock-v3 #adblock-grid .co2 {
+	width: 60%;
+	overflow-wrap: anywhere;
+}
+
+.adblock-v3 #adblock-grid .co3 {
+	width: 10%;
+	text-align: right;
+}
+
+.adblock-v3 #adblock-grid .co4 {
+	width: 25%;
+	overflow-wrap: anywhere;
+}
+
+.adblock-v3 #adblock-grid input[type="text"] {
+	box-sizing: border-box;
+	width: 100%;
+}
+
+.adblock-size {
+	cursor: help;
+	text-decoration: underline dotted;
+}
+
+.adblock-v3 .adblock-sort {
+	float: right;
+}
+
+#ab-panel {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+#ab-buttons input {
+	display: block;
+	width: 120px;
+	margin: 0 0 6px;
+}
+
+#ab-results {
+	flex: 1;
+	min-width: 0;
+	padding: 8px;
+	border: 1px solid rgba(127, 148, 166, 0.4);
+	border-radius: 5px;
+	overflow-wrap: anywhere;
+}
+
+#ab-report table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+#ab-report th,
+#ab-report td {
+	text-align: left;
+	padding: 5px;
+	vertical-align: top;
+	border-top: 1px solid rgba(127, 148, 166, 0.25);
+}
+
+#ab-report th {
+	width: 80px;
+}
+
+#ab-report progress {
+	width: 100%;
+	height: 10px;
+	accent-color: #4089b7;
+}
+
+#ab-report #ab-block-bar {
+	accent-color: #468961;
+}
+
+#ab-cache,
+#ab-dest,
+#list-msg {
+	font-size: 11px;
+	opacity: 0.85;
+}
+
+#adblock-controls {
+	margin-top: 8px;
+}
+
+.adblock-badge {
+	display: inline-block;
+	margin: 3px 6px 3px 0;
+	padding: 1px 8px;
+	border-radius: 10px;
+	font-size: 11px;
+	font-weight: bold;
+}
+
+.adblock-badge.ok {
+	background: #e8f4ea;
+	color: #286440;
+}
+
+.adblock-badge.warn {
+	background: #fff3cd;
+	color: #775000;
+}
+
+.adblock-badge.bad {
+	background: #fdecea;
+	color: #a42e38;
+}
+
+#adblock-delete {
+	max-width: 420px;
+	overflow-wrap: anywhere;
+	border: 1px solid #888;
+	border-radius: 6px;
+}
+
+#adblock-delete::backdrop {
+	background: rgba(0, 0, 0, 0.4);
+}
+/* ADBLOCK3-END */
+
 table.adblock-status-table {
 	padding: 5px;
 	border: none;

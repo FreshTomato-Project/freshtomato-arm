@@ -19,8 +19,6 @@
 
 <!-- / / / -->
 
-<script src="debug.js?r=@GIT_HASH@"></script>
-
 <script>
 
 //	<% nvram("mmc_on,mmc_fs_partition,mmc_fs_type,mmc_exec_mount,mmc_exec_umount,mmc_cs,mmc_clk,mmc_din,mmc_dout"); %>

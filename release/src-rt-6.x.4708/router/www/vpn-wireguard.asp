@@ -2188,7 +2188,7 @@ function init() {
 			W('<br>');
 			W('<\/div>');
 			W('<div id="'+t+'_qrcode" class="qrcode" style="display:none">');
-			W('<img src="qr-icon.svg" alt="'+t+'_qrcode_img" style="max-width:100px">');
+			W('<span><\/span>'); /* displayQRCode() replaces the first child */
 			W('<div id="'+t+'_qrcode_labels" class="qrcode-labels" title="Message">Point your mobile phone camera <br>here above to connect automatically<\/div>');
 			W('<\/div>');
 

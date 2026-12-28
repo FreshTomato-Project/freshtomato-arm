@@ -49,13 +49,13 @@ function listCell(url) {
 
 /* Keep the display column out of the three-field NVRAM record. */
 adblockg.dataToView = function(data) {
-	return [data[0] ? '&#x2b50;' : '', escapeHTML(data[1]), listCell(data[1]), escapeHTML(data[2])];
+	return [data[0] ? '&#x2b50;' : '', escapeHTML(data[1]), data[0] ? listCell(data[1]) : '-', escapeHTML(data[2])];
 }
 
 /* Supply the read-only column when editing a row. */
 adblockg.dataToFieldValues = function(data) {
 	var m = listMeta[listKey(data[1])];
-	return [data[0], data[1], m && m.bytes ? (m.bytes / 1048576).toFixed(2) : '-', data[2]];
+	return [data[0], data[1], data[0] && m && m.bytes ? (m.bytes / 1048576).toFixed(2) : '-', data[2]];
 }
 
 /* Return the serializable values of a grid editor. */
@@ -134,12 +134,21 @@ function listSizes() {
 			next[p[0]] = { bytes: +p[1], info: info };
 		}
 		listMeta = next;
+		var enabled = 0, shown = 0;
 		for (var row of adblockg.tb.rows) {
-			if (row._data) row.cells[2].innerHTML = listCell(row._data[1]);
+			if (!row._data) continue;
+			var cell = '-';
+			if (row._data[0]) {
+				++enabled;
+				cell = listCell(row._data[1]);
+				if (cell != '-') ++shown;
+			}
+			row.cells[2].innerHTML = cell;
 		}
 		listRequest = null;
 		E('list-info').disabled = false;
-		E('list-msg').textContent = 'Hover over a size for details.';
+		E('list-msg').textContent = !enabled ? 'No lists enabled.' : !shown ? 'No sizes available. Check saved URLs and run Update.' :
+			(shown < enabled ? 'Sizes available for '+shown+' of '+enabled+' enabled lists. ' : '')+'Hover over a size for details.';
 	}
 	E('list-msg').textContent = 'Reading saved sources...';
 	listRequest.post('shell.cgi', 'action=execute&command='+escapeCGI('/usr/sbin/adblock list-size 2>/dev/null'));
@@ -531,7 +540,7 @@ function init() {
 		<li><b>Enable only / Disable only</b> changes the saved enable flag without loading or unloading files. Controls act on saved settings.</li>
 		<li><b>Blockfile size limit</b> uses MiB (1,048,576 bytes). Leave blank to calculate it at the next run. Add lists gradually and check free RAM during updates.</li>
 		<li><b>Custom path</b> keeps downloaded lists on external storage. Use an absolute path outside the managed adblock directory for your own files.</li>
-		<li><b>List sizes</b> checks saved, enabled URLs. It may contact a server if no cached size exists. Deleting files is immediate. Removing a URL requires Save.</li>
+		<li><b>List sizes</b> checks saved, enabled URLs. In RAM mode the last update supplies sizes. Missing sizes may require a server request. Deleting files is immediate. Removing a URL requires Save.</li>
 		<li><b>Rules</b> use the most specific matching domain. An allow wins a tie. Use one entry per line and prefix individual entries with # to disable them.</li>
 		<li><b>Lazy loading</b> is retained for compatibility. dnsmasq validates the files on reload. Logging matches can generate substantial DNS logs.</li>
 		<li><b>Snapshot</b> writes diagnostics to /tmp/adblock-ops. Review snapshots and debug traces for private information before sharing them.</li>

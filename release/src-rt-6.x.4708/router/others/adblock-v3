@@ -516,7 +516,7 @@ dropSlot() {
 	[ ! -L "$slot" ] || return 1
 	[ -d "$slot" ] || return 0
 	[ ! "$slot" -ef "$CURRENT" ] && [ ! "$slot" -ef "$PARK" ] || return 1
-	rm -f "$slot/block" "$slot/allow" "$slot/conf" "$slot/stats" || return 1
+	rm -f "$slot/block" "$slot/allow" "$slot/conf" "$slot/stats" "$slot/sizes" || return 1
 	if [ -L "$slot/store" ]; then
 		rm -f "$slot/store/$stem.block" "$slot/store/$stem.allow" "$slot/store" || return 1
 	fi
@@ -606,6 +606,9 @@ publishLists() {
 		# The tool already counted the sorted rules. Keep this small record
 		# with the slot even when its block and allow files live on USB.
 		printf '%s\n' "$effective" >"$slot/stats" || logw "Cannot save Adblock statistics for slot $NEW."
+		if [ -s "$PREFIX/sizes" ]; then
+			mv -fT "$PREFIX/sizes" "$slot/sizes" || logw "Cannot save source sizes for slot $NEW."
+		fi
 	fi
 	if [ "$LOGL" -ge 6 ]; then
 		logi "dnsmasq --test passed for slot $NEW in $(elapsedSince "$started")s. block-file=$(fileBytes "$slot/block")B allow-file=$(fileBytes "$slot/allow")B"
@@ -809,6 +812,9 @@ download() {
 			} || {
 				grep -q -E '^[[:space:]]*https?://' "$D/${uriname}.list" && {
 					logn "[$COUNT][$URL] Group-of-lists (List of URLs) format >> Parsing..."
+					if [ "$D" = "$PREFIX" ]; then
+						saveSize "$uriname" "$(wc -c <"$D/$uriname.list")"
+					fi
 					list_urls "$D/${uriname}.list" >"$PREFIX/group.urls" || return 1
 					if [ "$D" = "$PREFIX" ]; then rm -f "$PREFIX/$uriname.list"; fi
 					while IFS= read -r u; do
@@ -857,7 +863,7 @@ download() {
 					rm -f "$PREFIX/group.urls"
 					continue
 				}
-				parsefile "$D/${uriname}.list" "$URL" "$COUNT" || return 1
+				parsefile "$D/${uriname}.list" "$URL" "$COUNT" "$uriname" || return 1
 			}
 			# Keep persistent caches. Release RAM downloads after extraction.
 			if [ "$D" = "$PREFIX" ]; then rm -f "$PREFIX/$uriname.list"; fi
@@ -1026,11 +1032,53 @@ download() {
 	return 0
 }
 
-# Append domains from list $1. At INFO update download totals and report
-# source $2 and list number $3. Fail on I/O errors or an unusable source.
+# Print the last valid Content-Length from wget output on stdin.
+# Ignore redirect lengths if the final response has no size.
+sourceLength() {
+	awk 'tolower($1) ~ /^http\// {size=""}
+		tolower($1)=="content-length:" {sub(/\r$/, "", $2); if ($2 ~ /^[0-9]+$/) size=$2}
+		END {print size}'
+}
+
+# Print bytes for cache key $1, probing URL $2 only on a miss. Return
+# zero bytes when unavailable. Never report a partial RAM download.
+sourceSize() {
+	local sizes="$CURRENT/sizes" bytes="" path
+	if [ "$D" = "$PREFIX" ]; then
+		[ -d "$CURRENT" ] || sizes="$PARK/sizes"
+		if [ -s "$sizes" ]; then
+			bytes=$(awk -v key="$1" '$1 == key && NF == 2 && $2 ~ /^[1-9][0-9]*$/ {print $2; exit}' "$sizes" 2>/dev/null)
+		fi
+	else
+		path="$D/$1.list"
+		if [ -s "$path" ]; then
+			bytes=$(fileBytes "$path")
+			[ "$bytes" != "-" ] || bytes=""
+		elif [ -s "$D/$1.header" ]; then
+			bytes=$(sourceLength <"$D/$1.header")
+		fi
+	fi
+	if [ -z "$bytes" ]; then
+		case "$2" in
+			http://* | https://*) bytes=$(yget "$2" -O /dev/null -S --spider 2>&1 | sourceLength) ;;
+		esac
+	fi
+	echo "${bytes:-0}"
+}
+
+# Record the cache key $1 and downloaded bytes $2 before freeing a RAM
+# source. Missing metadata must not prevent publication.
+saveSize() {
+	case "$2" in '' | *[!0-9]*) return ;; esac
+	printf '%s %s\n' "$1" "$2" >>"$PREFIX/sizes" || logw "Cannot record Adblock source size."
+}
+
+# Append domains from list $1. At INFO report source $2 and list number
+# $3. Optional $4 identifies a top-level URL. Fail on I/O or invalid input.
 parsefile() {
 	local counts started ignored bytes
 	bytes=$(wc -c <"$1") || return 1
+	if [ "$D" = "$PREFIX" ] && [ -n "$4" ]; then saveSize "$4" "$bytes"; fi
 	buildSpaceGuard "extract-$3" "$bytes" || return 1
 	if [ "$LOGL" -ge 6 ]; then
 		logi "[$3] Extracting domains from ${bytes}B."
@@ -1571,44 +1619,35 @@ elif [ "$1" == "list-size" ]; then
 		exit
 	fi
 	if [ -z "$2" ]; then
-		echo "$BLACKLIST" | tr '>' '\n' | while read item; do
+		printf '%s\n' "$BLACKLIST" | tr '>' '\n' | while IFS= read -r item; do
 			[ -n "$item" ] || continue
 			enabled=$(echo "$item" | cut -d '<' -f1)
 			url=$(echo "$item" | cut -d '<' -f2 | sed -e 's/_$//' -e 's/^[ 	]*//')
 			[ "$enabled" = "1" ] || continue
 			[ -n "$url" ] || continue
 			mn=$(echo "$url" | md5sum | awk '{print $1}')
-			listfile=""
-			headerfile=""
-			for candidate in "$D/${mn}.list" "$PREFIX/${mn}.list"; do
-				[ -f "$candidate" ] && {
-					listfile="$candidate"
-					break
-				}
-			done
-			for candidate in "$D/${mn}.header" "$PREFIX/${mn}.header"; do
-				[ -f "$candidate" ] && {
-					headerfile="$candidate"
-					break
-				}
-			done
-			sz=$($0 list-size "$url" 2>/dev/null)
-			[ -n "$sz" ] || sz=0
+			sz=$(sourceSize "$mn" "$url")
+			if [ "$D" = "$PREFIX" ]; then
+				printf '%s\t%s\t0\t\t\t\n' "$mn" "$sz"
+				continue
+			fi
+			listfile="$D/$mn.list"
+			headerfile="$D/$mn.header"
 			lines=0
 			file=""
 			header=""
 			mtime=""
-			if [ -n "$listfile" ]; then
+			if [ -s "$listfile" ]; then
 				lines=$(wc -l <"$listfile")
 				file="$listfile"
 				mtime=$(date -r "$listfile" '+%Y-%m-%d %H:%M' 2>/dev/null)
-			elif [ -n "$headerfile" ]; then
+			elif [ -s "$headerfile" ]; then
 				file="${headerfile%.header}.list"
 			fi
-			if [ -n "$headerfile" ]; then
+			if [ -s "$headerfile" ]; then
 				header=$(awk 'BEGIN{ORS=""} {gsub(/%/, "%25"); gsub(/\t/, "%09"); gsub(/\r/, "%0D"); printf "%s%%0A", $0}' "$headerfile" 2>/dev/null)
 			fi
-			echo "$mn	$sz	$lines	$file	$header	$mtime"
+			printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$mn" "$sz" "$lines" "$file" "$header" "$mtime"
 		done
 		exit
 	fi
@@ -1622,35 +1661,7 @@ elif [ "$1" == "list-size" ]; then
 	else
 		mn=$(echo "$target" | md5sum | awk '{print $1}')
 	fi
-	if [ -f "$D/${mn}.list" ]; then
-		wc -c <"$D/${mn}.list"
-		exit
-	fi
-	if [ -f "$PREFIX/${mn}.list" ]; then
-		wc -c <"$PREFIX/${mn}.list"
-		exit
-	fi
-	for h in "$D/${mn}.header" "$PREFIX/${mn}.header"; do
-		if [ -s "$h" ]; then
-			cl=$(grep -i 'Content-Length' "$h" | tail -1 | awk '{print $2}' | tr -d '\r')
-			[ -n "$cl" ] && {
-				echo "$cl"
-				exit
-			}
-		fi
-	done
-	if [ -n "$target" ] && command -v wget >/dev/null 2>&1; then
-		tmp="$OPS/adblock.listsize.$PID"
-		yget "$target" -O /dev/null -S --spider 2>"$tmp"
-		cl=$(grep -i 'Content-Length' "$tmp" | tail -1 | awk '{print $2}' | tr -d '\r')
-		[ -n "$cl" ] && {
-			echo "$cl"
-			rm -f "$tmp"
-			exit
-		}
-		rm -f "$tmp"
-	fi
-	echo 0
+	sourceSize "$mn" "$target"
 	exit
 elif [ "$1" == "update" -o "$1" == "start" -o "$1" == "delay" -o $# -eq 0 ]; then
 	if [ "$ENABLE" = 1 ]; then

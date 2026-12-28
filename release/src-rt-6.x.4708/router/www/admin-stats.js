@@ -77,20 +77,40 @@ function statsNvramAdd() {
 	statsXob.post('service.cgi', '_service='+p+'_nvram-start'+'&'+'_sleep=1'+'&'+'_ajax=1');
 }
 
+/* Return the local stats URL for the current form, or an empty string for an invalid name. */
+function statsBackupURL() {
+	var name = fixFile(E('backup-name').value);
+
+	if (name.length <= 1 || /[\\/\x00-\x1f\x7f]/.test(name))
+		return '';
+
+	try {
+		return 'stats/'+encodeURIComponent(name)+'.gz?_http_id='+encodeURIComponent(nvram.http_id)+'&_what='+encodeURIComponent(statsAdmin.what);
+	}
+	catch (ex) {
+		return '';
+	}
+}
+
 function backupNameChanged() {
-	if (location.href.match(/^(http.+?\/.+\/)/))
-		E('backup-link').href = RegExp.$1+'stats/'+fixFile(E('backup-name').value)+'.gz?_http_id='+nvram.http_id+'&_what='+statsAdmin.what;
+	var url = statsBackupURL();
+	var link = E('backup-link');
+
+	if (url)
+		link.href = url;
+	else
+		link.removeAttribute('href');
 }
 
 function backupButton() {
-	var name = fixFile(E('backup-name').value);
+	var url = statsBackupURL();
 
-	if (name.length <= 1) {
+	if (!url) {
 		alert('Invalid filename');
 		return;
 	}
 
-	location.href = 'stats/'+name+'.gz?_http_id='+nvram.http_id+'&_what='+statsAdmin.what;
+	location.href = url;
 }
 
 function restoreButton() {

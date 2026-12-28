@@ -194,14 +194,21 @@ case "$request" in
 		fi
 		;;
 esac
-FINAL="${DPATH}/dnsmasq.adblock.block"
-FINAL_ALLOW="${DPATH}/dnsmasq.adblock.allow"
-CONF_FINAL="${DPATH}/dnsmasq.adblock"
-UNLOADED="${DPATH}/dnsmasq.adblock.block.unloaded"
-UNLOADED_ALLOW="${DPATH}/dnsmasq.adblock.allow.unloaded"
 ACTIVE_CONF="/etc/dnsmasq.adblock"
 ACTIVE_BLOCK="/etc/dnsmasq.adblock.block"
 ACTIVE_ALLOW="/etc/dnsmasq.adblock.allow"
+CURRENT="$ACTIVE_CONF.d"
+PARK="$ACTIVE_CONF.park"
+BACKUP="$ACTIVE_CONF.previous"
+PENDING="$OPS/adblock.pending"
+NEW=
+OLD=
+SAVED=
+FORCE_RESTART=0
+FINAL="$CURRENT/block"
+FINAL_ALLOW="$CURRENT/allow"
+UNLOADED="$PARK/block"
+UNLOADED_ALLOW="$PARK/allow"
 TM="$PREFIX/adblock.temp"
 TM_ALLOW="$PREFIX/adblock.allow"
 TM_CONF="$PREFIX/adblock.conf"
@@ -440,42 +447,154 @@ write_placeholder() {
 	printf '# %s\n' "$2" >"$1"
 }
 
-# Replace an external link by rename. Arguments are target and active path.
-activateLink() {
-	local link="$2.link"
-	rm -f "$link" && ln -s "$1" "$link" && mv -f "$link" "$2"
+# Print the slot pinned by $1. Reject unknown or dangling pointers.
+listSlot() {
+	local i
+	for i in 0 1; do
+		[ "$1" -ef "$ACTIVE_CONF.$i" ] && {
+			echo "$i"
+			return 0
+		}
+	done
+	return 1
 }
 
-# Prepare all files before switching any active name. Fail on staging errors.
+# Remove only the two owned data files and their private directory entries.
+# Never reuse the directory inode while a reader may still hold it open.
+dropSlot() {
+	local slot="$ACTIVE_CONF.$1" stem="dnsmasq.adblock.$1"
+	[ ! -L "$slot" ] || return 1
+	[ -d "$slot" ] || return 0
+	[ ! "$slot" -ef "$CURRENT" ] && [ ! "$slot" -ef "$PARK" ] || return 1
+	rm -f "$slot/block" "$slot/allow" "$slot/conf" || return 1
+	if [ -L "$slot/store" ]; then
+		rm -f "$slot/store/$stem.block" "$slot/store/$stem.allow" "$slot/store" || return 1
+	fi
+	rmdir "$slot"
+}
+
+# Recover interrupted staging under the worker lock, before allocating a list.
+# An interrupted service request must not be hidden by the hold timer.
+recoverLists() {
+	local i
+	if [ -f "$PENDING" ]; then
+		rm -f "$CHK_FILE" || return 1
+		FORCE_RESTART=1
+	fi
+	[ ! -L "$CURRENT" ] || listSlot "$CURRENT" >/dev/null || return 1
+	[ ! -L "$PARK" ] || listSlot "$PARK" >/dev/null || return 1
+	# The initial installation commits at the config link. A killed
+	# publisher may have installed just the directory link.
+	if [ -L "$CURRENT" ]; then
+		if [ "$ACTIVE_CONF" -ef "$CURRENT/conf" ]; then
+			rm -f "$PARK" || return 1
+		else
+			rm -f "$CURRENT" "$CHK_FILE" || return 1
+		fi
+	fi
+	for i in 0 1; do
+		[ "$ACTIVE_CONF.$i" -ef "$CURRENT" ] && continue
+		[ "$ACTIVE_CONF.$i" -ef "$PARK" ] && continue
+		dropSlot "$i" || return 1
+		# /etc is volatile. Discard orphaned USB slots after reboot.
+		if [ "$DPATH" != /etc ]; then
+			rm -f "$DPATH/dnsmasq.adblock.$i.block" "$DPATH/dnsmasq.adblock.$i.allow" || return 1
+		fi
+	done
+}
+
+# Atomically replace $2 with a link to $1, including directory targets.
+switchLink() {
+	local tmp="$ACTIVE_CONF.next"
+	rm -f "$tmp" && ln -s "$1" "$tmp" && mv -fT "$tmp" "$2"
+}
+
+# Stage one private pair. Keep the configuration and links in /etc even
+# for a USB cache. The storage filesystem need not support symbolic links.
+stageLists() {
+	local slot="$ACTIVE_CONF.$1" stem="dnsmasq.adblock.$1"
+	mkdir -m 755 "$slot" || return 1
+	if [ "$DPATH" = /etc ]; then
+		mv -fT "$TM" "$slot/block" && mv -fT "$TM_ALLOW" "$slot/allow"
+		return $?
+	fi
+	ln -s "$DPATH" "$slot/store" || return 1
+	mv -fT "$TM" "$DPATH/$stem.block" && mv -fT "$TM_ALLOW" "$DPATH/$stem.allow" || return 1
+	ln -s "store/$stem.block" "$slot/block" && ln -s "store/$stem.allow" "$slot/allow"
+}
+
+# Publish a fresh or parked pair. One rename selects both lists and the
+# configuration. Keep the previous slot until the service request succeeds.
 publishLists() {
-	local dst
-	build_conf "$TM_CONF" || return 1
-	dnsmasq --test -C "$TM_CONF" >"$DNSMASQ_TEST" 2>&1 || return 1
-	set_dnsmasq_action "$TM_CONF"
-	for dst in "$FINAL" "$FINAL_ALLOW" "$CONF_FINAL"; do
-		[ ! -d "$dst" ] && rm -f "$dst.new" || return 1
-	done
-	mv -f "$TM" "$FINAL.new" && mv -f "$TM_ALLOW" "$FINAL_ALLOW.new" && mv -f "$TM_CONF" "$CONF_FINAL.new" || return 1
-	continueUpdate || return 1
-	rm -f "$CHK_FILE"
-	for dst in "$FINAL" "$FINAL_ALLOW" "$CONF_FINAL"; do
-		mv -f "$dst.new" "$dst" || return 1
-	done
-	if [ "$DPATH" != /etc ]; then
-		activateLink "$FINAL" "$ACTIVE_BLOCK" && activateLink "$FINAL_ALLOW" "$ACTIVE_ALLOW" && activateLink "$CONF_FINAL" "$ACTIVE_CONF" || return 1
+	local slot
+	OLD=$(listSlot "$CURRENT")
+	SAVED=$(listSlot "$PARK")
+	NEW=0
+	if [ "$OLD" = 0 ] || [ "$SAVED" = 0 ]; then
+		NEW=1
+	fi
+	if [ "$1" = parked ]; then
+		NEW=$SAVED
+		[ -n "$NEW" ] || return 1
+	else
+		stageLists "$NEW" || return 1
+	fi
+	slot="$ACTIVE_CONF.$NEW"
+	build_conf "$TM_CONF" "$slot" && dnsmasq --test -C "$TM_CONF" >"$DNSMASQ_TEST" 2>&1 || return 1
+	build_conf "$slot/conf" "$CURRENT" || return 1
+	set_dnsmasq_action "$slot/conf"
+	[ -n "$OLD" ] && [ "$FORCE_RESTART" != 1 ] || DNSMASQ_ACTION=restart
+	rm -f "$BACKUP" || return 1
+	if [ -z "$OLD" ] && [ -s "$ACTIVE_CONF" ]; then
+		cp -P "$ACTIVE_CONF" "$BACKUP" || return 1
+	fi
+	continueUpdate && rm -f "$CHK_FILE" && touch "$PENDING" || return 1
+	switchLink "$slot" "$CURRENT" || return 1
+	if [ -z "$OLD" ] && ! switchLink "$CURRENT/conf" "$ACTIVE_CONF"; then
+		rm -f "$CURRENT"
+		return 1
 	fi
 	return 0
 }
 
-# Write the block and allow directives to $1. Fail on a write error.
+# Restore the last published pointer after a detected activation failure.
+rollbackLists() {
+	if [ -n "$OLD" ]; then
+		switchLink "$ACTIVE_CONF.$OLD" "$CURRENT" || return 1
+	else
+		if [ -s "$BACKUP" ]; then
+			mv -fT "$BACKUP" "$ACTIVE_CONF" || return 1
+		else
+			rm -f "$ACTIVE_CONF" || return 1
+		fi
+		rm -f "$CURRENT" || return 1
+	fi
+	dnsrestart
+}
+
+# Retire old data only after activation. Compatibility links are for tools
+# that still inspect the individual v3 files by their original names.
+finishLists() {
+	rm -f "$PARK" "$BACKUP" || return 1
+	if [ -z "$OLD" ] || [ "$FORCE_RESTART" = 1 ]; then
+		switchLink "$CURRENT/block" "$ACTIVE_BLOCK" && switchLink "$CURRENT/allow" "$ACTIVE_ALLOW" || return 1
+	fi
+	if [ "$DPATH" != /etc ]; then
+		# Retire the pre-generation cache after a successful migration.
+		rm -f "$DPATH/dnsmasq.adblock" "$DPATH/dnsmasq.adblock.block" "$DPATH/dnsmasq.adblock.allow" || return 1
+	fi
+	dropSlot "$((1 - NEW))" && rm -f "$PENDING"
+}
+
+# Write the block and allow directives to $1 using directory $2.
 build_conf() {
 	reply=$(block_reply)
 	lazy=0
 	blocklog=0
 	[ "$ADLAZY" != "0" ] && lazy=1
 	[ "$ADBLOCKLOG" != "0" ] && blocklog=1
-	printf 'block-file=%s%s,%s,%s\n' "$ACTIVE_BLOCK" "$reply" "$lazy" "$blocklog" >"$1" || return 1
-	printf 'allow-file=%s\n' "$ACTIVE_ALLOW" >>"$1"
+	printf 'block-file=%s%s,%s,%s\n' "$2/block" "$reply" "$lazy" "$blocklog" >"$1" || return 1
+	printf 'allow-file=%s\n' "$2/allow" >>"$1"
 }
 
 # Compare candidate $1 with the active configuration to select SIGHUP.
@@ -789,7 +908,6 @@ download() {
 		buildFailed publish 1
 		return 1
 	}
-	rm -f "$UNLOADED" "$UNLOADED_ALLOW"
 	[ "$DPATH" != /etc ] && cp -fp "$ADHEAD" "$D"
 	[ "$LOGL" -ge 6 ] && logi "$FINAL now contains $effective domains."
 	echo "$(hashblack | md5file) md5black" >"$CHK_FILE"
@@ -883,11 +1001,12 @@ safeDnsmasqRestart() {
 	return 1
 }
 
-# Detach the installed paths even if Save changed the storage location.
-# Preserve a matching pair for a manual start. Return failure on I/O errors.
+# Park the complete generation with a single rename. A later start can
+# reuse it if the configured storage still points to the same directory.
 unloadLists() {
-	if [ -f "$ACTIVE_BLOCK" ] && [ -f "$ACTIVE_ALLOW" ] && [ "$ACTIVE_BLOCK" -ef "$FINAL" ] && [ "$ACTIVE_ALLOW" -ef "$FINAL_ALLOW" ]; then
-		mv -f "$FINAL" "$UNLOADED" && mv -f "$FINAL_ALLOW" "$UNLOADED_ALLOW" || return 1
+	if [ -L "$CURRENT" ]; then
+		listSlot "$CURRENT" >/dev/null || return 1
+		mv -fT "$CURRENT" "$PARK" || return 1
 	fi
 	rm -f "$ACTIVE_CONF" "$ACTIVE_BLOCK" "$ACTIVE_ALLOW" "$CHK_FILE" || return 1
 	dnsrestart
@@ -900,9 +1019,15 @@ adExit() {
 	case "$rc" in
 		0)
 			if safeDnsmasqRestart; then
+				finishLists || logw "Unable to finish Adblock cleanup."
 				EXIT_REASON="Adblock/DNS-filtering completed successfully."
 			else
 				rm -f "$CHK_FILE"
+				if rollbackLists; then
+					[ "$NEW" = "$SAVED" ] || dropSlot "$NEW"
+				else
+					loge "Adblock rollback or DNS recovery failed."
+				fi
 				EXIT_REASON="Unable to apply Adblock lists to dnsmasq."
 				erroradd
 				rc=2
@@ -916,17 +1041,22 @@ adExit() {
 			;;
 		4)
 			cronDel
-			rm -f "$ACTIVE_CONF" "$ACTIVE_BLOCK" "$ACTIVE_ALLOW" "$CONF_FINAL" "$FINAL" "$FINAL_ALLOW" "$UNLOADED" "$UNLOADED_ALLOW" "$CHK_FILE"
+			rm -f "$ACTIVE_CONF" "$ACTIVE_BLOCK" "$ACTIVE_ALLOW" "$CURRENT" "$PARK" "$BACKUP" "$ACTIVE_CONF.next" "$CHK_FILE"
+			dropSlot 0 && dropSlot 1 || logw "Unable to clear Adblock slots."
 			rm -f "$OPS"/adblock.* "$DNS_TIME"
 			if [ "$DPATH" != /etc ]; then
 				for f in "$DPATH"/*.list "$DPATH"/*.header; do
 					printf '%s\n' "${f##*/}" | grep -Eq '^[0-9a-f]{32}\.(list|header)$' && rm -f "$f"
 				done
-				rm -f "$DPATH/adblock.headers"
+				rm -f "$DPATH/adblock.headers" "$DPATH/dnsmasq.adblock" "$DPATH/dnsmasq.adblock.block" "$DPATH/dnsmasq.adblock.allow"
+				rm -f "$DPATH"/dnsmasq.adblock.[01].block "$DPATH"/dnsmasq.adblock.[01].allow
 			fi
 			if dnsrestart; then rc=0; else rc=2; fi
 			;;
 		5)
+			if [ -n "$NEW" ] && [ "$NEW" != "$SAVED" ]; then
+				dropSlot "$NEW" || logw "Unable to remove staged Adblock lists."
+			fi
 			[ -n "$EXIT_REASON" ] || EXIT_REASON="Build failed or superseded by a control request."
 			;;
 	esac
@@ -980,7 +1110,7 @@ status_data() {
 	if [ -n "$sizeLimit" ] && [ "$sizeLimit" -gt 0 ]; then
 		limit="$(echo $sizeLimit | number) Bytes"
 	fi
-	if [ -s "$UNLOADED" ]; then
+	if [ -s "$UNLOADED" ] && [ ! -s "$FINAL" ]; then
 		state="Parked"
 		blockfile="$UNLOADED"
 	elif [ -s "$FINAL" ]; then
@@ -1103,7 +1233,7 @@ File size = $(wc -c <$FINAL | number) Bytes
 Maximum size = $(echo $max) Bytes
 File date = $(ls -lah $FINAL | awk '{print $8" on "$7" "$6}')
 "
-	elif [ -s "$UNLOADED" ]; then
+	elif [ -s "$UNLOADED" ] && [ ! -s "$FINAL" ]; then
 		echo -e "
 State = ${f_grey}Parked${reset}
 Destination = $DPATH
@@ -1385,6 +1515,7 @@ elif [ "$1" == "list-size" ]; then
 elif [ "$1" == "update" -o "$1" == "start" -o "$1" == "delay" -o $# -eq 0 ]; then
 	if [ "$ENABLE" = 1 ]; then
 		continueUpdate || adExit 5
+		recoverLists || adExit 5
 		[ "$1" == "delay" ] && DELAY=1
 		[ $(NG adblock_blacklist | tr ">" "\n" | grep ^1 | wc -l) -gt 0 ] && {
 			[[ $(NP mwan_ckdst) -eq 1 && $(NG mwan_ckdst | tr ',' '\n' | domain | wc -l) -gt 0 ]] && { itarget=$(NG mwan_ckdst | tr ',' '\n' | domain | head -1); } || { itarget="google.com"; }
@@ -1419,17 +1550,12 @@ elif [ "$1" == "update" -o "$1" == "start" -o "$1" == "delay" -o $# -eq 0 ]; the
 				}
 			done
 		}
-		if [ "$1" != update ] && [ -s "$UNLOADED" ] && [ -f "$UNLOADED_ALLOW" ]; then
-			continueUpdate || adExit 5
-			build_conf "$TM_CONF" && dnsmasq --test -C "$TM_CONF" >"$DNSMASQ_TEST" 2>&1 || adExit 5
-			mv -f "$UNLOADED" "$FINAL" && mv -f "$UNLOADED_ALLOW" "$FINAL_ALLOW" && mv -f "$TM_CONF" "$CONF_FINAL" || adExit 5
-			if [ "$DPATH" != /etc ]; then
-				activateLink "$FINAL" "$ACTIVE_BLOCK" && activateLink "$FINAL_ALLOW" "$ACTIVE_ALLOW" && activateLink "$CONF_FINAL" "$ACTIVE_CONF" || adExit 5
-			fi
+		if [ "$1" != update ] && [ -s "$UNLOADED" ] && [ -f "$UNLOADED_ALLOW" ] && { [ "$PARK/store" -ef "$DPATH" ] || { [ "$DPATH" = /etc ] && [ ! -L "$PARK/store" ]; }; }; then
+			publishLists parked || adExit 5
 			logn "Using parked Adblock lists."
 		else
 			download || {
-				rm -f "$FINAL.new" "$FINAL_ALLOW.new" "$CONF_FINAL.new" "$CHK_FILE"
+				rm -f "$CHK_FILE"
 				adExit 5
 			}
 		fi

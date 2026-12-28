@@ -15,10 +15,10 @@ index c6fc2f8..dd74996 100644
  
 diff --git dnsmasq/src/blockfile.c dnsmasq/src/blockfile.c
 new file mode 100644
-index 0000000..1c271e1
+index 0000000..04b5f31
 --- /dev/null
 +++ dnsmasq/src/blockfile.c
-@@ -0,0 +1,476 @@
+@@ -0,0 +1,500 @@
 +/* FreshTomato Adblock v3. Files are immutable while mapped.
 + * Publish by rename, never by rewriting the active inode. */
 +#include "dnsmasq.h"
@@ -319,7 +319,7 @@ index 0000000..1c271e1
 +
 +/* ---------------------------------------------------------------------------
 + * (Re)load all block-file / allow-file entries.
-+ * No arguments or return value. Stage all files before switching maps.
++ * Return nonzero only after staging and switching every mapping.
 + * A failed candidate aborts the entire reload, preserving the previous set.
 + * ---------------------------------------------------------------------------
 + */
@@ -332,11 +332,12 @@ index 0000000..1c271e1
 +  struct bf_index index;
 +};
 +
-+void blockfile_load(void)
++int blockfile_load(void)
 +{
 +  struct blockfile *bf;
 +  struct bf_candidate *pending = NULL, *candidate, *next;
-+  int failed = 0;
++  int failed = 0, dir = -1;
++  static const char current[] = "/etc/dnsmasq.adblock.d";
 +
 +  for (bf = daemon->block_files; bf; bf = bf->next)
 +    {
@@ -346,7 +347,19 @@ index 0000000..1c271e1
 +      struct bf_index index = { { 0 }, { 0 }, 0 };
 +      long entries = 0;
 +
-+      if ((fd = open(bf->path, O_RDONLY | O_NONBLOCK)) < 0)
++      /* Pin the generation across both opens. A concurrent rename must
++       * never combine a new allow list with an old block list. */
++      if (strcmp(bf->path, "/etc/dnsmasq.adblock.d/block") == 0 ||
++          strcmp(bf->path, "/etc/dnsmasq.adblock.d/allow") == 0)
++        {
++          if (dir < 0)
++            dir = open(current, O_RDONLY | O_DIRECTORY);
++          fd = dir < 0 ? -1 : openat(dir, bf->path + sizeof(current), O_RDONLY | O_NONBLOCK);
++        }
++      else
++        fd = open(bf->path, O_RDONLY | O_NONBLOCK);
++
++      if (fd < 0)
 +        {
 +          my_syslog(LOG_WARNING, "%s: cannot open %s: %s",
 +                    bf->is_allow ? "allow-file" : "block-file", bf->path, strerror(errno));
@@ -418,6 +431,16 @@ index 0000000..1c271e1
 +      pending = candidate;
 +    }
 +
++  if (dir >= 0)
++    {
++      struct stat pinned, active;
++
++      if (fstat(dir, &pinned) || stat(current, &active) ||
++          pinned.st_dev != active.st_dev || pinned.st_ino != active.st_ino)
++        failed = 1;
++      close(dir);
++    }
++
 +  if (failed)
 +    my_syslog(LOG_WARNING,
 +              "block-file: reload aborted; keeping previous block and allow lists");
@@ -449,6 +472,7 @@ index 0000000..1c271e1
 +        }
 +      free(candidate);
 +    }
++  return !failed;
 +}
 +
 +/* Answer one parsed IN question. Return zero to continue normal resolution. */
@@ -511,7 +535,7 @@ index eb2c8b3..43b9ee4 100644
  	if (daemon->port != 0)
  	  {
 diff --git dnsmasq/src/dnsmasq.h dnsmasq/src/dnsmasq.h
-index d6619ad..09a659e 100644
+index d6619ad..efcccfa 100644
 --- dnsmasq/src/dnsmasq.h
 +++ dnsmasq/src/dnsmasq.h
 @@ -745,6 +745,29 @@ struct hostsfile {
@@ -560,7 +584,7 @@ index d6619ad..09a659e 100644
  
 +#ifdef TCONFIG_ADBLOCK3
 +int blockfile_add_config(const char *arg, int is_allow);
-+void blockfile_load(void);
++int blockfile_load(void);
 +size_t blockfile_answer(struct dns_header *header, char *limit, size_t qlen, char *name, unsigned short qclass, unsigned short qtype);
 +
 +#endif
@@ -590,7 +614,7 @@ index f5817ef..622ccc7 100644
        for (res = daemon->resolv_files; res; res = res->next)
  	allow_read(res->name);
 diff --git dnsmasq/src/option.c dnsmasq/src/option.c
-index 5d7461c..bb321d4 100644
+index 5d7461c..16c4fcd 100644
 --- dnsmasq/src/option.c
 +++ dnsmasq/src/option.c
 @@ -202,6 +202,10 @@ struct myoption {
@@ -643,6 +667,21 @@ index 5d7461c..bb321d4 100644
  
      case LOPT_DHCP_INOTIFY:  /* --dhcp-hostsdir */
      case LOPT_DHOPT_INOTIFY: /* --dhcp-optsdir */
+@@ -6397,6 +6419,14 @@ void read_opts(int argc, char **argv, char *compile_opts)
+ 
+   if (testmode)
+     {
++#ifdef TCONFIG_ADBLOCK3
++      /* Check the staged rules before Adblock publishes a generation. */
++      if (daemon->block_files && !blockfile_load())
++        {
++          fprintf(stderr, "dnsmasq: invalid block or allow file\n");
++          exit(1);
++        }
++#endif
+       fprintf(stderr, "dnsmasq: %s.\n", _("syntax check OK"));
+       exit(0);
+     }
 diff --git dnsmasq/src/rfc1035.c dnsmasq/src/rfc1035.c
 index 7ecaf79..54585c6 100644
 --- dnsmasq/src/rfc1035.c

@@ -339,44 +339,63 @@ availableMemory() {
 		}' /proc/meminfo
 }
 
-# Print 0 when list $4 fits the limit and available RAM, 1 otherwise.
+# Print 0 when list $4 fits the limit and available RAM, or a diagnostic
+# for the caller to log on failure. $1 and $3 identify the list and sublist.
 checkRam() {
 	local listSize currentSize availableKb
 	listSize=$(awk 'tolower($1)=="content-length:" {sub(/\r$/, "", $2); if ($2 ~ /^[0-9]+$/) size=$2+0}
 		END {printf "%.0f", (size>2147483647 ? 2147483647 : size)}' "$PREFIX/$4.header" 2>/dev/null) || listSize=0
 	currentSize=$(wc -c <"$TM") || {
-		echo 1
+		echo "Cannot measure the temporary block file."
 		return
 	}
 	availableKb=$(availableMemory) || availableKb=0
+	logd "checkRam[$1/$3]: current=${currentSize}B content_length=${listSize}B limit=${sizeLimit}B available=${availableKb}KiB reserve=32768KiB"
 	awk -v bytes="$currentSize" -v list="$listSize" -v max="$sizeLimit" -v ram="$availableKb" 'BEGIN {
-		print ((list && ((bytes+list)*1.2 >= max || list*1.2 >= ram*1024)) || ram<32768) ? 1 : 0
-}'
+		if (ram < 32768) print "Available RAM " ram "KiB below 32768KiB."
+		else if (list && (bytes+list)*1.2 >= max) printf "Projected size %.0fB including headroom reaches limit %sB.", (bytes+list)*1.2, max
+		else if (list && list*1.2 >= ram*1024) printf "List requires %.0fB including headroom, available %sKiB.", list*1.2, ram
+		else print 0
+	}'
 }
 
-# Log tmpfs and file sizes for stage $1 on failure or at debug level.
+# Print elapsed seconds since uptime $1. Return the awk status.
+elapsedSince() {
+	awk -v start="$1" '{printf "%.2f", $1-start}' /proc/uptime
+}
+
+# Print the size of regular file $1 from metadata, or a dash if unavailable.
+# Follow the generation links without reading the list contents.
+fileBytes() {
+	ls -lnL "$1" 2>/dev/null | awk 'END {print ($5 ~ /^[0-9]+$/ ? $5 : "-")}'
+}
+
+# Log memory and storage for stage $1. Diagnostics never fail the build.
 buildStats() {
-	local stage="$1" free_kb shmem_kb tmp_avail tmp_used tm_bytes tm_lines
-	# Only collect routine metrics when debug logging is enabled.
-	# Failures keep a one-off snapshot at ERROR priority.
+	local stage="$1" stats lines
 	case "$stage" in
 		failed:*) ;;
 		*) [ "$LOGL" -ge 7 ] || return 0 ;;
 	esac
-	free_kb=$(awk '/^MemFree:/ { print $2; exit }' /proc/meminfo)
-	shmem_kb=$(awk '/^Shmem:/ { print $2; exit }' /proc/meminfo)
-	tmp_used=$(df -k /tmp | awk 'NR==2 {print $3}')
-	tmp_avail=$(df -k /tmp | awk 'END {print $(NF-2)}')
-	tm_bytes=0
-	tm_lines=0
-	[ -f "$TM" ] && {
-		tm_bytes=$(wc -c <"$TM")
-		tm_lines=$(wc -l <"$TM")
-	}
+	stats=$(awk '/^(MemFree|Shmem):/ {sub(/:$/, "", $1); printf "%s=%sKiB ", $1, $2}' /proc/meminfo)
+	stats="${stats}available=$(availableMemory || echo -)KiB $(df -k /tmp | awk 'END {print "tmpfs_used=" $(NF-3) "KiB tmpfs_avail=" $(NF-2) "KiB"}')"
+	stats="$stats temp=$(fileBytes "$TM")B allow=$(fileBytes "$TM_ALLOW")B active_block=$(fileBytes "$FINAL")B active_allow=$(fileBytes "$FINAL_ALLOW")B"
 	case "$stage" in
-		failed:*) loge "BUILD[$stage]: temp=${tm_bytes}B/${tm_lines}lines MemFree=${free_kb}KiB Shmem=${shmem_kb}KiB tmpfs_used=${tmp_used}KiB tmpfs_avail=${tmp_avail}KiB" ;;
-		*) logd "BUILD[$stage]: temp=${tm_bytes}B/${tm_lines}lines MemFree=${free_kb}KiB Shmem=${shmem_kb}KiB tmpfs_used=${tmp_used}KiB tmpfs_avail=${tmp_avail}KiB" ;;
+		after-sort) stats="$stats lines=$effective" ;;
+		failed:*)
+			lines=0
+			[ ! -f "$TM" ] || lines=$(wc -l <"$TM")
+			stats="$stats lines=$lines"
+			;;
 	esac
+	if [ "$DPATH" != /etc ]; then
+		stats="$stats storage_avail=$(df -k "$DPATH" 2>/dev/null | awk 'NF>=4 {free=$(NF-2)} END {print free}')KiB"
+	fi
+	case "$stage" in
+		failed:*) loge "BUILD[$stage]: $stats" ;;
+		*) logd "BUILD[$stage]: $stats" ;;
+	esac
+	return 0
 }
 
 # Report failed stage $1 and status $2, then return failure.
@@ -403,6 +422,7 @@ buildSpaceGuard() {
 	esac
 	# 16 MiB tmpfs reserve, plus the expected temporary output.
 	need_kb=$((extra_bytes / 1024 + (extra_bytes % 1024 != 0) + 16384))
+	logd "BUILD GUARD[$stage]: tmpfs_free=${free_kb}KiB required=${need_kb}KiB available=${available_kb}KiB"
 	if [ "$free_kb" -lt "$need_kb" ] || [ "$available_kb" -lt 32768 ]; then
 		loge "BUILD GUARD[$stage]: tmpfs_free=${free_kb}KiB required=${need_kb}KiB available=${available_kb}KiB (minimum 32768KiB)."
 		buildFailed "low-memory:$stage" 1
@@ -478,6 +498,7 @@ dropSlot() {
 recoverLists() {
 	local i
 	if [ -f "$PENDING" ]; then
+		logi "Interrupted publication detected. Forcing a rebuild and DNS restart."
 		rm -f "$CHK_FILE" || return 1
 		FORCE_RESTART=1
 	fi
@@ -526,21 +547,34 @@ stageLists() {
 # Publish a fresh or parked pair. One rename selects both lists and the
 # configuration. Keep the previous slot until the service request succeeds.
 publishLists() {
-	local slot
+	local slot started ignored
 	OLD=$(listSlot "$CURRENT")
 	SAVED=$(listSlot "$PARK")
 	NEW=0
 	if [ "$OLD" = 0 ] || [ "$SAVED" = 0 ]; then
 		NEW=1
 	fi
+	buildStats before-publish
+	logd "Publishing ${1:-fresh} lists: current=${OLD:-none} parked=${SAVED:-none}"
 	if [ "$1" = parked ]; then
 		NEW=$SAVED
 		[ -n "$NEW" ] || return 1
 	else
-		stageLists "$NEW" || return 1
+		stageLists "$NEW" || {
+			loge "Failed to stage lists in slot $NEW."
+			return 1
+		}
 	fi
 	slot="$ACTIVE_CONF.$NEW"
-	build_conf "$TM_CONF" "$slot" && dnsmasq --test -C "$TM_CONF" >"$DNSMASQ_TEST" 2>&1 || return 1
+	[ "$LOGL" -lt 6 ] || read -r started ignored </proc/uptime
+	build_conf "$TM_CONF" "$slot" || return 1
+	dnsmasq --test -C "$TM_CONF" >"$DNSMASQ_TEST" 2>&1 || {
+		loge "dnsmasq --test failed for slot $NEW (rc=$?)."
+		return 1
+	}
+	if [ "$LOGL" -ge 6 ]; then
+		logi "dnsmasq --test passed for slot $NEW in $(elapsedSince "$started")s. block-file=$(fileBytes "$slot/block")B allow-file=$(fileBytes "$slot/allow")B"
+	fi
 	build_conf "$slot/conf" "$CURRENT" || return 1
 	set_dnsmasq_action "$slot/conf"
 	[ -n "$OLD" ] && [ "$FORCE_RESTART" != 1 ] || DNSMASQ_ACTION=restart
@@ -554,11 +588,14 @@ publishLists() {
 		rm -f "$CURRENT"
 		return 1
 	fi
+	logi "Published slot $NEW (previous=${OLD:-none}, dnsmasq=$DNSMASQ_ACTION)."
+	buildStats after-publish
 	return 0
 }
 
 # Restore the last published pointer after a detected activation failure.
 rollbackLists() {
+	loge "DNS activation failed for slot $NEW. Restoring previous configuration (slot=${OLD:-none})."
 	if [ -n "$OLD" ]; then
 		switchLink "$ACTIVE_CONF.$OLD" "$CURRENT" || return 1
 	else
@@ -606,7 +643,8 @@ set_dnsmasq_action() {
 }
 
 # Process $2 as inline rules and file paths for mode $1. Append to $3 and
-# optional prune file $4 in source order. Abort on any read or write failure.
+# optional prune file $4 in source order. Update COUNT_CUSTOM and, at INFO,
+# the caller's rejected count. Abort on any read or write failure.
 append_rules() {
 	local mode="$1" entries="$2" dest="$3" roots="$4" item file counts
 	local batch="$PREFIX/$1.rules" list="$PREFIX/$1.entries"
@@ -621,6 +659,7 @@ append_rules() {
 				for file in "$batch" "$item"; do
 					counts=$(/sbin/adblock-tool "$mode" "$file" "$@") || return 1
 					if [ "$mode" = custom ]; then COUNT_CUSTOM=$((COUNT_CUSTOM + ${counts%% *})); fi
+					[ "$LOGL" -lt 6 ] || rejected=$((rejected + ${counts#* }))
 				done
 				: >"$batch" || return 1
 				;;
@@ -632,11 +671,13 @@ append_rules() {
 	done <"$list"
 	counts=$(/sbin/adblock-tool "$mode" "$batch" "$@") || return 1
 	if [ "$mode" = custom ]; then COUNT_CUSTOM=$((COUNT_CUSTOM + ${counts%% *})); fi
+	[ "$LOGL" -lt 6 ] || rejected=$((rejected + ${counts#* }))
 	rm -f "$list" "$batch"
 }
 
 # Build and publish the lists. Return failure before service activation on error.
 download() {
+	local extracted=0 invalid=0 rejected=0 started ignored allow_counts= roots prune_time= input=0
 	COUNT=0
 	SUBLIST=0
 
@@ -674,7 +715,7 @@ download() {
 	else
 		EXIT_REASON="There's no change of config and all the enabled lists are updated. Skipping..."
 		logn "$EXIT_REASON"
-		[ "$LOGL" -ge 6 ] && logi "$FINAL = $(count_effective "$FINAL" | number) domains in $(wc -c <"$FINAL" | number) Bytes."
+		[ "$LOGL" -ge 6 ] && logi "$FINAL = $(count_effective "$FINAL" | number) domains in $(fileBytes "$FINAL" | number) Bytes."
 		rm -f "$VRFY"
 		cronAdd
 		adExit 5
@@ -684,6 +725,7 @@ download() {
 	: >"$TM_ALLOW" || return 1
 
 	: >"$TM_PRUNE" || return 1
+	buildStats before-extraction
 	rm -f "$PREFIX/white.url"
 	COUNT=0
 	for i in $(echo "$BLACKLIST" | grep -Ev '^$' | tr " " "_" | tr ">" "\n"); do
@@ -697,6 +739,7 @@ download() {
 			listresult=$(awk -v h="$uriname" '$3 == h {print $4; exit}' "$ADHEAD")
 			ramresult=$(checkRam $COUNT $URL none $uriname)
 			[ "$ramresult" = 0 ] || {
+				loge "checkRam[$COUNT]: ${ramresult:-Check failed.}"
 				buildFailed "memory-$COUNT" 1
 				return 1
 			}
@@ -741,6 +784,7 @@ download() {
 						listresult=$(checkList $COUNT $u $SUBLIST $urinamed)
 						ramresult=$(checkRam $COUNT $u $SUBLIST $urinamed)
 						[ "$ramresult" = 0 ] || {
+							loge "checkRam[$COUNT/$SUBLIST]: ${ramresult:-Check failed.}"
 							buildFailed "memory-$COUNT" 1
 							return 1
 						}
@@ -787,9 +831,17 @@ download() {
 		}
 	done
 	continueUpdate || adExit 5
+	logi "Extraction: accepted=$extracted rejected=$invalid"
+	buildStats lists-extracted
 	if [ -n "$CUSTOM" ]; then
 		: >"$PREFIX/custom.rules" || return 1
 		append_rules custom "$CUSTOM" "$TM" "$TM_PRUNE" || return 1
+		logi "Custom blacklist: accepted=$COUNT_CUSTOM rejected=$rejected"
+		buildStats after-custom
+	fi
+	if [ "$LOGL" -ge 6 ]; then
+		rejected=0
+		read -r started ignored </proc/uptime
 	fi
 	set -f
 	logi "Whitelisting domains used in other parts of FreshTomato"
@@ -828,32 +880,48 @@ download() {
 		done
 	}
 	printf '%s\n' "$subsed" | tr ' ' '\n' >"$PREFIX/allow.rules" || return 1
+	logi "Whitelisting user-defined domains"
 	append_rules allow "$WHITELIST" "$TM_ALLOW" || return 1
 	set +f
 	# Keep all blocked parents. dnsmasq resolves exact exceptions at lookup.
 	continueUpdate || adExit 5
 	if [ -s "$TM_ALLOW" ]; then
 		buildSpaceGuard allow 0 || return 1
-		/sbin/adblock-tool sort "$TM_ALLOW" >/dev/null || {
+		if [ "$LOGL" -ge 6 ]; then
+			allow_counts=$(/sbin/adblock-tool sort "$TM_ALLOW")
+		else
+			/sbin/adblock-tool sort "$TM_ALLOW" >/dev/null
+		fi || {
 			buildFailed allow "$?"
 			return 1
 		}
 	fi
+	if [ "$LOGL" -ge 6 ]; then
+		set -- ${allow_counts:-0 0 0}
+		logi "Whitelist: accepted=$1 rejected=$rejected duplicates=$2 effective=$(($1 - $2)) elapsed=$(elapsedSince "$started")s"
+	fi
+	buildStats after-whitelist
 	effective=0
 	if [ -s "$TM_PRUNE" ]; then
 		continueUpdate || adExit 5
 		buildSpaceGuard prune 0 || return 1
+		if [ "$LOGL" -ge 6 ]; then
+			roots=$(wc -l <"$TM_PRUNE")
+			read -r started ignored </proc/uptime
+		fi
 		/sbin/adblock-tool prune "$TM" "$TM_PRUNE" || {
 			buildFailed prune "$?"
 			return 1
 		}
+		[ "$LOGL" -lt 6 ] || prune_time=$(elapsedSince "$started")
+		buildStats after-prune
 		rm -f "$TM_PRUNE"
 	fi
 	continueUpdate || adExit 5
 	if [ -s "$TM" ]; then
 		buildSpaceGuard sort 0 || return 1
 		logn "Sorting rules and removing duplicates"
-		read -r started ignored </proc/uptime
+		[ "$LOGL" -lt 6 ] || read -r started ignored </proc/uptime
 		bytes=$(wc -c <"$TM") || return 1
 		counts=
 		# Preserve first occurrences and trim in input order when needed.
@@ -863,6 +931,7 @@ download() {
 				buildFailed dedup "$?"
 				return 1
 			}
+			buildStats after-dedup
 			continueUpdate || adExit 5
 		fi
 		sorted=$(/sbin/adblock-tool sort "$TM") || {
@@ -882,17 +951,14 @@ download() {
 		esac
 		set -- $sorted
 		effective=$(($1 - $2 - $3))
-		buildStats after-sort
-		# Avoid 32-bit shell arithmetic overflow when processing large lists.
-		if [ "$pred" -gt 0 ]; then
-			efficiency=$(awk -v removed="$redun" -v total="$pred" 'BEGIN { printf "%.2f", (removed * 100) / total }')
-		else
-			efficiency="0.00"
-		fi
 		if [ "$LOGL" -ge 6 ]; then
-			elapsed=$(awk -v start="$started" '{printf "%.2f", $1-start}' /proc/uptime)
-			logi "Deduplication efficiency = ${efficiency}% / $redun lines removed. elapsed=${elapsed}s"
+			input=$pred
+			elapsed=$(elapsedSince "$started")
+			# Avoid 32-bit overflow when calculating percentages.
+			efficiency=$(awk -v removed="$redun" -v total="$pred" 'BEGIN {printf "%.2f", (total ? removed * 100 / total : 0)}')
+			logi "Deduplication efficiency = ${efficiency}% / $redun lines removed. Sort and dedup: input=$pred trimmed=$trimmed effective=$effective elapsed=${elapsed}s"
 		fi
+		buildStats after-sort
 		if [ "$trimmed" -gt 0 ]; then
 			logw "Trimmed $trimmed leading lines to fit the $sizeLimit byte limit. Consider using fewer or smaller lists."
 		fi
@@ -902,6 +968,9 @@ download() {
 		return 1
 	else
 		write_placeholder "$TM" "adblock block file" || return 1
+	fi
+	if [ -n "$prune_time" ]; then
+		logi "Prune: roots=$roots removed=$((extracted + COUNT_CUSTOM - input)) elapsed=${prune_time}s"
 	fi
 	buildSpaceGuard "publish" 0 || return 1
 	publishLists || {
@@ -922,16 +991,30 @@ download() {
 	return 0
 }
 
-# Append domains from list $1. Fail on I/O errors or an unusable source.
+# Append domains from list $1. At INFO update download totals and report
+# source $2 and list number $3. Fail on I/O errors or an unusable source.
 parsefile() {
-	local counts
-	buildSpaceGuard "extract-$3" "$(wc -c <"$1")" || return 1
-	counts=$(/sbin/adblock-tool extract "$1" "$TM") || return 1
+	local counts started ignored bytes
+	bytes=$(wc -c <"$1") || return 1
+	buildSpaceGuard "extract-$3" "$bytes" || return 1
+	if [ "$LOGL" -ge 6 ]; then
+		logi "[$3] Extracting domains from ${bytes}B."
+		read -r started ignored </proc/uptime
+	fi
+	counts=$(/sbin/adblock-tool extract "$1" "$TM") || {
+		loge "[$3] Domain extraction failed (rc=$?)."
+		return 1
+	}
 	if [ "${counts%% *}" -eq 0 ]; then
-		loge "[$3][$2] No valid domains found."
+		loge "[$3][$2] No valid domains found. Rejected ${counts#* } entries."
 		return 1
 	fi
-	logi "[$3][$2] Accepted ${counts%% *} domains, rejected ${counts#* } entries."
+	if [ "$LOGL" -ge 6 ]; then
+		extracted=$((extracted + ${counts%% *}))
+		invalid=$((invalid + ${counts#* }))
+		logi "[$3][$2] Accepted ${counts%% *} domains, rejected ${counts#* } entries. elapsed=$(elapsedSince "$started")s"
+		[ "$LOGL" -lt 7 ] || logd "[$3] Extraction: source=${bytes}B accumulated=$(fileBytes "$TM")B"
+	fi
 	buildSpaceGuard "extracted-$3" 0
 }
 
@@ -953,9 +1036,10 @@ cronDel() {
 	}
 }
 
-# Sample the main process after a confirmed restart. Missing data is harmless.
+# Sample the main process after restart or immediately after SIGHUP ($1).
+# The latter is asynchronous. Missing process data is harmless.
 dnsmasqStats() {
-	local pid stats rss vsz elapsed bytes lines
+	local pid stats rss vsz action lines
 	[ "$LOGL" -ge 4 ] || return 0
 	read -r pid 2>/dev/null </var/run/dnsmasq.pid || return 0
 	case "$pid" in
@@ -971,10 +1055,13 @@ dnsmasqStats() {
 	rss=${stats% *}
 	vsz=${stats#* }
 	if [ "$LOGL" -ge 6 ]; then
-		elapsed=$(awk -v start="$pr" '{printf "%.2f", $1-start}' /proc/uptime)
-		bytes=$(wc -c <"$FINAL") || return 0
-		lines=$(wc -l <"$FINAL") || return 0
-		logi "Dnsmasq pid=$pid restart_check=${elapsed}s blockfile=${bytes}B lines=$lines VmSize=${vsz}KiB VmRSS=${rss}KiB"
+		if [ "$1" = reload ]; then
+			action="immediately after SIGHUP (asynchronous)"
+		else
+			action="restart_check=$(elapsedSince "$pr")s"
+		fi
+		lines=${effective:-$(count_effective "$FINAL")}
+		logi "Dnsmasq pid=$pid $action blockfile=$(fileBytes "$FINAL")B lines=$lines VmSize=${vsz}KiB VmRSS=${rss}KiB"
 	fi
 	if [ "$rss" -gt 65536 ]; then
 		logw "Dnsmasq VmRSS=${rss}KiB exceeds 64 MiB including mapped lists."
@@ -987,8 +1074,11 @@ safeDnsmasqRestart() {
 	local left=10 pid
 	if [ "$DNSMASQ_ACTION" = reload ] && dnsreload; then
 		logi "Sent SIGHUP to dnsmasq."
+		[ "$LOGL" -lt 6 ] || dnsmasqStats reload
 		return 0
 	fi
+	[ "$DNSMASQ_ACTION" != reload ] || logw "SIGHUP failed. Falling back to restart."
+	logi "Restarting dnsmasq."
 	dnsrestart || return 1
 	while [ "$left" -gt 0 ]; do
 		if read -r pid 2>/dev/null </var/run/dnsmasq.pid && [ "$pid" -gt 1 ] 2>/dev/null && grep -q '^Name:[[:space:]]*dnsmasq$' "/proc/$pid/status" 2>/dev/null; then
@@ -1005,6 +1095,7 @@ safeDnsmasqRestart() {
 # reuse it if the configured storage still points to the same directory.
 unloadLists() {
 	if [ -L "$CURRENT" ]; then
+		logd "Parking active block and allow files."
 		listSlot "$CURRENT" >/dev/null || return 1
 		mv -fT "$CURRENT" "$PARK" || return 1
 	fi
@@ -1024,6 +1115,7 @@ adExit() {
 			else
 				rm -f "$CHK_FILE"
 				if rollbackLists; then
+					logi "Restored previous configuration and requested DNS restart."
 					[ "$NEW" = "$SAVED" ] || dropSlot "$NEW"
 				else
 					loge "Adblock rollback or DNS recovery failed."
@@ -1055,6 +1147,7 @@ adExit() {
 			;;
 		5)
 			if [ -n "$NEW" ] && [ "$NEW" != "$SAVED" ]; then
+				logd "Discarding unpublished slot $NEW."
 				dropSlot "$NEW" || logw "Unable to remove staged Adblock lists."
 			fi
 			[ -n "$EXIT_REASON" ] || EXIT_REASON="Build failed or superseded by a control request."

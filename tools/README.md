@@ -9,6 +9,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | Compare ARM and MIPS | [compare-platforms.py](ci/compare-platforms.py) |
 | Compare NVRAM names | [check-nvram.py](ci/check-nvram.py) |
 | Check BEGIN/END blocks | [check-blocks.py](ci/check-blocks.py) |
+| Check GUI calls against httpd | [check-asp.py](ci/check-asp.py) |
 | Check GUI JavaScript | [check-www.js](ci/check-www.js) |
 | Check shell syntax | [check-shell.py](ci/check-shell.py) |
 | Find unknown router symbols | [check-symbol-usage.py](ci/check-symbol-usage.py) |
@@ -111,6 +112,29 @@ conditionals or prove that a rule runs in every intended profile.
 
 CI fails on structural errors. Use `--strict` to fail on warnings too.
 Run the GUI and shell syntax checks after changing filters.
+
+### Check GUI calls against httpd
+
+```sh
+python3 tools/ci/check-asp.py
+python3 tools/ci/check-asp.py --verbose
+```
+
+Compare calls in top-level www templates (.asp, .jsx and .svg) with
+the public names in `httpd/tomato.c` (aspapi). For example, `showlog`
+dispatches to `asp_showsyslog`. Tags in JavaScript comments still count.
+The check also recognizes literal `exec=name` requests to `update.cgi`
+and postData assignments on named TomatoRefresh objects in the same
+file, including standalone .js files.
+
+The scan combines feature variants before installation and skips literal
+`#if 0` blocks. It does not evaluate build profiles, resolve computed
+names, verify C implementations or check handler-specific arguments.
+Run check-www.js as well to check JavaScript after installation filters.
+
+Unknown names or malformed ASP calls fail CI (exit 1). Missing inputs
+or an unreadable registry stop the check (exit 2). Use `--verbose` to
+see names without literal GUI references. These may have other callers.
 
 ### Check GUI JavaScript
 

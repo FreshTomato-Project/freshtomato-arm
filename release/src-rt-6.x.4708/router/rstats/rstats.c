@@ -31,6 +31,7 @@
 #include <sys/stat.h>
 #include <sys/ioctl.h>
 #include <stdint.h>
+#include <limits.h>
 #include <syslog.h>
 #ifdef USE_ZLIB
  #include <zlib.h>
@@ -313,13 +314,23 @@ static void save(int quick)
 static int decomp(const char *fname, void *buffer, int size, int max)
 {
 	int n = 0;
-
-	logmsg(LOG_DEBUG, "*** %s: fname=%s", __FUNCTION__, fname);
+	int bytes;
 #ifdef USE_ZLIB
 	gzFile f;
+#else
+	char cmd[256];
+#endif
+
+	/* Both read paths return an int byte count. */
+	if (size <= 0 || max <= 0 || max > INT_MAX / size)
+		return 0;
+
+	bytes = size * max;
+	logmsg(LOG_DEBUG, "*** %s: fname=%s", __FUNCTION__, fname);
+#ifdef USE_ZLIB
 
 	if ((f = gzopen(fname, "rb"))) {
-		n = gzread(f, buffer, (unsigned)(size * max));
+		n = gzread(f, buffer, (unsigned)bytes);
 		gzclose(f);
 
 		if (n <= 0)
@@ -330,13 +341,11 @@ static int decomp(const char *fname, void *buffer, int size, int max)
 	else
 		logmsg(LOG_DEBUG, "*** %s: cannot open %s for reading (%s)", __FUNCTION__, fname, strerror(errno));
 #else
-	char cmd[256];
-
 	unlink(uncomp_fn);
 
 	snprintf(cmd, sizeof(cmd), "gzip -dc %s > %s", fname, uncomp_fn);
 	if (system(cmd) == 0) {
-		n = f_read(uncomp_fn, buffer, size * max);
+		n = f_read(uncomp_fn, buffer, bytes);
 		_dprintf("%s: n=%d\n", __FUNCTION__, n);
 		if (n <= 0)
 			n = 0;
@@ -348,7 +357,7 @@ static int decomp(const char *fname, void *buffer, int size, int max)
 
 	unlink(uncomp_fn);
 #endif
-	memset((char *)buffer + (size * n), 0, (max - n) * size);
+	memset((char *)buffer + (size_t)n * size, 0, (size_t)(max - n) * size);
 
 	return n;
 }

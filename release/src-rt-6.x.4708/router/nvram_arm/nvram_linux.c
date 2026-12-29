@@ -1,5 +1,7 @@
 /*
  * nvram_linux.c: Linux userspace access to NVRAM variables
+ *
+ * https://freshtomato.org/
  */
 
 /*

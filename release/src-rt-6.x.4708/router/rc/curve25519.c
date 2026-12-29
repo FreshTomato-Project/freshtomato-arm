@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * curve25519.c: Curve25519 scalar multiplication
+ *
+ * https://freshtomato.org/
  */
 
 /*

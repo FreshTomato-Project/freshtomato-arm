@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	qos-classify.asp: Traffic classification
+
+	Assign traffic to QoS classes using ordered rules.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	qos-graphs.asp: QoS graphs
+
+	Compare bandwidth use and connection counts by class.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	qos-settings.asp: Quality of service
+
+	Configure link speeds and bandwidth allocation for traffic classes.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

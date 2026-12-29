@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	qos-ctrate.asp: Connection transfer rates
+
+	Inspect upload and download rates for individual connections.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

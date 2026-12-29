@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	qos-detailed.asp: QoS connection details
+
+	Inspect tracked connections and their assigned traffic classes.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

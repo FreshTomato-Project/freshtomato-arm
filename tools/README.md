@@ -190,6 +190,35 @@ that branch with arm-master. The daily report runs from ARM at 04:17 UTC.
 Review differences before porting changes. Shared patches can target
 different upstream source revisions.
 
+### Review companion changes
+
+From a feature branch targeting ARM, compare committed changes to a local
+MIPS checkout. Update the peer checkout first and verify its branch.
+
+```sh
+python3 tools/ci/compare-platforms.py ../freshtomato-mips --pr-base "$(git merge-base HEAD origin/arm-master)"
+python3 tools/ci/tests/test_pr_platforms.py
+```
+
+This advisory mode also accepts two MIPS checkouts. It extends the usual
+scope to maintained router modules, router/Makefile, config/config.in and
+config_base. It ignores uncommitted edits and treats moves as delete plus
+add. It compares paths, Git modes and object IDs, without building firmware.
+
+**FreshTomato companion changes** compares a PR test merge to its first
+parent and checks both other public branch tips. A manual run checks the
+selected branch's last commit against its first parent. Open the Actions
+summary and check the commit IDs. Branch tips can change between runs.
+
+- **Check matching change/deletion** means the peer matches the old file.
+  Review these first. A platform-specific change can be intentional.
+- **Already aligned** includes files absent on both sides after deletion.
+- Prior differences and missing paths need separate review. Check upstream
+  package versions before porting a patch.
+
+Each group shows up to 20 paths. Aligned files are counted only. Differences
+do not fail CI. A fetch warning means the comparison is incomplete.
+
 ### Check tomato.cgi form fields
 
 ```sh

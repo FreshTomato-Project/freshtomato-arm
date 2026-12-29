@@ -33,6 +33,7 @@ endef
 define CMAKE_CrossOptions
 	( \
 	echo "SET(CMAKE_CROSSCOMPILING TRUE)" >>$(1); \
+	echo "SET(CMAKE_POLICY_VERSION_MINIMUM \"3.5\")" >>$(1); \
 	echo "SET(TOP \"$(TOP)\")" >>$(1); \
 	echo "SET(CMAKE_SYSTEM_NAME Linux)" >>$(1); \
 	echo "SET(CMAKE_SYSTEM_VERSION \"$(LINUX_KERNEL)\")" >>$(1); \
@@ -2811,10 +2812,11 @@ libncurses-clean:
 mysql/target/Makefile:
 	@mkdir -p mysql/host
 	cd mysql/host && \
-		cmake -DWITH_SSL=system \
+		cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+			-DWITH_SSL=system \
 			-DCMAKE_BUILD_TYPE=Release \
-			-DCMAKE_C_FLAGS="" \
-			-DCMAKE_CXX_FLAGS="" \
+			-DCMAKE_C_FLAGS="-std=gnu99 -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration" \
+			-DCMAKE_CXX_FLAGS="-std=gnu++11" \
 			-DCMAKE_C_COMPILER=$(CC:$(CROSS_COMPILE)%=%) \
 			-DCMAKE_CXX_COMPILER=$(CXX:$(CROSS_COMPILE)%=%) \
 			-DWITH_ZLIB=system \
@@ -2835,6 +2837,8 @@ mysql/target/Makefile:
 			-DCMAKE_C_FLAGS="-Wall $(EXTRACFLAGS) -DNDEBUG -fno-delete-null-pointer-checks -funit-at-a-time -ffunction-sections -fdata-sections -fPIC -I$(TOP)/zlib/staged/usr/include -I$(TOP)/$(OPENSSLDIR)/staged/usr/include -I$(TOP)/libncurses/staged/usr/include" \
 			-DCMAKE_CXX_FLAGS="-Wall $(EXTRA_CXXFLAGS) -DNDEBUG -ffunction-sections -fdata-sections -fPIC" \
 			-DCMAKE_EXE_LINKER_FLAGS="-Wl,--gc-sections -fPIC -L$(TOP)/zlib/staged/usr/lib -L$(TOP)/$(OPENSSLDIR)/staged/usr/lib -L$(TOP)/libncurses/staged/usr/lib -lz -lssl -lcrypto -lncurses" \
+			-DCMAKE_MODULE_LINKER_FLAGS="-L$(TOP)/zlib/staged/usr/lib -L$(TOP)/$(OPENSSLDIR)/staged/usr/lib -L$(TOP)/libncurses/staged/usr/lib" \
+			-DCMAKE_SHARED_LINKER_FLAGS="-L$(TOP)/zlib/staged/usr/lib -L$(TOP)/$(OPENSSLDIR)/staged/usr/lib -L$(TOP)/libncurses/staged/usr/lib" \
 			-DDISABLE_SHARED=FALSE \
 			-DHAVE_LIBPTHREAD=TRUE \
 			-DWITH_DEBUG=FALSE \
@@ -3168,7 +3172,7 @@ $(BT_TARGET)/build/Makefile:
 				-L$(TOP)/$(OPENSSLDIR)/staged/usr/lib -lz -levent -lpthread -lstdc++ -lcurl -lssl -lcrypto" \
 			-DENABLE_UTP=ON -DENABLE_UTILS=ON -DENABLE_NLS=OFF -DENABLE_CLI=OFF -DENABLE_GTK=OFF -DENABLE_QT=OFF -DENABLE_MAC=OFF -DENABLE_TESTS=OFF -DWITH_INOTIFY=OFF -DWITH_KQUEUE=OFF \
 			-DUSE_SYSTEM_EVENT2=ON -DUSE_SYSTEM_DHT=OFF -DUSE_SYSTEM_UTP=OFF -DUSE_SYSTEM_B64=OFF -DUSE_SYSTEM_MINIUPNPC=OFF -DUSE_SYSTEM_NATPMP=OFF -DWITH_SYSTEMD=OFF -DINSTALL_DOC=OFF \
-			$(if $(TCONFIG_BCMARM),-DUSE_SYSTEM_PSL=OFF -DUSE_SYSTEM_DEFLATE=OFF -DWITH_APPINDICATOR=OFF,-DENABLE_LIGHTWEIGHT=ON -DWITH_LIBAPPINDICATOR=OFF) \
+			$(if $(TCONFIG_BCMARM),-DUSE_SYSTEM_PSL=OFF -DUSE_SYSTEM_DEFLATE=OFF -DWITH_APPINDICATOR=OFF -DRUN_CLANG_TIDY=OFF,-DENABLE_LIGHTWEIGHT=ON -DWITH_LIBAPPINDICATOR=OFF) \
 			-DWITH_CRYPTO=openssl \
 			-DCURL_INCLUDE_DIR=$(TOP)/$(LIBCURL_TARGET)/staged/usr/include \
 			-DCURL_LIBRARY=$(TOP)/$(LIBCURL_TARGET)/staged/usr/lib/libcurl.so \
@@ -3565,6 +3569,7 @@ getdns/build/Makefile:
 			-DCMAKE_DISABLE_FIND_PACKAGE_Libsystemd=TRUE \
 			-DUSE_LIBIDN2=FALSE \
 			-DFORCE_COMPAT_STRPTIME=TRUE \
+			-DBSD_LIBRARY=FALSE \
 			..
 
 getdns: getdns/build/Makefile

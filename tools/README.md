@@ -31,12 +31,23 @@ from the repository root. Stage new files first. The checker reads working tree 
 python3 tools/ci/check-file-headers.py --base HEAD
 python3 tools/ci/check-file-headers.py --base "$(git merge-base HEAD origin/arm-master)"
 python3 tools/ci/check-file-headers.py --all
+python3 tools/ci/check-file-headers.py --all --summary
+python3 tools/ci/check-file-headers.py --all mdu
+python3 tools/ci/check-file-headers.py --all httpd shared --summary
 ```
 
 Substitute your target branch for `origin/arm-master`. The first command checks local
 additions. The second includes committed additions on your branch. PRs check additions
 against the first parent of the test merge. Git-detected renames and edits are skipped.
 `--all` reports historical findings without failing on them.
+
+Use bare router directory names to limit an audit. The report lists matching
+files too. Add `--summary` to suppress file names. Counts distinguish standard
+headers, otherwise conforming headers with the short GPL notice used by MDU,
+other opening comments (including SPDX notices) and files
+without a complete opening comment. A template difference does not establish
+that a license is missing. Preserve existing terms when updating headers.
+Filters and summaries are audit-only so PR checks always cover all modules.
 
 The checker covers userspace C under the router modules listed in `MODULES` and
 complete ASP pages under `www`. It recognises pages by a doctype, html, head or body

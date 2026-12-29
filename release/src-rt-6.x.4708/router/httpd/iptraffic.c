@@ -1,12 +1,15 @@
 /*
+ * iptraffic.c: Per-IP traffic statistics for the web interface
  *
- * IPTraffic monitoring extensions for Tomato
+ * Combine LAN accounting counters with TCP and UDP connection counts
+ * for each monitored IP address.
+ *
  * Copyright (C) 2011-2012 Augusto Bott
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  * This program is free software; you can redistribute it and/or
@@ -18,6 +21,9 @@
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
 

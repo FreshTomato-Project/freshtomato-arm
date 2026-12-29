@@ -1,9 +1,12 @@
 /*
+ * devlist.c: Network device discovery
+ *
+ * Collect ARP entries and wireless client details for the device list.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

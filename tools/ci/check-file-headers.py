@@ -200,6 +200,17 @@ def audit_c(path, text, errors):
 
 def show_origin(path):
     """Report Git evidence for one file without assigning ownership."""
+    direct = ["git", "--literal-pathspecs", "log", "--no-follow", "--no-renames",
+              "--diff-filter=A", "-1", "--format=%H%x00%as%x00%an%x00%B", "HEAD", "--", str(path)]
+    entry = subprocess.check_output(direct, cwd=ROOT).decode("utf-8", "replace")
+    addition = None
+    if entry:
+        addition, day, who, body = entry.split("\0", 3)
+        print(f"  Path added {day} by {who!r} in {addition} at {str(path)!r}")
+        print(f"  Message: {body.strip()!r}")
+    else:
+        print("  No direct addition found for this path in HEAD history.")
+
     command = ["git", "--literal-pathspecs", "log", "--follow", "--find-renames",
                "--diff-filter=AR", "--name-status", "-z", "--format=%H%x00%as%x00%an%x00%B",
                "HEAD", "--", str(path)]
@@ -214,10 +225,12 @@ def show_origin(path):
             target = next(fields)
             print(f"  Rename {commit[:12]}: {name!r} -> {target!r}")
         elif status == "A":
-            print(f"  Added {date} by {author!r} in {commit} at {name!r}")
+            if commit == addition and name == str(path):
+                return
+            print(f"  Followed history: added {date} by {author!r} in {commit} at {name!r}")
             print(f"  Message: {message.strip()!r}")
             return
-    print("  No addition found in the available HEAD history.")
+    print("  No addition found in followed history.")
 
 
 def main():
@@ -228,7 +241,7 @@ def main():
     mode.add_argument("--base", help="check additions since this commit, including staged files")
     parser.add_argument("--summary", action="store_true", help="only show audit totals")
     parser.add_argument("--origins", action="store_true",
-                        help="show Git history for missing copyright notices (use --all)")
+                        help="show Git history for missing copyright notices or malformed headers (use --all)")
     parser.add_argument("modules", nargs="*", help="router directories to audit, e.g. rc shared")
     args = parser.parse_args()
     if args.origins:
@@ -281,7 +294,7 @@ def main():
             labels[label] += 1
             reasons.update(errors)
             if args.origins:
-                if missing_credit:
+                if missing_credit or "missing or malformed opening comment" in errors:
                     print(f"File: {str(path)!r}")
                     show_origin(path)
             elif not args.summary:

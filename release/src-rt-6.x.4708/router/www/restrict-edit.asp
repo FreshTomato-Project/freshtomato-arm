@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	restrict-edit.asp: Access rule editor
+
+	Select affected devices, time periods and services for an access rule.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	forward-basic-ipv6.asp: IPv6 inbound rules
+
+	Allow incoming traffic to selected IPv6 hosts and ports.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

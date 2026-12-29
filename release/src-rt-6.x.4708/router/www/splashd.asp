@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	splashd.asp: Captive portal
+
+	Configure the splash page and client access conditions.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2008 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

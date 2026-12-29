@@ -26,6 +26,78 @@ Paths below are relative to that router directory.
 | A package | Package recipe, `patches/` series, build, install and cleanup |
 | A device | Board detection, flash layout, interface mapping, LEDs, buttons and target documentation |
 
+## Headers for new C files and ASP pages
+
+Use these templates for new FreshTomato userspace `.c` files and complete
+`.asp` pages. Leave existing headers intact when editing or moving files.
+Preserve attribution and licensing terms when reusing code. Exclude generated
+files, third-party sources, SDKs and kernel code.
+
+Use the actual filename, year and copyright holder. Author credit is
+optional, with or without an email address. Omit the example author line
+unless you replace it with a real credit.
+
+### C source files
+
+Start with a block comment before any includes. Summarise the component
+on the first text line. Add details where useful. For original FreshTomato
+code under GPL version 2 or later, use the following notice.
+
+```c
+/*
+ * adblock-tool.c: rc adblock-tool applet
+ *
+ * Prepare and compact private Adblock build files before publication.
+ *
+ * Copyright (C) 2026 FreshTomato
+ * https://freshtomato.org/
+ *
+ * Author: Jane Doe <jane@example.org>
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation; either version 2 of
+ * the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+```
+
+### ASP pages
+
+Put the filename and page purpose immediately inside the comment after
+the doctype. Follow with one or two sentences describing what the user
+can do on the page. Include the project name, copyright and website.
+Retain all applicable notices. This example sets no new GUI license.
+
+```html
+<!DOCTYPE html>
+<!--
+	advanced-adblock-v3.asp: Adblock v3 configuration
+
+	Choose blocklist sources, manage exceptions and schedule updates
+	for DNS-based ad blocking.
+
+	FreshTomato GUI
+	Copyright (C) 2026 FreshTomato
+	https://freshtomato.org/
+
+	Author: Jane Doe <jane@example.org>
+-->
+<html lang="en-GB">
+```
+
+Keep each comment delimiter alone on its own line so `www/Makefile`
+can strip the source header when installing the page. Do not insert
+this HTML header into fragments or endpoints returning JavaScript,
+JSON or other data.
+
 ## Keep builds portable
 
 - Use C89/C90 syntax for FreshTomato userspace C. Declare variables at the

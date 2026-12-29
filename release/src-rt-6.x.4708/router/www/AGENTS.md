@@ -2,6 +2,11 @@
 
 Apply the root and router instructions. Check the matching httpd handler when changing a form or response format.
 
+## New ASP pages
+
+- Follow the extended ASP template in DEVELOPING.md. Start with <!DOCTYPE html> and a multiline HTML comment containing the filename, purpose, a short description of user actions, FreshTomato GUI, copyright and project URL. Author credit is optional.
+- Keep <!-- and --> on separate lines by themselves for removal by www/Makefile. Preserve applicable notices. Exclude fragments and data endpoints.
+
 ## Choose a model
 
 - Inspect a comparable page and the relevant parts of tomato.js, wireless.js for Wi-Fi and any page-specific includes. Verify helper signatures in this branch.

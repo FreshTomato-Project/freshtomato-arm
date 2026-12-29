@@ -69,6 +69,12 @@
 - Verify the availability of kernel features, modules and interfaces before relying on them.
 - Do not assume that capabilities available on the compilation server are available on the target router.
 
+## New source file headers
+
+- Follow the header templates in DEVELOPING.md for new FreshTomato userspace .c files and complete .asp pages. Use the actual filename, purpose, copyright holder, year and project URL. Author credit is optional.
+- Start C files with a block comment including the applicable license notice. For ASP pages, follow router/www/AGENTS.md and describe what users can do on the page.
+- Preserve existing credits and license terms. Exclude generated, third-party, SDK and kernel files. Avoid unrelated header changes.
+
 ## C programming
 
 - Use ANSI C89/C90 syntax in FreshTomato userspace C on ARM and MIPS. Keep the existing compiler mode and target APIs.

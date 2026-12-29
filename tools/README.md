@@ -22,6 +22,28 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | Update patches after importing new sources | [refresh-patches.py](refresh-patches.py) |
 | Copy a patch-only commit between ARM and MIPS | [port-patches.py](port-patches.py) |
 
+## New C and ASP headers
+
+Use the [templates](../DEVELOPING.md) and run [check-file-headers.py](ci/check-file-headers.py)
+from the repository root. Stage new files first. The checker reads working tree contents.
+
+```sh
+python3 tools/ci/check-file-headers.py --base HEAD
+python3 tools/ci/check-file-headers.py --base "$(git merge-base HEAD origin/arm-master)"
+python3 tools/ci/check-file-headers.py --all
+```
+
+Substitute your target branch for `origin/arm-master`. The first command checks local
+additions. The second includes committed additions on your branch. PRs check additions
+against the first parent of the test merge. Git-detected renames and edits are skipped.
+`--all` reports historical findings without failing on them.
+
+The checker covers userspace C under the router modules listed in `MODULES` and
+complete ASP pages under `www`. It recognises pages by a doctype, html, head or body
+tag at the start of a line. Review skipped fragments manually if in doubt.
+Maintain the directory exclusions for imported and generated code. For legitimate
+license exceptions, preserve the original notice and review the scope of the check.
+
 ## Run the checks locally
 
 ```sh

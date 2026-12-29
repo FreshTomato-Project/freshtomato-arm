@@ -4,6 +4,9 @@
  * Print the elapsed time in seconds for the selected WAN prefix (default: wan).
  * Print zero if the link is down or its start time cannot be read.
  *
+ * Original author: Jean-Yves Avenard (2011)
+ * Introduced in commit 8503cd40db11 (SNMP - wanuptime utility).
+ *
  * Fixes/updates (C) 2018 - 2026 pedro
  * https://freshtomato.org/
  *

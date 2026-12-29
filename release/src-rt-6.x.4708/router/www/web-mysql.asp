@@ -115,7 +115,7 @@ function verifyFields(focused, quiet) {
 	if (!v_range(E('_mysql_check_time'), quiet || !ok, 0, 55)) ok = 0;
 	if (!v_range(E('_mysql_sleep'), quiet || !ok, 1, 60)) ok = 0;
 	if (!v_range(E('_mysql_key_buffer'), quiet || !ok, 1, 1024)) ok = 0;
-	if (!v_range(E('_mysql_max_allowed_packet'), quiet || !ok, 1, 1024000)) ok = 0;
+	if (!v_range(E('_mysql_max_allowed_packet'), quiet || !ok, 1, 1024)) ok = 0;
 	if (!v_range(E('_mysql_thread_stack'), quiet || !ok, 1, 1024000)) ok = 0;
 	if (!v_range(E('_mysql_thread_cache_size'), quiet || !ok, 1, 999999)) ok = 0;
 	if (!v_range(E('_mysql_table_open_cache'), quiet || !ok, 1, 999999)) ok = 0;

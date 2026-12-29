@@ -25,7 +25,7 @@
 
 #define	V_NONE			VT_NONE,	{ }, 			{ }
 #define V_01			VT_RANGE,	{ .l = 0 },		{ .l = 1 }
-#define V_PORT			VT_RANGE,	{ .l = 2 },		{ .l = 65535 }
+#define V_PORT			VT_RANGE,	{ .l = 1 },		{ .l = 65535 }
 #define V_ONOFF			VT_LENGTH,	{ .i = 2 },		{ .i = 3 }
 #define V_WORD			VT_LENGTH,	{ .i = 1 },		{ .i = 16 }
 #define V_LENGTH(min, max)	VT_LENGTH,	{ .i = min },		{ .i = max }
@@ -1435,7 +1435,7 @@ static const nvset_t nvset_list[] = {
 	{ "bt_port",			V_PORT				},
 	{ "bt_dir",			V_LENGTH(0, 50)			},
 	{ "bt_settings",		V_LENGTH(0, 50)			},
-	{ "bt_settings_custom",		V_LENGTH(0, 50)			},
+	{ "bt_settings_custom",		V_LENGTH(0, 60)			},
 	{ "bt_incomplete",		V_01				},
 	{ "bt_autoadd",			V_01				},
 	{ "bt_rpc_enable",		V_01				},
@@ -1469,7 +1469,7 @@ static const nvset_t nvset_list[] = {
 	{ "bt_ul_queue_size",		V_RANGE(1, 30)			},
 	{ "bt_message",			V_RANGE(0, 3)			},
 	{ "bt_log",			V_01				},
-	{ "bt_log_path",		V_LENGTH(0, 50)			},
+	{ "bt_log_path",		V_LENGTH(0, 80)			},
 #endif
 
 #ifdef TCONFIG_NFS

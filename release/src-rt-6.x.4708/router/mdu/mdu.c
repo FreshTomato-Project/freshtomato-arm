@@ -1,6 +1,9 @@
 /*
+ * mdu.c: Mini DDNS Updater
  *
- * MDU -- Mini DDNS Updater
+ * Update dynamic DNS records through provider APIs or a custom URL.
+ * Use the optional cookie file to skip updates when the address is unchanged.
+ *
  * Copyright (C) 2007-2009 Jonathan Zarate
  *
  * Licensed under GNU GPL v2 or later versions.

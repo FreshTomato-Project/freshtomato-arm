@@ -1,7 +1,11 @@
 /*
+ * base64.c: Base64 conversion
+ *
+ * Encode and decode buffers and calculate the required output sizes.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
+ * https://freshtomato.org/
  *
  */
 

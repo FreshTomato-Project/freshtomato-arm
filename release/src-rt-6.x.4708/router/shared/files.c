@@ -1,9 +1,12 @@
 /*
+ * files.c: File and directory helpers
+ *
+ * Check paths and read or write binary data and text files.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

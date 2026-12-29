@@ -1,9 +1,12 @@
 /*
+ * id.c: Router model identification
+ *
+ * Determine the hardware type and router model from board identifiers.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

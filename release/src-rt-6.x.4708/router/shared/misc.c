@@ -1,9 +1,12 @@
 /*
+ * misc.c: Router configuration helpers
+ *
+ * Build interface-specific NVRAM keys and query bridge and WAN state.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

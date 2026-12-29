@@ -1,14 +1,17 @@
-#include <tomato_config.h>
-
 /*
+ * defaults.c: Factory NVRAM settings
+ *
+ * Look up default values and restore configuration variables for router interfaces.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */
+
+#include <tomato_config.h>
 
 
 #include "tomato_profile.h"

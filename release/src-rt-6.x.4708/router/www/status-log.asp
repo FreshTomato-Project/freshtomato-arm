@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	status-log.asp: System log
+
+	Read and filter recent router events.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

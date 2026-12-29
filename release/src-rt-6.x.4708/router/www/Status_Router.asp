@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+	Status_Router.asp: WAN IP address
+
+	Display the primary WAN address on a minimal status page.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+-->
 <html lang="en-GB">
 <head>
 <meta http-equiv="content-type" content="text/html;charset=utf-8">

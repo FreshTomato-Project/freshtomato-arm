@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	status-devices.asp: Device list
+
+	Inspect connected devices, addresses and wireless link details.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

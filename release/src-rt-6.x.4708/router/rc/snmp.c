@@ -1,9 +1,11 @@
 /*
- * snmp.c
+ * snmp.c: SNMP agent
+ *
+ * Configure the SNMP service and control the agent process.
  *
  * Copyright (C) 2011 shibby
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

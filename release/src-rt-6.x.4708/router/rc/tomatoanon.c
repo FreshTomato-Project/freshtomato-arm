@@ -1,9 +1,11 @@
 /*
- * tomatoanon.c
+ * tomatoanon.c: TomatoAnon updates
+ *
+ * Manage scheduled statistics submissions and firmware version checks.
  *
  * Copyright (C) 2012 shibby
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

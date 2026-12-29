@@ -1,9 +1,11 @@
 /*
- * telssh.c
+ * telssh.c: Remote shell services
+ *
+ * Prepare login files and SSH host keys and manage Dropbear and Telnet.
  *
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

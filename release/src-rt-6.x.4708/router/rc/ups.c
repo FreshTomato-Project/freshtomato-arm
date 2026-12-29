@@ -1,9 +1,11 @@
 /*
- * ups.c
+ * ups.c: UPS monitoring
+ *
+ * Manage apcupsd and install the CGI helpers used by the status page.
  *
  * Copyright (C) 2011 shibby
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

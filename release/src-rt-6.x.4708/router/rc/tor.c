@@ -1,9 +1,11 @@
 /*
- * tor.c
+ * tor.c: Tor service
+ *
+ * Prepare the Tor configuration and manage the daemon.
  *
  * Copyright (C) 2011 shibby
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

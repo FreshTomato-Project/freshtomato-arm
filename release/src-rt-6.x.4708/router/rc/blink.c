@@ -1,9 +1,12 @@
 /*
+ * blink.c: Network activity indicator
+ *
+ * Blink an LED according to traffic on the selected network interface.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

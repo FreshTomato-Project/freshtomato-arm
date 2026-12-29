@@ -1,9 +1,12 @@
 /*
+ * gpio.c: GPIO command interface
+ *
+ * Read GPIO inputs and control output pins from the command line.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

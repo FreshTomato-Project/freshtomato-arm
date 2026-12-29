@@ -1,9 +1,12 @@
 /*
+ * blink_br.c: LAN link indicator
+ *
+ * Drive the bridge LED from the link state of the model's LAN ports.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

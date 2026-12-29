@@ -1,9 +1,12 @@
 /*
+ * buttons.c: Router button actions
+ *
+ * Poll hardware buttons and dispatch the actions assigned to them.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

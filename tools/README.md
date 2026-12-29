@@ -171,6 +171,25 @@ default, and web code may create its own properties.
 The GitHub Actions summary is advisory. Findings do not fail a build.
 Missing input trees, unrecognized main tables and script errors fail the job.
 
+### Review potentially unused NVRAM defaults
+
+```sh
+python3 tools/ci/check-nvram.py --orphans
+python3 tools/ci/check-nvram.py --orphans --verbose
+```
+
+Start with defaults that have no matching validator, direct read, write
+or web reference in the NVRAM audit. Look for whole names passed to
+helpers or macros in the same source files and available wlconf C sources.
+The CI summary lists review candidates and entries found only inside
+literal `#if 0` blocks. Verbose mode also lists the other groups.
+
+A token match can be incidental. Indexed names, WAN and LAN prefixes,
+wireless and SDK settings are grouped separately because other code can
+build their names dynamically or consume them in binaries. Review the
+device startup code, package patches and external consumers before
+removing anything. Missing references alone do not prove a key is unused.
+
 ### Check BEGIN/END blocks
 
 ```sh

@@ -21,6 +21,8 @@ on:
       - 'release/*/router/shared/*'
       - 'release/*/router/httpd/*'
       - 'release/*/router/www/*'
+      - 'release/*/router/wlconf_arm*/*.c'
+      - 'release/src-rt/wlconf/*.c'
   push:
     branches: [arm-master, mips-master, mips-RT-AC]
     paths:
@@ -41,6 +43,8 @@ on:
       - 'release/*/router/shared/*'
       - 'release/*/router/httpd/*'
       - 'release/*/router/www/*'
+      - 'release/*/router/wlconf_arm*/*.c'
+      - 'release/src-rt/wlconf/*.c'
 
 permissions:
   contents: read
@@ -76,13 +80,20 @@ jobs:
             /release/src*/router/www/*.asp
             /release/src*/router/www/*.js
             /release/src*/router/www/*.jsx
+            /release/src*/router/wlconf_arm*/*.c
+            /release/src-rt/wlconf/*.c
       - name: Compare NVRAM names
         shell: bash
         run: |
           set -euo pipefail
           python3 tools/ci/check-nvram.py | tee "$RUNNER_TEMP/nvram"
+          python3 tools/ci/check-nvram.py --orphans | tee "$RUNNER_TEMP/orphans"
           {
             echo '### NVRAM audit (advisory)'
             echo
             sed 's/^/    /' "$RUNNER_TEMP/nvram"
+            echo
+            echo '### NVRAM defaults for review (advisory)'
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/orphans"
           } >> "$GITHUB_STEP_SUMMARY"

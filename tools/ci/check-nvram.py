@@ -29,10 +29,11 @@ def clean(source):
     return TOKEN.sub(lambda m: ' ' + '\n' * m[0].count('\n') if m[0].startswith('/') else m[0], source)
 
 
-def table(source, path, start):
-    """Return first locations by name and possible duplicates within each table."""
+def table(source, path, start, disabled=None):
+    """Return locations and duplicates, optionally tracking names found only under #if 0."""
     names, seen, duplicates = {}, defaultdict(list), []
     branches = {}
+    zero = set()
     main_seen = False
     active = None
     macro = None
@@ -43,6 +44,8 @@ def table(source, path, start):
             cmd = directive[1]
             if cmd.startswith('if'):
                 branches[number] = 0
+                if cmd == 'if' and line[directive.end():].strip() == '0':
+                    zero.add(number)
             elif cmd == 'endif':
                 branches.popitem()
             else:
@@ -60,6 +63,12 @@ def table(source, path, start):
             if active in ('router_defaults', 'nvset_list') and not macro:
                 main_seen = True
             key = row[1] + ('*' if row[2] else '') + (row[3] or '')
+            if disabled is not None:
+                if any(n in zero and branch == 0 for n, branch in branches.items()):
+                    if key not in names:
+                        disabled.add(key)
+                else:
+                    disabled.discard(key)
             names.setdefault(key, site)
             history = seen[macro or active, key]
             for previous, scope in history:
@@ -87,8 +96,8 @@ def canonical(key, known):
     return key
 
 
-def references(router, known):
-    """Return first C read, C write and web locations for literal keys."""
+def references(router, known, tokens=None):
+    """Return first reference locations and optionally index other literal mentions."""
     reads, writes, web, generated = {}, {}, {}, set()
     for folder in CORE + EXTRA:
         base = router / folder
@@ -112,6 +121,8 @@ def references(router, known):
             if not shell and folder != 'www':
                 source = clean(source)
             relative = path.relative_to(router).as_posix()
+            if tokens is not None and relative != 'shared/defaults.c':
+                collect_tokens(tokens, source, relative)
             for number, line in enumerate(source.splitlines(), 1):
                 site = f'{relative}:{number}'
                 if shell:
@@ -147,16 +158,64 @@ def references(router, known):
     return reads, writes, web, generated
 
 
-def audit(router, verbose):
+# Record the first spelling of each token in source, using relative locations only.
+def collect_tokens(tokens, source, relative):
+    for number, line in enumerate(source.splitlines(), 1):
+        for word in re.findall(r'[A-Za-z_][A-Za-z0-9_]*', line):
+            tokens.setdefault(word, f'{relative}:{number}')
+
+
+# Classify defaults with no direct references. Return the group and any evidence.
+def classify(key, tokens):
+    if key in tokens:
+        return 'Mentioned', tokens[key]
+    if '*' in key or re.match(r'^rrule\d+$', key):
+        return 'Indexed', ''
+    if re.match(r'^(wl\d*|acs|bsd|dpsta)_', key) or 'gmac3' in key or key == 'bhdr_enable':
+        return 'Driver or SDK', ''
+    if key.startswith(('wan_', 'lan_')):
+        return 'Interface', ''
+    return 'Review', ''
+
+
+# Report candidates and optionally show the deferred groups. No values are displayed.
+def orphans(router, defaults, candidates, tokens, disabled, verbose):
+    for base in [router.parent.parent / 'src-rt' / 'wlconf', *sorted(router.glob('wlconf_arm*'))]:
+        for path in sorted(base.glob('*.c')):
+            if not base.is_symlink() and not path.is_symlink() and path.is_file():
+                collect_tokens(tokens, clean(path.read_text(errors='replace')), path)
+
+    groups = defaultdict(list)
+    for key in sorted(candidates):
+        group, evidence = ('Disabled', '') if key in disabled else classify(key, tokens)
+        detail = f'  {key}  {defaults[key]}'
+        if evidence:
+            detail += f'  token: {evidence}'
+        groups[group].append(detail)
+    print(f'{len(candidates)} defaults without validation or direct use')
+    for group in ('Review', 'Disabled', 'Mentioned', 'Indexed', 'Interface', 'Driver or SDK'):
+        print(f'{group}: {len(groups[group])}')
+        if verbose or group in ('Review', 'Disabled'):
+            for detail in groups[group]:
+                print(detail)
+
+
+def audit(router, verbose, find_orphans):
     """Print an advisory report for one router tree. Return nothing."""
     print(f'Checking {router}')
+    disabled = set()
     defaults, dup = table(clean((router / 'shared/defaults.c').read_text()),
-                          'shared/defaults.c', r'\bnvram_tuple\s+(\w+_defaults)\s*\[')
+                          'shared/defaults.c', r'\bnvram_tuple\s+(\w+_defaults)\s*\[', disabled)
     validation, other = table(clean((router / 'httpd/tomato.c').read_text()),
                               'httpd/tomato.c', r'\bnvset_t\s+(nvset_list)\s*\[')
     known = defaults.keys() | validation.keys()
-    reads, writes, web, generated = references(router, known)
+    tokens = {} if find_orphans else None
+    reads, writes, web, generated = references(router, known, tokens)
     c = reads.keys() | writes.keys()
+    if find_orphans:
+        candidates = defaults.keys() - validation.keys() - c - web.keys()
+        orphans(router, defaults, candidates, tokens, disabled, verbose)
+        return
     print(f'{len(defaults)} defaults, {len(validation)} validated, {len(reads)} C/shell reads, '
           f'{len(writes)} C/shell writes/unsets, {len(web)} web names (unique, including families)')
     print(f'Possible duplicates: {len(dup + other)}')
@@ -186,10 +245,11 @@ def audit(router, verbose):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--verbose', action='store_true', help='list all unmatched names')
+    parser.add_argument('--orphans', action='store_true', help='triage defaults without validation or direct use')
     args = parser.parse_args()
     roots = [Path('release') / name / 'router' for name in ('src', 'src-rt-6.x.4708')]
     trees = [root for root in roots if root.is_dir()]
     if not trees:
         parser.error('run from the FreshTomato repository root')
     for tree in trees:
-        audit(tree, args.verbose)
+        audit(tree, args.verbose, args.orphans)

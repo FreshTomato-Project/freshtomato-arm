@@ -6,6 +6,8 @@
 
 	FreshTomato GUI
 	https://freshtomato.org/
+
+	Included in Tomato 1.21 (freshtomato-mips d219bcc8c08e).
 -->
 <html lang="en-GB">
 <head>

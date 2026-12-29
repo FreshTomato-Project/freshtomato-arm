@@ -6,6 +6,9 @@
 
 	FreshTomato GUI
 	https://freshtomato.org/
+
+	Added by pedro in 2021 for ddclient.
+	ARM: 06a0c191e76f  MIPS: 380c98c5136a
 -->
 <html lang="en-GB">
 <head>

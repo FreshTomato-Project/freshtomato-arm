@@ -7,6 +7,8 @@
 	FreshTomato GUI
 	https://freshtomato.org/
 
+	Added by Fedor in 2009 (freshtomato-mips da5e6798a789).
+
 	Tomato GUI
 
 	For use with Tomato Firmware only.

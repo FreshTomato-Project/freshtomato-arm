@@ -1,5 +1,7 @@
 /*
- * nginx.c
+ * nginx.c: NGINX web server
+ *
+ * Generate server and FastCGI configuration and manage the web service.
  *
  * Copyright (C) 2013 NGinX for Tomato RAF
  *  ***** Ofer Chen, roadkill AT tomatoraf DOT com
@@ -8,7 +10,7 @@
  * No part of this program can be used out of Tomato Firmware without owners permission.
  * This code generates the configurations files for NGINX. You can see these files in /etc/nginx/
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

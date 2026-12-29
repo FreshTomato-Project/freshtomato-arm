@@ -1,10 +1,12 @@
 /*
- * nocat.c
+ * nocat.c: NoCatSplash captive portal
+ *
+ * Prepare the portal configuration and control the splash daemon.
  *
  * Copyright (C) 2009 zd <tomato@winddns.cn>
  * Copyright (C) 2011 Modifications for K2.6 Victek, Roadkill 
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

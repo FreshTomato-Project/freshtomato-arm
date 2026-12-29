@@ -1,7 +1,13 @@
 <!DOCTYPE html>
 <!--
+	advanced-adblock-v2.asp: Adblock v2
+
+	Manage blocklist sources and exceptions for DNS filtering.
+
+	FreshTomato GUI
+
 	Tomato GUI
-	Copyright (C) 2007-2025 FreshTomato
+	Copyright (C) 2007-2026 FreshTomato
 	ver="v2.72b - 04/23" # rs232
 	https://www.freshtomato.org/
 	For use with Tomato Firmware only.

@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	advanced-access.asp: LAN access
+
+	Control traffic between LAN bridges.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2007 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

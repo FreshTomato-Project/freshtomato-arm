@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	advanced-adblock-v1.asp: Adblock v1
+
+	Select blocklists and configure DNS filtering exceptions.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2007-2011 Shibby
 	http://openlinksys.info

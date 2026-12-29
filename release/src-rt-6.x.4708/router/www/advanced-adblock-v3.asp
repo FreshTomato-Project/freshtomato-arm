@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
+	advanced-adblock-v3.asp: Adblock v3
+
+	Choose blocklists, manage exceptions and enable daily updates.
+
 	FreshTomato GUI
 	Copyright (C) 2026 FreshTomato
-	Adblock v3
 	https://www.freshtomato.org/
 	For use with Tomato Firmware only.
 	No part of this file may be used without permission.

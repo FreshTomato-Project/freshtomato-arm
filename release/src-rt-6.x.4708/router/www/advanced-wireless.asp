@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	advanced-wireless.asp: Wireless radio options
+
+	Tune advanced settings for each wireless radio.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

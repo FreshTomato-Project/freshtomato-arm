@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
+	advanced-vlan.asp: VLAN configuration
+
+	Assign switch ports to VLANs and configure tagging.
+
 	FreshTomato GUI
-	Copyright (C) 2018 - 2026 pedro
+	Copyright (C) 2018-2026 pedro
 	https://freshtomato.org/
 
 	For use with FreshTomato Firmware only.

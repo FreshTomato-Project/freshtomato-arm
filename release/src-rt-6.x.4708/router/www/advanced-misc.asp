@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	advanced-misc.asp: Network hardware options
+
+	Set boot delay, WAN port speed and hardware acceleration options.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

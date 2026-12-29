@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
+	advanced-wlanvifs.asp: Virtual wireless interfaces
+
+	Create wireless networks and assign them to LAN bridges.
+
 	FreshTomato GUI
-	Copyright (C) 2018 - 2026 pedro
+	Copyright (C) 2018-2026 pedro
 	https://freshtomato.org/
 
 	For use with FreshTomato Firmware only.

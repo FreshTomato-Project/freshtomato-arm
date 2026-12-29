@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	advanced-tor.asp: Tor proxy
+
+	Choose which traffic to route through Tor.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2007-2011 Shibby
 	http://openlinksys.info

@@ -1,9 +1,12 @@
 /*
+ * qos.c: Traffic classification and shaping
+ *
+ * Build packet classification rules and configure traffic control classes.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

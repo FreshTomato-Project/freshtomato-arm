@@ -119,7 +119,7 @@ function verifyFields(focused, quiet) {
 	if (!v_range(E('_mysql_thread_stack'), quiet || !ok, 1, 1024000)) ok = 0;
 	if (!v_range(E('_mysql_thread_cache_size'), quiet || !ok, 1, 999999)) ok = 0;
 	if (!v_range(E('_mysql_table_open_cache'), quiet || !ok, 1, 999999)) ok = 0;
-	if (!v_range(E('_mysql_query_cache_size'), quiet || !ok, 1, 1024)) ok = 0;
+	if (!v_range(E('_mysql_query_cache_size'), quiet || !ok, 0, 1024)) ok = 0;
 	if (!v_range(E('_mysql_sort_buffer_size'), quiet || !ok, 1, 1024000)) ok = 0;
 	if (!v_range(E('_mysql_read_buffer_size'), quiet || !ok, 1, 1024000)) ok = 0;
 	if (!v_range(E('_mysql_read_rnd_buffer_size'), quiet || !ok, 1, 1024000)) ok = 0;

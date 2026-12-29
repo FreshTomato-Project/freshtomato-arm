@@ -201,8 +201,8 @@ static void build_nginx_conf(void)
 	}
 
 	i = nvram_get_int("nginx_priority");
-	if ((i <= -20) || (i >= 19))
-		i = 10; /* min = Max Performance and max= Min Performance value for worker_priority */
+	if ((i < -20) || (i > 19))
+		i = 10;
 
 	if ((buf = nvram_safe_get("nginx_httpcustom")) == NULL)
 		buf = nginx_custom; /* add custom config to http section */
@@ -260,8 +260,8 @@ static void build_nginx_conf(void)
 
 	/* Basic Server Parameters */
 	i = nvram_get_int("nginx_port");
-	if ((i <= 0) || (i >= 0xFFFF))
-		i = 85; /* 0xFFFF 65535 */
+	if ((i < 1) || (i > 65535))
+		i = 85;
 
 	if ((buf = nvram_safe_get("nginx_fqdn")) == NULL)
 		buf = nginx_name;

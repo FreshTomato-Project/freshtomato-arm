@@ -1,4 +1,8 @@
 /*
+ * cgi.c: CGI request parsing and variable lookup
+ */
+
+/*
  * CGI helper functions
  *
  * Copyright 2005, Broadcom Corporation

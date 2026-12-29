@@ -1,4 +1,8 @@
 /*
+ * nocat.c: NoCat splash page upload handlers
+ */
+
+/*
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate

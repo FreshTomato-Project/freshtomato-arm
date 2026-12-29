@@ -1,4 +1,8 @@
 /*
+ * wl_linux.c: Linux wireless driver interface
+ */
+
+/*
  * Wireless network adapter utilities (linux-specific)
  *
  * Copyright (C) 2014, Broadcom Corporation. All Rights Reserved.

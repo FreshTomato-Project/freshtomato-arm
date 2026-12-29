@@ -1,4 +1,8 @@
 /*
+ * version.c: Firmware version and build time for the web interface
+ */
+
+/*
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate

@@ -1,4 +1,8 @@
 /*
+ * main.c: NVRAM command-line utility
+ */
+
+/*
  * Frontend command-line utility for Linux NVRAM layer
  *
  * Copyright (C) 2012, Broadcom Corporation. All Rights Reserved.

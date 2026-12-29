@@ -1,4 +1,8 @@
 /*
+ * wlif_utils.c: Wireless interface name translation
+ */
+
+/*
  * Wireless interface translation utility functions
  *
  * Copyright (C) 2012, Broadcom Corporation. All Rights Reserved.

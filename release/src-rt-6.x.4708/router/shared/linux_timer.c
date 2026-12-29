@@ -1,4 +1,8 @@
 /*
+ * linux_timer.c: Linux timer management
+ */
+
+/*
  * Copyright (C) 2012, Broadcom Corporation. All Rights Reserved.
  * 
  * Permission to use, copy, modify, and/or distribute this software for any

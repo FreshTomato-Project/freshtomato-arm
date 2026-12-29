@@ -1,9 +1,12 @@
 /*
+ * dhcp.c: DHCP management
+ *
+ * Report lease timing and handle requests to release or renew a WAN lease.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

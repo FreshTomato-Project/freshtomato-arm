@@ -1,9 +1,12 @@
 /*
+ * upnp.c: UPnP port mappings
+ *
+ * Show current port mappings and request removal by protocol and external port.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

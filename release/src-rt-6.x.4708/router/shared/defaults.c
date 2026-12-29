@@ -642,7 +642,6 @@ struct nvram_tuple router_defaults[] = {
 	{ "dhcpd_ostatic",		"0"				},	/* ignore DHCP requests from unknown devices on LAN0 */
 	{ "dhcp_lease",			"1440"				},	/* LAN lease time in minutes */
 	{ "dhcp_moveip",		"0"				},	/* GUI helper for automatic IP change */
-	{ "dhcp_domain",		"wan"				},	/* Use WAN domain name first if available (wan|lan) */
 	{ "wan_routes",			""				},
 	{ "wan_msroutes",		""				},
 
@@ -1166,7 +1165,6 @@ struct nvram_tuple router_defaults[] = {
 	{ "dns_block_dotq",		"0"				},
 	{ "dnsmasq_debug",		"0"				},
 	{ "dnsmasq_custom",		""				},
-	{ "dnsmasq_static_only",	"0"				},
 	{ "dnsmasq_q",			"0"				},	/* Bit0=quiet-dhcp, 1=dhcp6, 2=ra */
 	{ "dnsmasq_gen_names",		"0"				},
 	{ "dnsmasq_edns_size",		"1232"				},	/* dnsmasq EDNS packet size */

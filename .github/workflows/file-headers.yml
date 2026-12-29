@@ -1,6 +1,10 @@
 name: FreshTomato file headers
 
-on: pull_request
+on:
+  pull_request:
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,4 +19,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Check additions against the first parent of the PR merge
+        if: github.event_name == 'pull_request'
         run: python3 tools/ci/check-file-headers.py --base HEAD^1
+      - name: Audit tracked router headers
+        run: python3 tools/ci/check-file-headers.py --all --enforce

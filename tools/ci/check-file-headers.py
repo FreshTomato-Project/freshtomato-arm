@@ -258,16 +258,19 @@ def show_origin(path):
 
 
 def main():
-    """Select tracked files and return failure only for new header violations."""
+    """Select tracked files and optionally enforce the full audit."""
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--all", action="store_true", help="report tracked files without failing on findings")
+    mode.add_argument("--all", action="store_true", help="audit tracked files (informational by default)")
     mode.add_argument("--base", help="check additions since this commit, including staged files")
+    parser.add_argument("--enforce", action="store_true", help="fail on findings or an empty audit (use with --all)")
     parser.add_argument("--summary", action="store_true", help="only show audit totals")
     parser.add_argument("--origins", action="store_true",
                         help="show Git history for missing copyright notices or malformed headers (use --all)")
     parser.add_argument("modules", nargs="*", help="router directories to audit, e.g. rc shared")
     args = parser.parse_args()
+    if args.enforce and (not args.all or args.origins):
+        parser.error("--enforce requires --all without --origins")
     if args.origins:
         if not args.all or args.summary:
             parser.error("--origins requires --all without --summary")
@@ -321,7 +324,7 @@ def main():
                 if missing_credit or "missing or malformed opening comment" in errors:
                     print(f"File: {str(path)!r}")
                     show_origin(path)
-            elif not args.summary:
+            elif not args.summary and (errors or not args.enforce):
                 detail = " (" + ", ".join(errors) + ")" if errors else ""
                 print("{}: {}{}".format(label, ascii(str(path)), detail))
         elif errors:
@@ -338,7 +341,10 @@ def main():
             for reason, count in reasons.most_common():
                 print("{:5}  {}".format(count, reason))
     print("{} checked, {} with findings, {} ASP fragments skipped".format(checked, failed, fragments))
-    return int(bool(failed) and not args.all)
+    if args.enforce and not checked:
+        print("Error: no eligible files found")
+        return 1
+    return int(bool(failed) and (not args.all or args.enforce))
 
 
 if __name__ == "__main__":

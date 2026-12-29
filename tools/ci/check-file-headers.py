@@ -136,7 +136,9 @@ def audit_label(path, text):
 CREDIT = "missing copyright year or holder"
 CATEGORIES = ("restricted use notice", "other license notice",
               "vendor disclaimer, license unconfirmed",
-              "historical credit, license unconfirmed", "legacy C header")
+              "historical credit, license unconfirmed", "legacy C header",
+              "documented C origin, copyright unconfirmed",
+              "documented C origin, copyright and license unconfirmed")
 
 
 def opening_comments(text):
@@ -168,7 +170,8 @@ def audit_c(path, text, errors):
     if not lines:
         return audit_label(path, text), errors
     # Reuse the template checks across adjacent notices, including an SPDX line.
-    errors = list(template_problems(path, lines, False))
+    fields = lines[1:] if lines[0].startswith("SPDX-License-Identifier:") else lines
+    errors = list(template_problems(path, fields, False))
     credit = re.compile(r"^(?:Portions,?\s+)?Copyright\s+(?:\(C\)\s*|©\s*)?"
                         r"\d{4}(?:\s*[-,]\s*\d{4})*,?\s+\S.*", re.I)
     credited = any(credit.fullmatch(s) or re.fullmatch(r"by \S.+ \(c\) \d{4}(?:-\d{4})?", s, re.I)
@@ -191,10 +194,31 @@ def audit_c(path, text, errors):
     elif credited and "BROADCOM GRANTS NO WARRANTIES" in notice:
         label = "vendor disclaimer, license unconfirmed"
     elif (credited and GPL_NOTICE in errors and not re.search(r"\bGPL\b|licen[cs]e|SPDX", notice, re.I)
-          and ("Tomato Firmware" in lines or any(s.startswith("Fixes/updates (C)") for s in lines))):
+          and ("Tomato Firmware" in lines or
+               (path.parts[-2:] == ("nvram", "nvram.c") and "NVRAM Utility" in lines
+                and "Copyright (C) 2006-2009 Jonathan Zarate" in lines) or
+               any(s.startswith("Fixes/updates (C)") for s in lines))):
         label = "historical credit, license unconfirmed"
     if label != "legacy C header" and GPL_NOTICE in errors:
         errors.remove(GPL_NOTICE)
+    # Historical sources may document a change or import without naming a rights holder.
+    # Require both a provenance statement and its adjacent repository reference.
+    if label == "legacy C header" and CREDIT in errors:
+        for previous, current in zip(lines, lines[1:]):
+            if not re.fullmatch(r"Source: freshtomato-mips [0-9a-f]{12}|ARM: [0-9a-f]{12}  MIPS: [0-9a-f]{12}", current):
+                continue
+            if not (previous == "Included in Tomato 1.21." or
+                    re.search(r"\b(?:by|split) .+\b(?:19|20)\d{2}\b", previous)):
+                continue
+            if GPL_NOTICE in errors:
+                if re.search(r"licen[cs]e|\b(?:GPL|SPDX|MIT|BSD)\b|all rights reserved|permission", notice, re.I):
+                    continue
+                errors.remove(GPL_NOTICE)
+                label = "documented C origin, copyright and license unconfirmed"
+            else:
+                label = "documented C origin, copyright unconfirmed"
+            errors.remove(CREDIT)
+            break
     return label, errors
 
 

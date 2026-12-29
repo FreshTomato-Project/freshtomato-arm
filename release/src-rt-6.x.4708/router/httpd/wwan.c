@@ -1,8 +1,14 @@
 /*
+ * wwan.c: Mobile modem status and messages
+ *
+ * Report signal strength and handle SMS inbox and deletion requests.
+ *
+ * SMS inbox support added by Michał Obrembski in 2019.
+ * ARM: 9f45b267c9c9  MIPS: 901e2954ee19
  *
  * FreshTomato Firmware
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

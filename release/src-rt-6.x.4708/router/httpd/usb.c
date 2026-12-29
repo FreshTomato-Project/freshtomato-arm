@@ -1,9 +1,15 @@
 /*
+ * usb.c: USB device management
+ *
+ * List attached USB devices and handle storage commands.
+ *
+ * Fedor Kozhevnikov split the USB handlers into this file in 2010.
+ * Source: freshtomato-mips ea87415be423
  *
  * FreshTomato Firmware
  * USB Support
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

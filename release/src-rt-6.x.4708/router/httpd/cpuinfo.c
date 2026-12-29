@@ -1,8 +1,14 @@
 /*
+ * cpuinfo.c: CPU information
+ *
+ * Report processor details and CPU utilisation to the web interface.
+ *
+ * System information support added by Victek in 2011.
+ * Source: freshtomato-mips 2cbbfac71810
  *
  * Tomato Firmware
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

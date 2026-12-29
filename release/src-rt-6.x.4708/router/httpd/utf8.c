@@ -1,8 +1,14 @@
 /*
+ * utf8.c: Unicode conversion
+ *
+ * Convert UTF-8 input to UTF-16 for the web interface.
+ *
+ * UTF-8 support added by Fedor Kozhevnikov in 2010.
+ * Source: freshtomato-mips 86cf189efab3
  *
  * FreshTomato Firmware
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

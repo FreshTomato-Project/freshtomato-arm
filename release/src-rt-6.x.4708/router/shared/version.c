@@ -1,3 +1,14 @@
+/*
+ * version.c: Firmware version strings
+ *
+ * Expose the full version, build time and short version to userspace.
+ *
+ * Included in Tomato 1.21.
+ * Source: freshtomato-mips d219bcc8c08e
+ *
+ * https://freshtomato.org/
+ */
+
 #include "shared.h"
 #include "tomato_version.h"
 

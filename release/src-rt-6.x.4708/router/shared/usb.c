@@ -1,9 +1,15 @@
 /*
+ * usb.c: USB storage helpers
+ *
+ * Enumerate USB storage devices and identify mounted partitions.
+ *
+ * Fedor Kozhevnikov split out the USB module in 2009.
+ * Source: freshtomato-mips 5ae9d6795def
  *
  * Tomato Firmware
  * USB Support Module
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

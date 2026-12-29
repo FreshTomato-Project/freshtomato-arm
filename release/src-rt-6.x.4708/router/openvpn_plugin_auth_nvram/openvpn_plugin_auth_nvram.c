@@ -7,7 +7,7 @@
  * Original author: Zhiqiang Wang (2013)
  * Introduced in freshtomato-mips commit 390bd3cf6cea.
  *
- * Copyright (C) 2018-2024 pedro (fixes and updates only)
+ * Copyright (C) 2018-2026 pedro (fixes and updates only)
  * https://freshtomato.org/
  *
  * This program is free software; you can redistribute it and/or

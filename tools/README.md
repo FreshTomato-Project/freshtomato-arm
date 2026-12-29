@@ -80,7 +80,7 @@ Review the submit handler before renaming a field. Names built at runtime,
 standalone scripts, disabled controls and feature guards are not evaluated.
 A match does not establish that a specific build saves the field.
 
-CI reports unknown names in the log. Use `--strict` to fail on them.
+CI uses `--strict` and fails on unknown names. Omit it for a local report.
 Missing inputs or unrecognized main tables fail in both modes.
 
 ### Compare GUI and httpd limits
@@ -88,12 +88,14 @@ Missing inputs or unrecognized main tables fail in both modes.
 ```sh
 python3 tools/ci/check-form-fields.py --limits
 python3 tools/ci/check-form-fields.py --limits --verbose
+python3 tools/ci/check-form-fields.py --limits --strict
 ```
 
 The second form check reports literal GUI bounds that allow values
 outside the corresponding httpd interval. Use `--verbose` to include
-narrower GUI bounds. CI is advisory. Add `--strict` to fail on wider
-bounds. Run without `--limits` to check field names separately.
+narrower GUI bounds. CI uses `--limits --strict` and fails on wider
+GUI bounds. Narrower bounds remain informational. Omit `--strict` for
+a local report or omit `--limits` to check field names separately.
 
 The scanner matches literal IDs in `v_range`, `v_port` and `v_length`
 calls to form controls. It reads the port interval from `tomato.js`.

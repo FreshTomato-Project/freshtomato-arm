@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	ipt-details.asp: Client traffic details
+
+	Compare transfer rates and connection counts across clients.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

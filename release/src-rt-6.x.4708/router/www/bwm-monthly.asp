@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	bwm-monthly.asp: Monthly bandwidth history
+
+	Review traffic totals by billing month.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

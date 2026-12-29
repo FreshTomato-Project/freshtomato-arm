@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	bwm-daily.asp: Daily bandwidth history
+
+	Compare daily upload and download totals.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

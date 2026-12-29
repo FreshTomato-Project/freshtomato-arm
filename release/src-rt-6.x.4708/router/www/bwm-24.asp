@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	bwm-24.asp: Interface traffic over 24 hours
+
+	Inspect transfer rates for an interface over the past day.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

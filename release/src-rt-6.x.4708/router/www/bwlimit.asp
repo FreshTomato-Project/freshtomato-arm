@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	bwlimit.asp: Bandwidth limits
+
+	Set bandwidth limits for individual addresses or address ranges.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2008 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

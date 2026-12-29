@@ -132,7 +132,7 @@ def audit(router, verbose):
     source = read(router / 'httpd/tomato.c')
     rules = table(source, 'nvset_list')
     aliases = {key: (kind, lo, hi) for key, kind, lo, hi in ALIAS.findall(source)}
-    checked = empty = failed = skipped = variants = unvalidated = 0
+    checked = empty = failed = exceptions = skipped = variants = unvalidated = 0
     print(f'Checking {router.relative_to(ROOT)}')
     for key in sorted(defaults.keys() & rules.keys()):
         if len(defaults[key]) != 1 or len(rules[key]) != 1:
@@ -155,17 +155,22 @@ def audit(router, verbose):
         checked += 1
         if result:
             continue
-        if not value:
+        # Preserve the legacy RX antenna default without widening the web input range.
+        if key == 'wl_antdiv' and value == b'-1' and re.fullmatch(r'V_RANGE\(\s*0,\s*3\s*\)', rule):
+            exceptions += 1
+            label = 'Known exception'
+        elif not value:
+            label = 'Empty'
             empty += 1
             if not verbose:
                 continue
         else:
+            label = 'Mismatch'
             failed += 1
-        label = 'Mismatch' if value else 'Empty'
         print(f'{label}: {key} (shared/defaults.c:{line}, httpd/tomato.c:{target}, {rule})')
     if not checked:
         raise ValueError('no comparable defaults')
-    print(f'{checked} checked, {failed} nonempty mismatches, {empty} rejected empty defaults')
+    print(f'{checked} checked, {failed} unexpected nonempty mismatches, known exceptions: {exceptions}, {empty} rejected empty defaults')
     print(f'Skipped: {variants} variants, {unvalidated} without constraints, {skipped} unsupported')
     return failed
 
@@ -174,7 +179,7 @@ def audit(router, verbose):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--verbose', action='store_true', help='include empty, variant and unsupported entries')
-    parser.add_argument('--strict', action='store_true', help='fail on nonempty mismatches')
+    parser.add_argument('--strict', action='store_true', help='fail on unexpected nonempty mismatches')
     args = parser.parse_args()
     roots = sorted(ROOT.glob('release/src*/router/shared/defaults.c'))
     if not roots:

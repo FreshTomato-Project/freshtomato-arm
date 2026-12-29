@@ -123,8 +123,13 @@ and checks literal strings against numeric ranges, byte lengths and
 IP address rules. It removes carriage returns for `V_TEXT`. Reports
 show names and source locations without printing default values.
 
-CI reports nonempty mismatches. Use `--strict` to fail on them. Empty
-defaults rejected by httpd are counted separately even in strict mode.
+The legacy `wl_antdiv` default of `-1` is reported as a known exception
+only with `V_RANGE(0, 3)`. The MIPS form offers 3 for automatic selection
+and ARM omits the control. This exception makes no assumption about how
+a driver interprets the stored value.
+
+Use `--strict` to fail on unexpected nonempty mismatches. CI remains
+advisory. Empty defaults rejected by httpd are counted separately.
 Use `--verbose` to list them along with conflicting variants and
 unsupported expressions. Entries without constraints are counted only.
 

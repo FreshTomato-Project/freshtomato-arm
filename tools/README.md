@@ -83,6 +83,29 @@ A match does not establish that a specific build saves the field.
 CI reports unknown names in the log. Use `--strict` to fail on them.
 Missing inputs or unrecognized main tables fail in both modes.
 
+### Compare GUI and httpd limits
+
+```sh
+python3 tools/ci/check-form-fields.py --limits
+python3 tools/ci/check-form-fields.py --limits --verbose
+```
+
+The second form check reports literal GUI bounds that allow values
+outside the corresponding httpd interval. Use `--verbose` to include
+narrower GUI bounds. CI is advisory. Add `--strict` to fail on wider
+bounds. Run without `--limits` to check field names separately.
+
+The scanner matches literal IDs in `v_range`, `v_port` and `v_length`
+calls to form controls. It reads the port interval from `tomato.js`.
+It compares explicit pairs of bounds and single-line text/password
+`maxlen` or HTML `maxlength` declarations. A maximum alone says nothing
+about the minimum. Numeric fields are compared by value, not digit count.
+
+Review each finding in the submit handler. Conditional checks, dynamic
+names, expressions and fields with conflicting server bounds can limit
+coverage. ASCII text is the baseline. JavaScript counts UTF-16 code
+units while httpd counts bytes after any text normalization.
+
 ### Compare NVRAM names
 
 ```sh

@@ -34,5 +34,8 @@ jobs:
             /tools/ci/check-form-fields.py
             /release/src*/router/httpd/tomato.c
             /release/src*/router/www/*.asp
+            /release/src*/router/www/tomato.js
       - name: Check local GUI form fields
         run: python3 tools/ci/check-form-fields.py
+      - name: Compare GUI and httpd validation limits
+        run: python3 tools/ci/check-form-fields.py --limits

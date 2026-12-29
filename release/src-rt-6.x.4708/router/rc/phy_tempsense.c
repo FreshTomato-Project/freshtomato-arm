@@ -1,4 +1,8 @@
 /*
+ * phy_tempsense.c: Radio temperature monitoring
+ *
+ * Read wireless temperatures and control the cooling fan.
+ *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License as
  * published by the Free Software Foundation; either version 2 of
@@ -25,7 +29,7 @@
  */
 /*
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

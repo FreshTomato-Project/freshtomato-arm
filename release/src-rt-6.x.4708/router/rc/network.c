@@ -1,4 +1,7 @@
 /*
+ * network.c: LAN and wireless interfaces
+ *
+ * Manage bridges and wireless interfaces and restart wireless networking.
  *
  * Copyright 2003, CyberTAN  Inc.  All Rights Reserved
  *
@@ -38,7 +41,7 @@
  * Modified for Tomato Firmware
  * Portions, Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

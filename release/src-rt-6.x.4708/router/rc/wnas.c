@@ -1,4 +1,7 @@
 /*
+ * wnas.c: Wireless authentication
+ *
+ * Manage NAS authentication processes and notify them of WDS changes.
 
 	Copyright 2003, CyberTAN  Inc.  All Rights Reserved
 
@@ -29,7 +32,7 @@
 */
 /*
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

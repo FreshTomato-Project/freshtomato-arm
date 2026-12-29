@@ -44,9 +44,24 @@ against the first parent of the test merge. Git-detected renames and edits are s
 Use bare router directory names to limit an audit. The report lists matching
 files too. Add `--summary` to suppress file names. Counts distinguish standard
 headers, otherwise conforming headers with the short GPL notice used by MDU,
-other opening comments (including SPDX notices) and files
+C headers with documented origin but unconfirmed license, other opening
+comments (including SPDX notices) and files
 without a complete opening comment. A template difference does not establish
 that a license is missing. Preserve existing terms when updating headers.
+
+For historical C files, the audit recognises both of these lines in the
+opening comment when it detects no license notice:
+
+```c
+ * Original author: Jean-Yves Avenard (2011)
+ * Introduced in commit 8503cd40db11 (SNMP - wanuptime utility).
+```
+
+This category keeps the unresolved license visible without counting the
+missing GPL and copyright lines as template defects. Other checks still
+apply. Verify the source commit manually. The checker only recognises the
+format and cannot establish authorship, ownership or licensing.
+
 Filters and summaries are audit-only so PR checks always cover all modules.
 
 The checker covers userspace C under the router modules listed in `MODULES` and

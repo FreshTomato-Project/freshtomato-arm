@@ -61,6 +61,15 @@ def problems(path, text):
             yield GPL_NOTICE
 
 
+def documented_origin(text):
+    """Recognise an author credit and source commit in the opening C comment."""
+    header = text.partition("*/")[0]
+    if re.search(r"licen[cs]e|\b(?:GPL|SPDX|MIT|BSD)\b|all rights reserved|permission", header, re.I):
+        return False
+    return bool(re.search(r"(?m)^[ \t]*\*[ \t]+Original author: [^\s*].* \([0-9]{4}\)[ \t]*$", header)
+            and re.search(r"(?m)^[ \t]*\*[ \t]+Introduced in commit [0-9a-f]{7,40}\b", header))
+
+
 def audit_label(path, text):
     """Classify nonstandard preambles without inferring their license."""
     start = text.lstrip()
@@ -112,6 +121,9 @@ def main():
                     "Licensed under GNU GPL v2 or later versions." in text.partition("*/")[0]):
                 label = "legacy GPL notice"
                 errors = []
+            elif GPL_NOTICE in errors and documented_origin(text):
+                label = "documented origin, license unconfirmed"
+                errors = [e for e in errors if e not in (GPL_NOTICE, "missing copyright year or holder")]
             labels[label] += 1
             reasons.update(errors)
             if not args.summary:
@@ -122,7 +134,8 @@ def main():
         failed += bool(errors)
 
     if args.all:
-        for label in ("standard", "legacy GPL notice", "nonstandard comment", "no complete opening comment"):
+        for label in ("standard", "legacy GPL notice", "documented origin, license unconfirmed",
+                      "nonstandard comment", "no complete opening comment"):
             print("{:5}  {}".format(labels[label], label))
         if reasons:
             print("Template differences (may overlap):")

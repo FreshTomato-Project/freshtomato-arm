@@ -1,9 +1,12 @@
 /*
+ * ddns.c: Dynamic DNS updates
+ *
+ * Schedule provider updates and respond to changes in the WAN address.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

@@ -1,7 +1,9 @@
 /*
- * wireguard.c
+ * wireguard.c: WireGuard tunnels
  *
- * Copyright (C) 2025 - 2026 FreshTomato
+ * Configure interfaces and peers and manage routing and firewall rules.
+ *
+ * Copyright (C) 2025-2026 FreshTomato
  * https://freshtomato.org/
  *
  * This program is free software; you can redistribute it and/or

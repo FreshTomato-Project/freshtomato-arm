@@ -1,5 +1,7 @@
 /*
- * ctrld.c
+ * ctrld.c: Control D DNS proxy
+ *
+ * Prepare the local resolver configuration and manage the ctrld process.
  *
  * Copyright (C) 2026 FreshTomato
  * https://freshtomato.org/

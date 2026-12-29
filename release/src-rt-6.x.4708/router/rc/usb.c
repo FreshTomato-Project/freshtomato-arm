@@ -1,9 +1,12 @@
 /*
+ * usb.c: USB devices and storage
+ *
+ * Handle device events, mounted filesystems and USB printer services.
  *
  * USB Support
  * FreshTomato Firmware
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

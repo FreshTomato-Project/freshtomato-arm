@@ -1,4 +1,7 @@
 /*
+ * init.c: System initialisation
+ *
+ * Apply board settings and NVRAM defaults and coordinate the boot sequence.
  *
  * Copyright 2005, Broadcom Corporation
  * All Rights Reserved.
@@ -12,7 +15,7 @@
 /*
  *
  * Modified for FreshTomato Firmware
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

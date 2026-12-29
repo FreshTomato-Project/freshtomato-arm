@@ -1,5 +1,9 @@
 /*
- * format.c - NVRAM variable migration for firmware upgrades
+ * format.c: NVRAM variable migration for firmware upgrades
+ *
+ * Move settings from obsolete keys to their replacements.
+ *
+ * https://freshtomato.org/
  */
 
 #include "rc.h"

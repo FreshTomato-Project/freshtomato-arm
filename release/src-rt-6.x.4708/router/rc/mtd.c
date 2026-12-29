@@ -1,4 +1,7 @@
 /*
+ * mtd.c: Flash partition operations
+ *
+ * Handle erase and write operations on MTD partitions.
  *
  * Copyright 2005, Broadcom Corporation
  * All Rights Reserved.
@@ -14,7 +17,7 @@
  * Modified for Tomato Firmware
  * Portions, Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

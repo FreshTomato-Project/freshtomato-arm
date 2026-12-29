@@ -1,10 +1,13 @@
 /*
+ * mmc.c: MMC and SD card storage
+ *
+ * Manage the card driver and filesystem mount.
  *
  * Tomato Firmware modified - AKA: ugly hacks
  * Copyright (C) 2007 Augusto Bott
  * Modified by Tomasz Słodkowicz for SDHC/MMC driver v2.0.1
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

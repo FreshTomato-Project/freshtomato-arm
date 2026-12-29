@@ -1,8 +1,12 @@
 /*
+ * pptp_client.c: PPTP client
+ *
+ * Prepare PPP options and start or stop the client tunnel.
+ *
  * PPTP CLIENT start/stop and configuration for Tomato
  * by Jean-Yves Avenard (c) 2008-2011
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

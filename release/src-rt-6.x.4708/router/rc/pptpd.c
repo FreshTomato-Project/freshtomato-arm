@@ -1,5 +1,7 @@
 /*
- * pptpd.c
+ * pptpd.c: PPTP server
+ *
+ * Prepare server options, client credentials and firewall rules.
  *
  * Copyright (C) 2007 Sebastian Gottschall <gottschall@dd-wrt.com>
  *
@@ -17,7 +19,7 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

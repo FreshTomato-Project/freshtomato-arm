@@ -100,6 +100,28 @@ def audit_label(path, text):
     return "nonstandard comment" if present else "no complete opening comment"
 
 
+def show_origin(path):
+    """Report Git evidence for one file without assigning ownership."""
+    command = ["git", "--literal-pathspecs", "log", "--follow", "--find-renames",
+               "--diff-filter=AR", "--name-status", "-z", "--format=%H%x00%as%x00%an%x00%B",
+               "HEAD", "--", str(path)]
+    data = subprocess.check_output(command, cwd=ROOT).decode("utf-8", "replace")
+    fields = iter(data.split("\0"))
+    for commit in fields:
+        if not commit:
+            break
+        date, author, message = next(fields), next(fields), next(fields)
+        status, name = next(fields).strip(), next(fields)
+        if status.startswith("R"):
+            target = next(fields)
+            print(f"  Rename {commit[:12]}: {name!r} -> {target!r}")
+        elif status == "A":
+            print(f"  Added {date} by {author!r} in {commit} at {name!r}")
+            print(f"  Message: {message.strip()!r}")
+            return
+    print("  No addition found in the available HEAD history.")
+
+
 def main():
     """Select tracked files and return failure only for new header violations."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -107,8 +129,16 @@ def main():
     mode.add_argument("--all", action="store_true", help="report tracked files without failing on findings")
     mode.add_argument("--base", help="check additions since this commit, including staged files")
     parser.add_argument("--summary", action="store_true", help="only show audit totals")
+    parser.add_argument("--origins", action="store_true",
+                        help="show Git history for missing copyright notices (use --all)")
     parser.add_argument("modules", nargs="*", help="router directories to audit, e.g. rc shared")
     args = parser.parse_args()
+    if args.origins:
+        if not args.all or args.summary:
+            parser.error("--origins requires --all without --summary")
+        if subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT).strip() == b"true":
+            parser.error("--origins requires a full clone (git fetch --unshallow)")
+        print("Git history is evidence only. Check imports, copied files and patch credits before attributing work.")
     if not args.all and (args.summary or args.modules):
         parser.error("--summary and directory filters require --all")
     selected = set(args.modules)
@@ -134,6 +164,7 @@ def main():
             continue
         checked += 1
         errors = list(problems(path, text))
+        missing_credit = "missing copyright year or holder" in errors
         if args.all:
             label = audit_label(path, text) if errors else "standard"
             if (errors == [GPL_NOTICE] and
@@ -145,7 +176,11 @@ def main():
                 errors = [e for e in errors if e not in (GPL_NOTICE, "missing copyright year or holder")]
             labels[label] += 1
             reasons.update(errors)
-            if not args.summary:
+            if args.origins:
+                if missing_credit:
+                    print(f"File: {str(path)!r}")
+                    show_origin(path)
+            elif not args.summary:
                 detail = " (" + ", ".join(errors) + ")" if errors else ""
                 print("{}: {}{}".format(label, ascii(str(path)), detail))
         elif errors:

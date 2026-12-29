@@ -1,9 +1,12 @@
 /*
+ * webio.c: Web request and response streams
+ *
+ * Read request lines and write plain or escaped values to the response.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

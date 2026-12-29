@@ -1,9 +1,12 @@
 /*
+ * nvram.c: Web interface configuration data
+ *
+ * Export NVRAM values and interface defaults for use by browser scripts.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

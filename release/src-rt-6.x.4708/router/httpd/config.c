@@ -1,9 +1,12 @@
 /*
+ * config.c: Configuration backup and restore
+ *
+ * Handle configuration downloads, uploaded backups and factory resets.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

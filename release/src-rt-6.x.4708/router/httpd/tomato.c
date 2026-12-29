@@ -1,9 +1,12 @@
 /*
+ * tomato.c: Router settings and service requests
+ *
+ * Validate submitted settings, update NVRAM and dispatch service actions.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

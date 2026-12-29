@@ -89,6 +89,33 @@ def documented_origin(text):
             and re.search(r"(?m)^[ \t]*\*[ \t]+Introduced in commit [0-9a-f]{7,40}\b", header))
 
 
+def documented_asp_origin(text):
+    """Recognise historical source references without asserting ownership."""
+    header = asp_header(text)
+    if not header:
+        return False
+    lines = [line.strip() for line in header.splitlines()]
+    if "FreshTomato GUI" not in lines or any("copyright" in s.lower() for s in lines):
+        return False
+
+    revision = r"[0-9a-f]{12,40}"
+    source = rf"freshtomato-(?:arm|mips) {revision}"
+    for i in range(lines.index("FreshTomato GUI") + 1, len(lines)):
+        line = lines[i]
+        following = lines[i + 1] if i + 1 < len(lines) else ""
+        if re.fullmatch(rf"Added by \S.* in [0-9]{{4}} \({source}\)\.", line):
+            return True
+        if re.fullmatch(rf"Included in Tomato [0-9]+(?:\.[0-9]+)+ \({source}\)\.", line):
+            return True
+        if (re.fullmatch(r"Added by \S.* in [0-9]{4} for \S.*\.", line)
+                and re.fullmatch(rf"ARM: {revision}\s+MIPS: {revision}", following)):
+            return True
+        if (re.fullmatch(r"\S.* patch by \S.*, integrated by \S.* in [0-9]{4}\.", line)
+                and re.fullmatch(rf"Source: {source}", following)):
+            return True
+    return False
+
+
 def audit_label(path, text):
     """Classify nonstandard preambles without inferring their license."""
     start = text.lstrip()
@@ -174,6 +201,9 @@ def main():
             elif GPL_NOTICE in errors and documented_origin(text):
                 label = "documented origin, license unconfirmed"
                 errors = [e for e in errors if e not in (GPL_NOTICE, "missing copyright year or holder")]
+            elif path.suffix == ".asp" and missing_credit and documented_asp_origin(text):
+                label = "documented ASP origin, copyright unconfirmed"
+                errors.remove("missing copyright year or holder")
             labels[label] += 1
             reasons.update(errors)
             if args.origins:
@@ -189,6 +219,7 @@ def main():
 
     if args.all:
         for label in ("standard", "legacy GPL notice", "documented origin, license unconfirmed",
+                      "documented ASP origin, copyright unconfirmed",
                       "nonstandard comment", "no complete opening comment"):
             print("{:5}  {}".format(labels[label], label))
         if reasons:

@@ -7,7 +7,7 @@
 	FreshTomato GUI
 	https://freshtomato.org/
 
-	Added by Fedor in 2010 (freshtomato-mips 65e953bfd654).
+	Added by Fedor Kozhevnikov (Teddy Bear) in 2010 (freshtomato-mips 65e953bfd654).
 
 	Tomato GUI
 	Media Server Settings - !!TB

@@ -7,7 +7,7 @@
 	FreshTomato GUI
 	https://freshtomato.org/
 
-	Added by Fedor in 2010 (freshtomato-mips b28c8a5b1684).
+	Added by Fedor Kozhevnikov (Teddy Bear) in 2010 (freshtomato-mips b28c8a5b1684).
 
 	Tomato GUI
 

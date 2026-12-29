@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-upgrade.asp: Firmware upgrade
+
+	Select a firmware image and start the upgrade.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-snmp.asp: SNMP agent
+
+	Set up monitoring access and identify the router to SNMP clients.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2007-2011 Shibby
 	http://openlinksys.info

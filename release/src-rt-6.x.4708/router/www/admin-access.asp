@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-access.asp: Management access
+
+	Configure web administration, remote access and shell login settings.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

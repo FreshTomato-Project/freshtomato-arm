@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-log.asp: System logging
+
+	Choose which events to log and where to send them.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

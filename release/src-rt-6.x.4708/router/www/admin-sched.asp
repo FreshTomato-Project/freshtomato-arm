@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-sched.asp: Scheduler
+
+	Schedule recurring router actions and custom commands.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

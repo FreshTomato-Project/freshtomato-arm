@@ -1,5 +1,12 @@
 <!DOCTYPE HTML PUBLIC '-//W3C//DTD HTML 4.0//EN'>
 <!--
+	admin-sdhc.asp: SDHC and MMC storage
+
+	Configure the card interface and mount options.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2007 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

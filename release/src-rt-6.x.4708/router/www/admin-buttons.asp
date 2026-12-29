@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-buttons.asp: Hardware buttons
+
+	Assign actions to router buttons.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

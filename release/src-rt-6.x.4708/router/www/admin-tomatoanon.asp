@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-tomatoanon.asp: TomatoAnon
+
+	Manage anonymous usage reporting and submit an update.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2012 Shibby
 	http://openlinksys.info

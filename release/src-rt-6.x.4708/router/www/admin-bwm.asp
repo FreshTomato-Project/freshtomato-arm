@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-bwm.asp: Bandwidth monitoring
+
+	Choose how to collect and store interface traffic history.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-jffs2.asp: JFFS2 storage
+
+	Enable, format or mount writable flash storage.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

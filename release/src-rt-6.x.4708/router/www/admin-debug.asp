@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-debug.asp: Debugging options
+
+	Adjust diagnostic settings and service behaviour for troubleshooting.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

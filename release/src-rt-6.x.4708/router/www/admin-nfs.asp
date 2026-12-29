@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-nfs.asp: NFS exports
+
+	Share directories with NFS clients and set access permissions.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2007-2011 Shibby
 	http://openlinksys.info

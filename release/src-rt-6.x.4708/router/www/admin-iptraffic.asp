@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	admin-iptraffic.asp: IP traffic monitoring
+
+	Select monitored addresses and configure traffic history storage.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

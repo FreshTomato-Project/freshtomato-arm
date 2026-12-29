@@ -3,6 +3,9 @@
  *
  * Move settings from obsolete keys to their replacements.
  *
+ * OpenVPN settings migration added by lancethepants in 2026.
+ * ARM: a529bd6e7ebd  MIPS: 0bea4ed41c03
+ *
  * https://freshtomato.org/
  */
 

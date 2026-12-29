@@ -3,6 +3,9 @@
  *
  * Track uplink status and maintain routing tables for multiple WANs.
  *
+ * Multi-WAN written by Arctic (zengchen228), modified by Shibby in 2016.
+ * ARM: 2f3db3c220a3  MIPS: 90729b0268d1
+ *
  * Multi WAN
  * By Arctic QQ:317869867 E-Mail:zengchen228@vip.qq.com
  *

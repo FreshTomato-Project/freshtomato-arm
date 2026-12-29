@@ -3,6 +3,9 @@
  *
  * Handle device events, mounted filesystems and USB printer services.
  *
+ * USB hotplug changes by Fedor Kozhevnikov in 2009, based on Ray123 patches.
+ * Source: freshtomato-mips 600d393dbc33
+ *
  * USB Support
  * FreshTomato Firmware
  *

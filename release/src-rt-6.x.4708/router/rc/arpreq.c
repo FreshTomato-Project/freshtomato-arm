@@ -3,6 +3,9 @@
  *
  * Build and broadcast an ARP request on the selected interface.
  *
+ * Media Bridge ARP requests added by M_ars in 2023.
+ * ARM: b84a931985a3  MIPS: 15c8ac68aeee
+ *
  * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *

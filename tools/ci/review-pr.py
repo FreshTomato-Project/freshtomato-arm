@@ -62,6 +62,55 @@ def changes(base):
         yield status.decode("ascii"), os.fsdecode(name)
 
 
+def maintained(path):
+    """Select project source and tooling, excluding imported packages and patch payloads."""
+    parts = path.split("/")
+    if path.endswith((".patch", ".diff", ".md")):
+        return False
+    if path.startswith(("tools/", ".github/workflows/")):
+        return True
+    if len(parts) < 3 or parts[0] != "release":
+        return False
+    if parts[2:] in (["Makefile"], ["common.mak"]):
+        return True
+    return (len(parts) >= 4 and parts[2] == "router" and
+            (parts[3] in MODULES or parts[3] in ("Makefile", "config", "config_base")
+             or parts[3:] == ["patches", "series.mk"]))
+
+
+def show_paths(title, paths):
+    """Bound the summary and keep untrusted names inside indented code blocks."""
+    if paths:
+        print(f"\n**{title}** ({len(paths)})\n")
+        for path in paths[:12]:
+            print("    " + ascii(path)[:240])
+        if len(paths) > 12:
+            print(f"\n{len(paths) - 12} more. Review the full diff locally.")
+
+
+def review_diff(base, files):
+    """Flag likely build debris and Git whitespace or merge-marker findings for review."""
+    debris = [p for status, p in files if status == "A" and
+              (p.endswith((".rej", ".orig", ".o", ".trx", ".swp", "~")) or
+               p.split("/")[-1] in (".config", "config.log", "config.status"))]
+    show_paths("Check whether these new files belong in Git", debris)
+    paths = [p for status, p in files if status != "D" and maintained(p)]
+    issues = []
+    for start in range(0, len(paths), 64):
+        command = ["git", "--literal-pathspecs", "diff", "--check", "--no-color",
+                   "--no-ext-diff", "--no-textconv", base, "--", *paths[start:start + 64]]
+        result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE,
+                                env=dict(os.environ, LC_ALL="C"))
+        if result.returncode not in (0, 2):
+            result.check_returncode()
+        # Git also echoes offending source lines. Keep only the diagnostics.
+        issues.extend(os.fsdecode(line) for line in result.stdout.split(b"\n")
+                      if line and not line.startswith(b"+"))
+    show_paths("Review whitespace or conflict markers in maintained files", issues)
+    if debris or issues:
+        print("\nThese hints are advisory. Verify intentional files and whitespace before merging.")
+
+
 def main():
     """Print a path-based checklist for the tracked diff against the chosen commit."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -79,6 +128,7 @@ def main():
         for topic, advice in ADVICE.items():
             if topic in topics:
                 print(f"- **{topic}** — {advice}")
+    review_diff(base, files)
     return 0
 
 

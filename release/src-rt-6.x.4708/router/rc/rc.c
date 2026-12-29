@@ -1,9 +1,12 @@
 /*
+ * rc.c: Router applet dispatcher
+ *
+ * Select the requested applet by name and invoke its entry point.
  *
  * Tomato Firmware
  * Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

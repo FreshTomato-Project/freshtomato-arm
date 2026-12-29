@@ -1,0 +1,38 @@
+name: FreshTomato GUI form fields
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - '.github/workflows/form-fields.yml'
+      - 'tools/ci/check-form-fields.py'
+      - 'release/*/router/httpd/tomato.c'
+      - 'release/*/router/www/*.asp'
+      - 'release/*/router/www/tomato.js'
+  pull_request:
+    paths:
+      - '.github/workflows/form-fields.yml'
+      - 'tools/ci/check-form-fields.py'
+      - 'release/*/router/httpd/tomato.c'
+      - 'release/*/router/www/*.asp'
+      - 'release/*/router/www/tomato.js'
+
+permissions:
+  contents: read
+
+jobs:
+  fields:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/ci/check-form-fields.py
+            /release/src*/router/httpd/tomato.c
+            /release/src*/router/www/*.asp
+      - name: Check local GUI form fields
+        run: python3 tools/ci/check-form-fields.py

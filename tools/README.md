@@ -7,6 +7,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | --- | --- |
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
 | Compare ARM and MIPS | [compare-platforms.py](ci/compare-platforms.py) |
+| Check tomato.cgi form fields | [check-form-fields.py](ci/check-form-fields.py) |
 | Compare NVRAM names | [check-nvram.py](ci/check-nvram.py) |
 | Check BEGIN/END blocks | [check-blocks.py](ci/check-blocks.py) |
 | Check GUI calls against httpd | [check-asp.py](ci/check-asp.py) |
@@ -59,6 +60,28 @@ main development branch. Select mips-RT-AC in the MIPS repository to compare
 that branch with arm-master. The daily report runs from ARM at 04:17 UTC.
 Review differences before porting changes. Shared patches can target
 different upstream source revisions.
+
+### Check tomato.cgi form fields
+
+```sh
+python3 tools/ci/check-form-fields.py
+python3 tools/ci/check-form-fields.py --verbose
+python3 tools/ci/check-form-fields.py --strict
+```
+
+Compare literal HTML control names and JavaScript field descriptors in
+ASP forms targeting `tomato.cgi` with `nvset_list` in `httpd/tomato.c`.
+The check expands indexed macros, recognizes wireless prefixes and
+includes password and access restriction fields from `save_variables()`.
+
+The scanner skips names starting with `_` or `f_`. Use `--verbose` to see
+page-specific exceptions and their purpose. Only names are reported.
+Review the submit handler before renaming a field. Names built at runtime,
+standalone scripts, disabled controls and feature guards are not evaluated.
+A match does not establish that a specific build saves the field.
+
+CI reports unknown names in the log. Use `--strict` to fail on them.
+Missing inputs or unrecognized main tables fail in both modes.
 
 ### Compare NVRAM names
 

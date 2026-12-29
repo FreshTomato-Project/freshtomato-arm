@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
+	vpn-client.asp: OpenVPN client
+
+	Configure outbound VPN connections and check tunnel status.
+
 	FreshTomato GUI
-	Copyright (C) 2018 - 2026 pedro
+	Copyright (C) 2018-2026 pedro
 	https://freshtomato.org/
 
 	For use with FreshTomato Firmware only.

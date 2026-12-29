@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	vpn-pptp-online.asp: PPTP sessions
+
+	Inspect connected users and disconnect individual sessions.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato PPTPd GUI
 	Copyright (C) 2012 Augusto Bott
 	http://code.google.com/p/tomato-sdhc-vlan/

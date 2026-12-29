@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	vpn-tinc.asp: Tinc mesh VPN
+
+	Configure the local node and define remote mesh peers.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	vpn-pptp-server.asp: PPTP server
+
+	Set client address ranges and manage user accounts.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato PPTPd GUI
 	Copyright (C) 2012 Augusto Bott
 	http://code.google.com/p/tomato-sdhc-vlan/

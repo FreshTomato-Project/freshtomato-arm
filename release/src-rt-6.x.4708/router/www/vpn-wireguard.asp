@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
+	vpn-wireguard.asp: WireGuard tunnels
+
+	Manage interfaces, peers and routing for encrypted connections.
+
 	FreshTomato GUI
-	Copyright (C) 2023 - 2026 pedro
+	Copyright (C) 2023-2026 pedro
 	https://freshtomato.org/
 
 	For use with FreshTomato Firmware only.

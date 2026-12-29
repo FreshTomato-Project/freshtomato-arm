@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!--
+	vpn-server.asp: OpenVPN server
+
+	Configure incoming VPN connections and client access.
+
 	FreshTomato GUI
-	Copyright (C) 2018 - 2026 pedro
+	Copyright (C) 2018-2026 pedro
 	https://freshtomato.org/
 
 	For use with FreshTomato Firmware only.

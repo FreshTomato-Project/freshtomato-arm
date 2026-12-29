@@ -1358,8 +1358,9 @@ struct nvram_tuple router_defaults[] = {
 	{ "sshd_rport",			"22"				},
 	{ "sshd_authkeys",		""				},
 	{ "sshd_hostkey",		""				},
-	{ "sshd_dsskey",		""				},
+	{ "sshd_dsskey",		""				},	/* clear legacy DSA keys on reset */
 	{ "sshd_ecdsakey",		""				},
+	{ "sshd_ed25519",		""				},
 	{ "sshd_forwarding",		"1"				},
 	{ "rmgt_sip",			""				},	/* remote management: source ip address */
 	{ "ne_shlimit",			"1,3,60"			},	/* enable limit connection attempts for sshd */

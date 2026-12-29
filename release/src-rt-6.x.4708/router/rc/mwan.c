@@ -1,9 +1,12 @@
 /*
+ * mwan.c: Multi-WAN routing
+ *
+ * Track uplink status and maintain routing tables for multiple WANs.
  *
  * Multi WAN
  * By Arctic QQ:317869867 E-Mail:zengchen228@vip.qq.com
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

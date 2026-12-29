@@ -1,5 +1,9 @@
 /*
- * Fixes/updates (C) 2018 - 2026 pedro
+ * arpreq.c: ARP request transmission
+ *
+ * Build and broadcast an ARP request on the selected interface.
+ *
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

@@ -1,4 +1,8 @@
 /*
+ * interface.c: Network interface and route helpers
+ *
+ * Set interface parameters and add or remove routes.
+ *
  * Linux network interface code
  *
  * Copyright 2005, Broadcom Corporation
@@ -11,7 +15,7 @@
  *
  * $Id: interface.c,v 1.13 2005/03/07 08:35:32 kanki Exp $
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

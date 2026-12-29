@@ -1,10 +1,13 @@
 /*
+ * pbr.c: Policy-based routing
+ *
+ * Mark traffic and update routing rules for WAN selection.
  *
  * Tomato Firmware
  * for policy router
  * Copyright (C) 2013-2014 arctic
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

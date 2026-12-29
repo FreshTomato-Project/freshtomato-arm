@@ -1,4 +1,7 @@
 /*
+ * firewall.c: Firewall configuration
+ *
+ * Build and apply packet filtering and address translation rules.
  *
  * Copyright 2003-2005, CyberTAN Inc.  All Rights Reserved
  *
@@ -21,7 +24,7 @@
  * Modified for Tomato Firmware
  * Portions, Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

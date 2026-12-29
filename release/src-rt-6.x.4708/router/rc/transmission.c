@@ -1,9 +1,11 @@
 /*
- * transmission.c
+ * transmission.c: BitTorrent service
+ *
+ * Prepare Transmission settings and manage the daemon.
  *
  * Copyright (C) 2011 shibby
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

@@ -1,9 +1,11 @@
 /*
- * mysql.c
+ * mysql.c: MySQL database service
+ *
+ * Prepare the database configuration and manage server startup and shutdown.
  *
  * Copyright (C) 2014 bwq518, Hyzoom
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

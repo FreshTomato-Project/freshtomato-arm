@@ -1,9 +1,11 @@
 /*
- * nfs.c
+ * nfs.c: NFS server
+ *
+ * Configure exported directories and manage the NFS daemons.
  *
  * Copyright (C) 2011 shibby
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

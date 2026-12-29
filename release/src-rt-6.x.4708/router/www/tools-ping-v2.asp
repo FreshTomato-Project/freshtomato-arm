@@ -1,5 +1,9 @@
 <!DOCTYPE html>
 <!--
+	tools-ping-v2.asp: Ping diagnostics
+
+	Test host reachability and inspect response times.
+
 	FreshTomato GUI
 	Copyright (C) 2026 pedro
 	https://freshtomato.org/

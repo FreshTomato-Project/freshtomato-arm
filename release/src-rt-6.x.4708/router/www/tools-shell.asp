@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	tools-shell.asp: System commands
+
+	Run shell commands on the router and read their output.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 
 	For use with Tomato Firmware only.

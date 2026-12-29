@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	web-mysql.asp: MySQL database server
+
+	Configure database storage and server settings.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato MySQL GUI
 	Copyright (C) 2014 Hyzoom, bwq518@gmail.com
 	http://openlinksys.info

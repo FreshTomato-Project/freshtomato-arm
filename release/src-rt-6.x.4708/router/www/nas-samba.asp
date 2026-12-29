@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	nas-samba.asp: SMB file sharing
+
+	Publish directories and configure access for network clients.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Samba Server - !!TB
 

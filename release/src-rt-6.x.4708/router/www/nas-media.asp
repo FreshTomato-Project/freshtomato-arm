@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	nas-media.asp: Media server
+
+	Select media directories and configure network discovery.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Media Server Settings - !!TB
 

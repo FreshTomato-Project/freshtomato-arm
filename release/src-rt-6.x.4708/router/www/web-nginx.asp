@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	web-nginx.asp: Web server
+
+	Configure NGINX and related web services.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2008 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

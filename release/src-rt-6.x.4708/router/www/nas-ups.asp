@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	nas-ups.asp: UPS monitoring
+
+	Configure the UPS monitoring service and check power status.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	For use with Tomato Firmware only.
 	No part of this file may be used without permission.

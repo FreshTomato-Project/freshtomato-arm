@@ -1,6 +1,9 @@
 /*
+ * mssl.c: TLS streams for client and server sockets
  *
- * Minimal CyaSSL/OpenSSL Helper
+ * Perform the TLS handshake and wrap the connection in a stdio stream
+ * so callers can use standard file operations for encrypted I/O.
+ *
  * Copyright (C) 2006-2009 Jonathan Zarate
  * Copyright (C) 2010 Fedor Kozhevnikov
  *

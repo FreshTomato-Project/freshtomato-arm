@@ -1,6 +1,8 @@
 /*
- * taskset.c - taskset
- * Command-line utility for setting and retrieving a task's CPU affinity
+ * taskset.c: CPU affinity for processes
+ *
+ * Display or change the CPU affinity of an existing task, or run a command
+ * with the specified CPU affinity.
  *
  * Robert Love <rml@tech9.net>		25 April 2002
  *

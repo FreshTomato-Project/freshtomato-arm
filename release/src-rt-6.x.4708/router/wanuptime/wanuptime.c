@@ -1,4 +1,8 @@
 /*
+ * wanuptime.c: WAN connection uptime
+ *
+ * Print the elapsed time in seconds for the selected WAN prefix (default: wan).
+ * Print zero if the link is down or its start time cannot be read.
  *
  * Fixes/updates (C) 2018 - 2026 pedro
  * https://freshtomato.org/

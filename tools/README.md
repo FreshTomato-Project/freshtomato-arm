@@ -62,6 +62,18 @@ missing GPL and copyright lines as template defects. Other checks still
 apply. Verify the source commit manually. The checker only recognises the
 format and cannot establish authorship, ownership or licensing.
 
+For C sources, the audit reads consecutive opening comments, including
+SPDX lines. It recognises older copyright formats and reports explicit
+restrictions, alternative notices, vendor disclaimers and historical
+credits separately. A modification credit alone does not identify the
+original holder. Recognition is heuristic and does not establish a license.
+
+An unconfirmed license stays visible in the category counts. For these
+historical headers the absence of the current GPL template alone does not
+count as a defect. Review the notices before reusing code. Missing titles,
+project links and unrecognised credits still appear as findings. Use
+`--all --origins` to investigate missing credits in a full clone.
+
 Filters and summaries are audit-only so PR checks always cover all modules.
 
 The checker covers userspace C under the router modules listed in `MODULES` and

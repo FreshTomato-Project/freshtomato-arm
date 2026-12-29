@@ -60,6 +60,11 @@ def problems(path, text):
 
     lines = [line.strip() if page else line.strip().lstrip("*").strip()
              for line in header.splitlines() if line.strip(" \t*")]
+    yield from template_problems(path, lines, page)
+
+
+def template_problems(path, lines, page):
+    """Check the fields of a normalised source header."""
     if not lines or not re.fullmatch(re.escape(path.name) + r":\s+\S.*", lines[0]):
         yield "expected filename followed by ': ' and a short purpose"
     if not any(re.fullmatch(r"Copyright \(C\) \d{4}(?:-\d{4})?\s+\S.*", s) for s in lines):
@@ -125,6 +130,72 @@ def audit_label(path, text):
     else:
         present = start.startswith("//") or (start.startswith("/*") and "*/" in start)
     return "nonstandard comment" if present else "no complete opening comment"
+
+
+# Audit labels describe text in the source, not a legal determination.
+CREDIT = "missing copyright year or holder"
+CATEGORIES = ("restricted use notice", "other license notice",
+              "vendor disclaimer, license unconfirmed",
+              "historical credit, license unconfirmed", "legacy C header")
+
+
+def opening_comments(text):
+    """Read consecutive C comments, stopping at code or an incomplete block."""
+    lines = []
+    pos = 0
+    while True:
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if text.startswith("/*", pos):
+            end = text.find("*/", pos + 2)
+            if end < 0:
+                return []
+            lines.extend(text[pos + 2:end].splitlines())
+            pos = end + 2
+        elif text.startswith("//", pos):
+            end = text.find("\n", pos)
+            if end < 0:
+                end = len(text)
+            lines.append(text[pos + 2:end])
+            pos = end
+        else:
+            return [s.strip().lstrip("*").strip() for s in lines if s.strip(" \t*")]
+
+
+def audit_c(path, text, errors):
+    """Recognise legacy notices while retaining independent template findings."""
+    lines = opening_comments(text)
+    if not lines:
+        return audit_label(path, text), errors
+    # Reuse the template checks across adjacent notices, including an SPDX line.
+    errors = list(template_problems(path, lines, False))
+    credit = re.compile(r"^(?:Portions,?\s+)?Copyright\s+(?:\(C\)\s*|©\s*)?"
+                        r"\d{4}(?:\s*[-,]\s*\d{4})*,?\s+\S.*", re.I)
+    credited = any(credit.fullmatch(s) or re.fullmatch(r"by \S.+ \(c\) \d{4}(?:-\d{4})?", s, re.I)
+                   for s in lines)
+    if credited and CREDIT in errors:
+        errors.remove(CREDIT)
+
+    notice = " ".join(lines)
+    label = "legacy C header"
+    if ("UNPUBLISHED PROPRIETARY SOURCE CODE" in notice
+            or re.search(r"No part of this (?:file|program).{1,100}without .{0,50}permission", notice)):
+        label = "restricted use notice"
+    elif (any(re.fullmatch(r"SPDX-License-Identifier:\s+[A-Za-z0-9][A-Za-z0-9.+-]*", s) for s in lines)
+          or "Permission to use, copy, modify, and/or distribute" in notice
+          or "Redistribution and use in source and binary forms" in notice
+          or ("GNU General Public License" in notice and "version 2" in notice
+              and "any later version" not in notice and "WITHOUT ANY WARRANTY" in notice)
+          or ("GNU General Public License, v2, as published" in notice and "WITHOUT ANY WARRANTY" in notice)):
+        label = "other license notice"
+    elif credited and "BROADCOM GRANTS NO WARRANTIES" in notice:
+        label = "vendor disclaimer, license unconfirmed"
+    elif (credited and GPL_NOTICE in errors and not re.search(r"\bGPL\b|licen[cs]e|SPDX", notice, re.I)
+          and ("Tomato Firmware" in lines or any(s.startswith("Fixes/updates (C)") for s in lines))):
+        label = "historical credit, license unconfirmed"
+    if label != "legacy C header" and GPL_NOTICE in errors:
+        errors.remove(GPL_NOTICE)
+    return label, errors
 
 
 def show_origin(path):
@@ -204,6 +275,9 @@ def main():
             elif path.suffix == ".asp" and missing_credit and documented_asp_origin(text):
                 label = "documented ASP origin, copyright unconfirmed"
                 errors.remove("missing copyright year or holder")
+            elif path.suffix == ".c" and errors:
+                label, errors = audit_c(path, text, errors)
+                missing_credit = CREDIT in errors
             labels[label] += 1
             reasons.update(errors)
             if args.origins:
@@ -220,7 +294,7 @@ def main():
     if args.all:
         for label in ("standard", "legacy GPL notice", "documented origin, license unconfirmed",
                       "documented ASP origin, copyright unconfirmed",
-                      "nonstandard comment", "no complete opening comment"):
+                      *CATEGORIES, "nonstandard comment", "no complete opening comment"):
             print("{:5}  {}".format(labels[label], label))
         if reasons:
             print("Template differences (may overlap):")

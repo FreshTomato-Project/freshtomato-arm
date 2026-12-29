@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	logout.asp: Session logout
+
+	End the current web administration session.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

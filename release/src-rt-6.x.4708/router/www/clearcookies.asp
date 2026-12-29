@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	clearcookies.asp: Browser cookie cleanup
+
+	Clear saved web interface preferences from the browser.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

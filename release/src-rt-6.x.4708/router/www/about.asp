@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+	about.asp: About FreshTomato
+
+	View firmware information and project credits.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+-->
 <html lang="en-GB">
 <head>
 <meta http-equiv="content-type" content="text/html;charset=utf-8">

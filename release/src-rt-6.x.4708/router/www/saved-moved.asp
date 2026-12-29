@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+	saved-moved.asp: Management address change
+
+	Direct the browser to the new address after saving settings.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+-->
 <html lang="en-GB">
 <head>
 <meta http-equiv="content-type" content="text/html;charset=utf-8">

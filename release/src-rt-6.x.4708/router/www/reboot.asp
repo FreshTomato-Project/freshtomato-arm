@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+	reboot.asp: Router restart
+
+	Show restart progress while the router reboots.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+-->
 <html lang="en-GB">
 <head>
 <meta http-equiv="content-type" content="text/html;charset=utf-8">

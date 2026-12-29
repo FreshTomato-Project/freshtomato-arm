@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+	error.asp: Request error
+
+	Display the error returned by the router.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+-->
 <html lang="en-GB">
 <head>
 <meta http-equiv="content-type" content="text/html;charset=utf-8">

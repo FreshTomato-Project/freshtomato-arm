@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	shutdown.asp: Router shutdown
+
+	Display the shutdown notification.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 Tomato GUI
 Copyright (C) 2006-2010 Jonathan Zarate
 http://www.polarcloud.com/tomato/

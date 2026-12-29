@@ -1820,8 +1820,11 @@ div[id^="wg"] td.co10 {
 }
 
 .adblock-v3 #adblock-grid .co3 {
+	box-sizing: border-box;
 	width: 10%;
+	padding-right: 12px;
 	text-align: right;
+	white-space: nowrap;
 }
 
 .adblock-v3 #adblock-grid .co4 {

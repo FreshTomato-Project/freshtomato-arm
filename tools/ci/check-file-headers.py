@@ -26,21 +26,40 @@ def candidate(path):
 GPL_NOTICE = "expected GPL v2 or later notice (see DEVELOPING.md)"
 
 
+def asp_header(text):
+    """Return the source comment body or None for malformed ASP delimiters."""
+    # Keep checking the comment even when the doctype is missing or outdated.
+    first, _, rest = text.partition("\n")
+    if first != "<!--":
+        first, _, rest = rest.partition("\n")
+    if first != "<!--":
+        return None
+
+    # www/Makefile removes comments with delimiters on separate lines.
+    body, end, tail = rest.partition("-->")
+    if not end or (body and not body.endswith("\n")) or (tail and not tail.startswith("\n")):
+        return None
+    if "--!>" in body or "<!--" in body:
+        return None
+    return body
+
+
 def problems(path, text):
     """Yield header problems for one source file or complete HTML page."""
     page = path.suffix == ".asp"
     if page:
         if not text.startswith("<!DOCTYPE html>\n"):
             yield "expected <!DOCTYPE html> on line 1"
-        match = re.match(r"(?:[^\n]*\n)?<!--\n(.*?)^-->$", text, re.M | re.S)
+        header = asp_header(text)
     else:
         match = re.match(r"/\*(.*?)\*/", text, re.S)
-    if not match:
+        header = match[1] if match else None
+    if header is None:
         yield "missing or malformed opening comment"
         return
 
     lines = [line.strip() if page else line.strip().lstrip("*").strip()
-             for line in match[1].splitlines() if line.strip(" \t*")]
+             for line in header.splitlines() if line.strip(" \t*")]
     if not lines or not re.fullmatch(re.escape(path.name) + r":\s+\S.*", lines[0]):
         yield "expected filename followed by ': ' and a short purpose"
     if not any(re.fullmatch(r"Copyright \(C\) \d{4}(?:-\d{4})?\s+\S.*", s) for s in lines):

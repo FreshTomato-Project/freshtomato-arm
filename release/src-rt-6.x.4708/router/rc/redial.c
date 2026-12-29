@@ -1,4 +1,7 @@
 /*
+ * redial.c: WAN reconnection monitor
+ *
+ * Check connection status periodically and restart disconnected links.
  *
  * Copyright 2003, CyberTAN  Inc.  All Rights Reserved
  *
@@ -22,7 +25,7 @@
 /*
  *
  * FreshTomato Firmware
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  *
  */
 

@@ -1,4 +1,7 @@
 /*
+ * ppp.c: PPP link events
+ *
+ * Update network settings when PPP links come up or go down.
  *
  * Copyright 2003, CyberTAN  Inc.  All Rights Reserved
  *
@@ -32,7 +35,7 @@
  */
 /*
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

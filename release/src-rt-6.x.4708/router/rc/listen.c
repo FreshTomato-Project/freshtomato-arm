@@ -1,4 +1,8 @@
 /*
+ * listen.c: Dial-on-demand traffic monitoring
+ *
+ * Watch interface traffic and trigger a connection when needed.
+ *
  * listen.c -- Listen for any packet through an interface
  * Copyright 2003, CyberTAN  Inc.  All Rights Reserved
  *
@@ -18,7 +22,7 @@
 /*
  *
  * Modified for FreshTomato Firmware
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

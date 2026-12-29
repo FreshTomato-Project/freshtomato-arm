@@ -1,4 +1,7 @@
 /*
+ * dhcp.c: DHCP client events
+ *
+ * Apply lease settings and handle address changes and renewals.
  *
  * Copyright 2003, CyberTAN  Inc.  All Rights Reserved
  *
@@ -32,7 +35,7 @@
  * Modified for Tomato Firmware
  * Portions, Copyright (C) 2006-2009 Jonathan Zarate
  *
- * Fixes/updates (C) 2018 - 2026 pedro
+ * Fixes/updates (C) 2018-2026 pedro
  * https://freshtomato.org/
  *
  */

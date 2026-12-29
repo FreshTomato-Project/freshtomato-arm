@@ -1,0 +1,51 @@
+name: FreshTomato companion changes
+
+on:
+  pull_request:
+    branches: [arm-master, mips-master, mips-RT-AC]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: companion-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/ci/compare-platforms.py
+      - name: Compare with the other two branches
+        shell: bash
+        env:
+          TARGET: ${{ github.base_ref || github.ref_name }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          case "$TARGET" in
+            arm-master|mips-master|mips-RT-AC) ;;
+            *) echo "Select arm-master, mips-master or mips-RT-AC"; exit 1 ;;
+          esac
+          echo '### Companion changes to consider' >> "$GITHUB_STEP_SUMMARY"
+          for branch in arm-master mips-master mips-RT-AC; do
+            if [[ "$branch" == "$TARGET" ]]; then continue; fi
+            repo="FreshTomato-Project/freshtomato-${branch%%-*}"
+            peer="$RUNNER_TEMP/peer-$branch"
+            printf '\n#### %s\n\n' "$branch" >> "$GITHUB_STEP_SUMMARY"
+            if ! git clone --quiet --filter=blob:none --no-checkout --depth=1 --single-branch \
+                 --branch "$branch" "https://github.com/$repo.git" "$peer"; then
+              echo "Comparison unavailable. Could not fetch $branch." >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning::Could not fetch $branch"
+              continue
+            fi
+            python3 tools/ci/compare-platforms.py "$peer" --pr-base HEAD^1 |
+              sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+          done

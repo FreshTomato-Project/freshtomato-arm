@@ -18,6 +18,9 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Summarise the PR for reviewers
+        if: github.event_name == 'pull_request'
+        run: python3 tools/ci/review-pr.py --base HEAD^1 >> "$GITHUB_STEP_SUMMARY"
       - name: Check additions against the first parent of the PR merge
         if: github.event_name == 'pull_request'
         run: python3 tools/ci/check-file-headers.py --base HEAD^1

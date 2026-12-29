@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	basic-ipv6.asp: IPv6 connectivity
+
+	Configure IPv6 addressing and connectivity for WAN and LAN clients.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

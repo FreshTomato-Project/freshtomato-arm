@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	basic-time.asp: Clock settings
+
+	Select the time zone and configure network time synchronisation.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	basic-ident.asp: Router identification
+
+	Set the router name, hostname and domain.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

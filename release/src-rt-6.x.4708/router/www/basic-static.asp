@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	basic-static.asp: Static DHCP leases
+
+	Associate client MAC addresses with fixed IP addresses and hostnames.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

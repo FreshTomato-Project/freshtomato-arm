@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	basic-network.asp: Network setup
+
+	Configure WAN connections, LAN bridges and wireless networks.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

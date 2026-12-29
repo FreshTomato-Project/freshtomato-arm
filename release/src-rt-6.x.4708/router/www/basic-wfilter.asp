@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <!--
+	basic-wfilter.asp: Wireless MAC filtering
+
+	Allow or deny wireless clients by MAC address.
+
+	FreshTomato GUI
+	https://freshtomato.org/
+
 	Tomato GUI
 	Copyright (C) 2006-2010 Jonathan Zarate
 	http://www.polarcloud.com/tomato/

@@ -8,6 +8,7 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | Check a new or renamed `TCONFIG_*` symbol | [check-platform-symbols.py](ci/check-platform-symbols.py) |
 | Compare ARM and MIPS | [compare-platforms.py](ci/compare-platforms.py) |
 | Check tomato.cgi form fields | [check-form-fields.py](ci/check-form-fields.py) |
+| Check factory defaults against httpd | [check-defaults.py](ci/check-defaults.py) |
 | Compare NVRAM names | [check-nvram.py](ci/check-nvram.py) |
 | Check BEGIN/END blocks | [check-blocks.py](ci/check-blocks.py) |
 | Check GUI calls against httpd | [check-asp.py](ci/check-asp.py) |
@@ -107,6 +108,30 @@ Review each finding in the submit handler. Conditional checks, dynamic
 names, expressions and fields with conflicting server bounds can limit
 coverage. ASCII text is the baseline. JavaScript counts UTF-16 code
 units while httpd counts bytes after any text normalization.
+
+### Check factory defaults against httpd
+
+```sh
+python3 tools/ci/check-defaults.py
+python3 tools/ci/check-defaults.py --verbose
+python3 tools/ci/check-defaults.py --strict
+```
+
+Compare keys shared by `router_defaults` in `shared/defaults.c` and
+`nvset_list` in `httpd/tomato.c`. The scanner expands indexed blocks
+and checks literal strings against numeric ranges, byte lengths and
+IP address rules. It removes carriage returns for `V_TEXT`. Reports
+show names and source locations without printing default values.
+
+CI reports nonempty mismatches. Use `--strict` to fail on them. Empty
+defaults rejected by httpd are counted separately even in strict mode.
+Use `--verbose` to list them along with conflicting variants and
+unsupported expressions. Entries without constraints are counted only.
+
+Check the installed form and initialization code before changing a
+default. A page may fill in an empty value, omit a disabled control or
+send a different representation. This source check combines feature
+branches and does not model board overrides or run a factory reset.
 
 ### Compare NVRAM names
 

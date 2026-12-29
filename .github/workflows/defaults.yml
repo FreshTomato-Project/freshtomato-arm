@@ -1,0 +1,36 @@
+name: FreshTomato NVRAM defaults
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - '.github/workflows/defaults.yml'
+      - 'tools/ci/check-defaults.py'
+      - 'release/*/router/httpd/tomato.c'
+      - 'release/*/router/shared/defaults.c'
+  pull_request:
+    paths:
+      - '.github/workflows/defaults.yml'
+      - 'tools/ci/check-defaults.py'
+      - 'release/*/router/httpd/tomato.c'
+      - 'release/*/router/shared/defaults.c'
+
+permissions:
+  contents: read
+
+jobs:
+  defaults:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/ci/check-defaults.py
+            /release/src*/router/httpd/tomato.c
+            /release/src*/router/shared/defaults.c
+      - name: Compare factory defaults with tomato.cgi validators
+        run: python3 tools/ci/check-defaults.py

@@ -295,6 +295,36 @@ default. A page may fill in an empty value, omit a disabled control or
 send a different representation. This source check combines feature
 branches and does not model board overrides or run a factory reset.
 
+### Review NVRAM changes
+
+Run from the repository root after committing your changes.
+
+```sh
+python3 tools/ci/review-nvram.py --base HEAD^1
+python3 tools/ci/review-nvram.py --base "$(git merge-base HEAD origin/arm-master)"
+python3 tools/ci/tests/test_review_nvram.py
+```
+
+Use the appropriate MIPS target branch when applicable. The NVRAM audit
+summary uses the first parent of the test merge on PRs and the first parent
+of the selected tip on manual runs. Findings are advisory. A failed parse
+requires inspection. Push checks keep their existing scope.
+
+The report compares sets of source expressions per table and key in
+shared/defaults.c. It reuses the indexed block parser from check-defaults.py.
+Removed keys refer to base lines. Other locations refer to HEAD. Macro rows
+can share a line number. No values are displayed.
+
+Literal migrate_nv calls in rc/format.c are evidence to review, including
+pre-existing calls. A possible rename requires similar names, matching
+numeric indices, identical expressions and an unambiguous pairing in one
+table. Large comparisons skip guesses. Check generated migrations manually.
+
+This is a source comparison. Conditional branches are pooled, so guard-only
+changes or swapped variants may be missed. Changes in external macros,
+runtime keys and arbitrary C initializers are outside its scope. Test upgrades
+with saved settings, reboot and verify factory defaults separately.
+
 ### Compare NVRAM names
 
 ```sh

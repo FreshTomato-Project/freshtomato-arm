@@ -22,6 +22,49 @@ Git, GNU Make and GNU patch. No router toolchain is needed for these checks.
 | Update patches after importing new sources | [refresh-patches.py](refresh-patches.py) |
 | Copy a patch-only commit between ARM and MIPS | [port-patches.py](port-patches.py) |
 
+## Compare firmware sizes
+
+Measure final images under identical toolchain, configuration and compression
+settings. Explicit file pairs must be equivalent builds of the same format.
+The tool checks extensions and trusts your choice of hardware and variant.
+
+```sh
+python3 tools/ci/image-size.py new.trx --baseline old.trx
+python3 tools/ci/image-size.py new.trx --limit "$MAX_FILE_BYTES"
+python3 tools/ci/image-size.py new.trx --baseline old.trx --max-growth 4096
+```
+
+Set MAX_FILE_BYTES to a verified maximum for the exact final file, device
+revision and upgrade method. Account for wrappers, padding and reserved
+space. Total flash capacity is unsuitable. Free means file budget left in
+bytes. A negative number indicates an overrun. A size check cannot establish
+that an image is valid or safe to flash.
+
+### Keep a baseline before rebuilding
+
+```sh
+python3 tools/ci/image-size.py image/ --tag 2026.6 --save /tmp/before.json
+python3 tools/ci/image-size.py image/ --tag 2026.6.005-samba-0019 --baseline /tmp/before.json
+```
+
+Use a clean output directory. Directory scans include regular, non-symlink
+freshtomato-* files ending in .trx, .bin, .chk or .img directly inside it.
+Archives and intermediate linux-lzma.trx are skipped. Omit both tags for
+identical names. For two directories use --baseline OLD --base-tag OLD_TAG
+and --tag NEW_TAG. The exact hyphen-delimited tag becomes @ in each name.
+Retain model, SDK, target and NVRAM size in the matching key.
+
+Snapshots store only filenames and byte counts. Choose a new .json path
+each time. A snapshot is written even when a budget fails. For --limits,
+create a separate JSON object using the same keys with verified maximum
+byte counts. Extra limits are ignored. Missing limits fail the check.
+
+Exit 0 means the selected checks passed, 1 means a budget failed or no
+names matched, and 2 means invalid input. Partial matches show NEW and
+MISSING. With --max-growth every row must be paired. Use --max-growth 0
+to flag any increase. Run the tests without firmware or a toolchain with
+`python3 tools/ci/tests/test_image_size.py`.
+
 ## New C and ASP headers
 
 Use the [templates](../DEVELOPING.md) and run [check-file-headers.py](ci/check-file-headers.py)

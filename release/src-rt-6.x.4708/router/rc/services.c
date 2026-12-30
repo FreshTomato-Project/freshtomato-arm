@@ -3055,6 +3055,7 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 					stop_qos(ifname);
 				}
 			}
+			restart_firewall(); /* always restart - before start_qos(), it finds the classes in use */
 			if (act_start) {
 				for (i = 1; i <= (int)mwan_num; i++) {
 					get_wan_prefix(i, ifname, sizeof(ifname));
@@ -3064,7 +3065,6 @@ static int svc_exec_simple(const struct svc_entry *svc, const char *service, int
 				if (nvram_get_int("qos_reset"))
 					f_write_string("/proc/net/clear_marks", "1", 0, 0);
 			}
-			restart_firewall(); /* always restart */
 			return 1;
 		case SVCOP_ROUTING:
 			if (act_stop) {

@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/nvram.yml'
       - 'tools/ci/check-nvram.py'
+      - 'tools/ci/check-defaults.py'
+      - 'tools/ci/review-nvram.py'
       - 'release/*/router/rc/*'
       - 'release/*/router/others/**'
       - 'release/*/router/rom/**'
@@ -28,6 +30,8 @@ on:
     paths:
       - '.github/workflows/nvram.yml'
       - 'tools/ci/check-nvram.py'
+      - 'tools/ci/check-defaults.py'
+      - 'tools/ci/review-nvram.py'
       - 'release/*/router/rc/*'
       - 'release/*/router/others/**'
       - 'release/*/router/rom/**'
@@ -56,10 +60,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/ci/check-nvram.py
+            /tools/ci/check-defaults.py
+            /tools/ci/review-nvram.py
             /release/src*/router/rc/*.c
             /release/src*/router/rc/*.h
             /release/src*/router/others/
@@ -82,6 +89,17 @@ jobs:
             /release/src*/router/www/*.jsx
             /release/src*/router/wlconf_arm*/*.c
             /release/src-rt/wlconf/*.c
+      - name: Review NVRAM changes against the first parent
+        if: github.event_name != 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/ci/review-nvram.py --base HEAD^1 > "$RUNNER_TEMP/nvram-changes"
+          {
+            echo '### NVRAM changes (advisory)'
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/nvram-changes"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Compare NVRAM names
         shell: bash
         run: |

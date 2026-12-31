@@ -123,9 +123,12 @@ def accepted(path, with_limits):
     source = path.read_text().replace('\\\n', ' ')
     source = re.sub(r'/\*.*?\*/|//[^\n]*', '', source, flags=re.S)
     table = re.search(r'\bnvset_list\s*\[\]\s*=\s*\{(.*?)\n\};', source, re.S)
-    save = re.search(r'\bint save_variables\(int write\)\s*\{(.*?)\n\}', source, re.S)
-    if not table or not save or not ENTRY.search(table[1]):
-        raise ValueError(f'{path}: cannot parse nvset_list or save_variables')
+    if not table or not ENTRY.search(table[1]):
+        raise ValueError(f'{path}: cannot parse nvset_list')
+    # Only the body supplies form fields. Skip prototypes and allow extra parameters.
+    save = re.search(r'\bint\s+save_variables\s*\([^(){};]*\)\s*\{(.*?)\n\}', source, re.S)
+    if not save:
+        raise ValueError(f'{path}: cannot parse save_variables definition')
     rows = [table[1]]
     names = set(ENTRY.findall(table[1]))
     macros = {}

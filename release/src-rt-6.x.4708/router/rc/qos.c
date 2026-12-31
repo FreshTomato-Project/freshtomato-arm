@@ -52,7 +52,7 @@ static char *build_disabled_classification_rates(int mwan_count) {
 static void prep_qosstr(char *prefix)
 {
 	int i;
-	char buf[8];
+	char buf[16];
 
 	for (i = 1; i <= MWAN_MAX; i++) {
 		get_wan_prefix(i, buf, sizeof(buf));
@@ -496,6 +496,7 @@ void start_qos(char *prefix)
 	unsigned int overhead;
 	FILE *f;
 	int x;
+	int class_num;
 	int inuse;
 	char s[256];
 	int first;
@@ -703,10 +704,12 @@ void start_qos(char *prefix)
 			else
 				s[0] = 0;
 
-			x = (i + 1) * 10;
+			/* classes are 1-10 on every WAN, to match the marks and the default class */
+			class_num = (i % CLASSES_NUM) + 1;
+			x = class_num * 10;
 
 		fprintf(f, "\t$TCA parent 1:1 classid 1:%d htb rate %ukbit %s %s prio %d quantum %u",
-		           x, calc(bw, rate), s, burst_leaf, (i + 1), mtu);
+		           x, calc(bw, rate), s, burst_leaf, class_num, mtu);
 
 			if (overhead > 0) {
 				fprintf(f, " overhead %u", overhead);
@@ -723,11 +726,11 @@ void start_qos(char *prefix)
 			fprintf(f, "\n\t$TQA parent 1:%d handle %d: $Q\n"
 			           "\t$TFA parent 1: prio %d protocol ip handle %d/0xf fw flowid 1:%d\n",
 			           x, x,
-			           x, (i + 1), x);
+			           x, class_num, x);
 
 #ifdef TCONFIG_IPV6
 			fprintf(f, "\t$TFA parent 1: prio %d protocol ipv6 handle %d/0xf fw flowid 1:%d\n",
-			           x + 100, (i + 1), x);
+			           x + 100, class_num, x);
 #endif
 		}
 	}
@@ -811,11 +814,11 @@ void start_qos(char *prefix)
 			if ((sscanf(p, "%u-%u", &rate, &ceil) != 2) || (rate < 1))
 				continue; /* 0=off */
 
-			/* class ID */
-			unsigned int classid = ((unsigned int)i + 1) * 10;
+			/* class ID - 1-10 on every WAN, to match the marks and the default class */
+			unsigned int classid = ((unsigned int)(i % CLASSES_NUM) + 1) * 10;
 
 			/* priority */
-			unsigned int priority = (unsigned int)i + 1; /* prios 1-10 */
+			unsigned int priority = (unsigned int)(i % CLASSES_NUM) + 1; /* prios 1-10 */
 
 			/* rate in kb/s */
 			unsigned int rateInkbps = calc(incomingBWkbps, rate);

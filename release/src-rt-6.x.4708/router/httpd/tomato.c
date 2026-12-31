@@ -111,6 +111,16 @@ typedef struct {
 	int dirty;
 } nv_list_t;
 
+typedef struct {
+	int unit;
+	int subunit;
+} nv_wif_t;
+
+typedef struct {
+	nv_wif_t *items;
+	int count;
+} nv_wifs_t;
+
 const aspapi_t aspapi[] = {
 	{ "activeroutes",		asp_activeroutes		},
 	{ "arplist",			asp_arplist			},
@@ -2274,6 +2284,30 @@ static int webcgi_nvram_set(const nvset_t *v, const char *name, int write)
 	return dirty;
 }
 
+/*
+ * Record each (unit, subunit) in foreach_wif order for both save passes.
+ * The caller owns list->items. Return nonzero on allocation failure.
+ */
+static int nv_wl_collect(int idx, int unit, int subunit, void *param)
+{
+	nv_wifs_t *list = param;
+	nv_wif_t *items;
+
+	/* foreach_wif continues calling us after an error */
+	if (idx != list->count)
+		return 1;
+
+	items = realloc(list->items, (idx + 1) * sizeof(*items));
+	if (!items)
+		return 1;
+
+	list->items = items;
+	items[idx].unit = unit;
+	items[idx].subunit = subunit;
+	list->count++;
+	return 0;
+}
+
 static int nv_wl_find(int idx, int unit, int subunit, void *param)
 {
 	static const char *const secret_fields[] = {
@@ -2369,29 +2403,39 @@ static int nv_wl_bwcap_chanspec(int idx, int unit, int subunit, void *param)
 }
 #endif
 
-static int save_variables(int write)
+/* Validate or apply the form using the same interfaces. Return valid or dirty */
+static int save_variables(int write, nv_wifs_t *wifs)
 {
 	const nvset_t *v;
-	char *p;
-	int n;
+	char *p, *p1, *p2;
+	int n, i;
 	int ok;
 	char s[256], t[256];
 	int dirty;
 	static const char *msgf = "The field \"%s\" is invalid. Please report this problem.";
 	nv_list_t nv;
 
+	if (!write && webcgi_has_wl_fields() && foreach_wif(1, wifs, nv_wl_collect)) {
+		resmsg_set("Unable to list wireless interfaces.");
+		return 0;
+	}
+
 	dirty = 0;
 	nv.write = write;
 	for (v = nvset_list; v->name; ++v) {
 		ok = webcgi_nvram_set(v, v->name, write);
 
-		if ((ok >= 0) && (strncmp(v->name, "wl_", 3) == 0)) {
+		if (wifs->count && (ok >= 0) && (strncmp(v->name, "wl_", 3) == 0)) {
 			nv.dirty = dirty;
 			nv.v = v;
-			if (foreach_wif(1, &nv, nv_wl_find) == 0)
+			for (i = 0; i < wifs->count; ++i) {
+				if (nv_wl_find(i, wifs->items[i].unit, wifs->items[i].subunit, &nv)) {
+					ok = -1;
+					break;
+				}
+			}
+			if (ok >= 0)
 				ok |= nv.dirty;
-			else
-				ok = -1;
 		}
 
 		if (ok < 0) {
@@ -2404,10 +2448,12 @@ static int save_variables(int write)
 
 	/* special cases */
 #if defined(TCONFIG_BCMARM) || defined(CONFIG_BCMWL6)
-	foreach_wif(0, &write, nv_wl_bwcap_chanspec);
+	for (i = 0; i < wifs->count; ++i) {
+		if (wifs->items[i].subunit < 0)
+			nv_wl_bwcap_chanspec(i, wifs->items[i].unit, 0, &write);
+	}
 #endif
 
-	char *p1, *p2;
 	if (((p1 = webcgi_get("set_password_1")) != NULL) && (strcmp(p1, "**********") != 0)) {
 		if (((p2 = webcgi_get("set_password_2")) != NULL) && (strcmp(p1, p2) == 0)) {
 			if ((write) && (!nvram_match("http_passwd", p1))) {
@@ -2500,6 +2546,7 @@ static void wo_tomato(char *url)
 	const char *redir;
 	char *v;
 	int i, ajax, nvset, commit, force_commit;
+	nv_wifs_t wifs = { NULL, 0 };
 #ifdef TCONFIG_DNSCRYPT
 	int dns_fd = -1, dns_dirty = 0;
 #endif
@@ -2515,11 +2562,12 @@ static void wo_tomato(char *url)
 		send_header(200, NULL, mime_html, 0);
 
 	if (nvset) {
-		if (!save_variables(0)
+		if (!save_variables(0, &wifs)
 #ifdef TCONFIG_DNSCRYPT
 		    || (dns_dirty = save_dnscrypt(&dns_fd)) < 0
 #endif
 		) {
+			free(wifs.items);
 #ifdef TCONFIG_DNSCRYPT
 			if (dns_fd >= 0)
 				close(dns_fd);
@@ -2532,11 +2580,12 @@ static void wo_tomato(char *url)
 			return;
 		}
 #ifdef TCONFIG_DNSCRYPT
-		commit = (save_variables(1) || dns_dirty) && commit;
+		commit = (save_variables(1, &wifs) || dns_dirty) && commit;
 #else
-		commit = save_variables(1) && commit;
+		commit = save_variables(1, &wifs) && commit;
 #endif
 
+		free(wifs.items);
 		resmsg_set("Settings saved.");
 	}
 

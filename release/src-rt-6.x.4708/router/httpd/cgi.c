@@ -41,6 +41,14 @@
 /* CGI hash table */
 static struct hsearch_data htab = { .table = NULL };
 
+static int has_wl_fields;
+
+/* Return nonzero if the current CGI table has indexed radio or VIF fields */
+int webcgi_has_wl_fields(void)
+{
+	return has_wl_fields;
+}
+
 static void unescape(char *s)
 {
 	unsigned int c;
@@ -121,6 +129,10 @@ void webcgi_set(char *name, char *value)
 	if (!htab.table)
 		hcreate_r(16, &htab);
 
+	/* Check decoded names, including fields with an empty value */
+	if (name[0] == 'w' && name[1] == 'l' && isdigit((unsigned char)name[2]))
+		has_wl_fields = 1;
+
 	e.key = name;
 	hsearch_r(e, FIND, &ep, &htab);
 	if (ep)
@@ -136,6 +148,7 @@ void webcgi_init(char *query)
 	int nel;
 	char *q, *end, *name, *value;
 
+	has_wl_fields = 0;
 	if (htab.table)
 		hdestroy_r(&htab);
 

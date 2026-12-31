@@ -75,6 +75,7 @@ extern int skip_header(int *len);
 /* cgi handling */
 extern int str_replace(char *str, size_t str_size, const char *str_src, const char *str_des);
 extern void webcgi_init(char *query);
+extern int webcgi_has_wl_fields(void);
 extern char *webcgi_get(const char *name);
 extern void webcgi_set(char *name, char *value);
 

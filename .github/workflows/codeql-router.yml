@@ -25,26 +25,6 @@ on:
       - '!release/*/router/www/termlib_min.js'
       - '!release/*/router/www/wireguard.js'
   pull_request:
-    paths:
-      - '.github/workflows/codeql-router.yml'
-      - 'release/*/router/rc/*.[ch]'
-      - 'release/*/router/httpd/*.[ch]'
-      - 'release/*/router/shared/*.[ch]'
-      - 'release/*/router/mdu/*.[ch]'
-      - 'release/*/router/rstats/*.[ch]'
-      - 'release/*/router/cstats/*.[ch]'
-      - 'release/*/router/mssl/*.[ch]'
-      - 'release/*/router/nvram/*.[ch]'
-      - 'release/*/router/nvram_arm/*.[ch]'
-      - 'release/*/router/taskset/*.[ch]'
-      - 'release/*/router/wanuptime/*.[ch]'
-      - 'release/*/router/openvpn_plugin_auth_nvram/*.[ch]'
-      - 'release/*/router/www/*.js'
-      - '!release/*/router/www/html5-qrcode.js'
-      - '!release/*/router/www/md5.js'
-      - '!release/*/router/www/qrcode.js'
-      - '!release/*/router/www/termlib_min.js'
-      - '!release/*/router/www/wireguard.js'
   schedule:
     - cron: '17 5 * * 3'
 

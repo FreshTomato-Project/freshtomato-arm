@@ -10,11 +10,6 @@ on:
       - 'tools/**/*.py'
       - 'tools/**/*.js'
   pull_request:
-    paths:
-      - '.github/workflows/**'
-      - '.github/actions/**'
-      - 'tools/**/*.py'
-      - 'tools/**/*.js'
   schedule:
     - cron: '37 4 * * 2'
 

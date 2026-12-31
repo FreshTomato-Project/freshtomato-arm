@@ -1,0 +1,30 @@
+name: FreshTomato CI tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/ci/**'
+      - '.github/workflows/ci-tests.yml'
+  push:
+    branches: [arm-master, mips-master, mips-RT-AC]
+    paths:
+      - 'tools/ci/**'
+      - '.github/workflows/ci-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Python regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/ci/
+      - name: Run the tests shipped on this branch
+        run: python3 -m unittest discover -s tools/ci/tests -v

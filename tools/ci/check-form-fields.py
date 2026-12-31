@@ -54,10 +54,13 @@ def server_limits(source, rows):
 # Read the literal port interval used by tomato.js so either side can change.
 def port_limits(path):
     source = path.read_text()
-    match = re.search(rf'function v_port\([^)]*\)\s*\{{\s*return _v_range\(e, quiet,\s*({NUMBER}),\s*({NUMBER}),', source)
+    match = re.search(
+        rf'\bfunction\s+v_port\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*\)\s*\{{'
+        rf'\s*return[ \t]+_v_range\s*\(\s*\1\s*,\s*\2\s*,\s*({NUMBER})\s*,\s*({NUMBER})\s*,',
+        source)
     if not match:
         raise ValueError(f'{path}: cannot parse v_port')
-    return tuple(int(value, 0) for value in match.groups())
+    return tuple(int(value, 0) for value in match.group(3, 4))
 
 
 # Collect explicit control IDs and literal maxima on the named field's source line.

@@ -276,6 +276,58 @@ void ipt_bwlimit(int chain)
 	free(buf);
 }
 
+/*
+ * start_bwlimit() sets up the upload tree on WAN0 only. Give every other WAN that
+ * is up the same tree, limited to its own bandwidth, and let the $T*AU commands
+ * that follow in the script apply to all of them. Nothing is written with one WAN.
+ *
+ * A vlan device has tx_queue_len=0, so it needs the same treatment as br0 below:
+ * without it HTB lets only two packets of unlimited traffic wait.
+ */
+static int bwlimit_other_wans(FILE *tc, const char *waniface, char devs[][IFNAMSIZ])
+{
+	unsigned int i, num = mwan_configured_num();
+	char prefix[8], tmp[64], iface[IFNAMSIZ];
+	int j, n = 0;
+
+	for (i = 2; i <= num; i++) {
+		get_wan_prefix(i, prefix, sizeof(prefix));
+		if (!check_wanup(prefix))
+			continue;
+
+		strlcpy(iface, prefix_nvram_get(prefix, "iface", tmp, sizeof(tmp)), sizeof(iface));
+		if (!*iface || !strcmp(iface, "none"))
+			continue;
+
+		fprintf(tc, "\t[ \"$(nvram get qos_enable)\" == \"0\" ] && {\n"
+		            "\t\ttc qdisc del dev %s root 2>/dev/null\n"
+		            "\t\tTXQLEN=\"$(cat /sys/class/net/%s/tx_queue_len 2>/dev/null || echo 0)\"\n"
+		            "\t\tifconfig %s txqueuelen 1000\n"
+		            "\t\ttc qdisc add dev %s root handle 2: htb\n"
+		            "\t\tifconfig %s txqueuelen \"$TXQLEN\"\n"
+		            "\t\ttc class add dev %s parent 2: classid 2:1 htb rate %skbit\n"
+		            "\t}\n",
+		            iface, iface, iface, iface, iface, iface,
+		            prefix_nvram_get(prefix, "qos_obw", tmp, sizeof(tmp)));
+
+		strlcpy(devs[n++], iface, IFNAMSIZ);
+	}
+
+	if (n > 0) {
+		fprintf(tc, "\tWAN_DEVS=\"%s", waniface);
+		for (j = 0; j < n; j++)
+			fprintf(tc, " %s", devs[j]);
+		fprintf(tc, "\"\n"
+		            "\twan_tc() { o=$1; shift; for d in $WAN_DEVS; do tc $o add dev $d \"$@\"; done; }\n"
+		            "\tTCAU=\"wan_tc class\"\n"
+		            "\tTFAU=\"wan_tc filter\"\n"
+		            "\tTQAU=\"wan_tc qdisc\"\n"
+		            "\n");
+	}
+
+	return n;
+}
+
 void start_bwlimit(void)
 {
 	FILE *tc;
@@ -301,6 +353,8 @@ void start_bwlimit(void)
 	int i, address_type;
 	int s[6];
 	char *waniface;
+	char wan_devs[MWAN_MAX][IFNAMSIZ];
+	int wan_devs_num;
 
 	if (!nvram_get_int("bwl_enable"))
 		return;
@@ -370,6 +424,8 @@ void start_bwlimit(void)
 	            waniface,
 	            ibw,
 	            obw);
+
+	wan_devs_num = bwlimit_other_wans(tc, waniface, wan_devs);
 
 	while (g) {
 		/*
@@ -542,6 +598,10 @@ void start_bwlimit(void)
 	            "\t\ttc qdisc del dev %s root\n"
 	            "\t}\n",
 	            waniface);
+
+	for (i = 0; i < wan_devs_num; i++) {
+		fprintf(tc, "\t[ \"$(nvram get qos_enable)\" == \"0\" ] && tc qdisc del dev %s root 2>/dev/null\n", wan_devs[i]);
+	}
 
 	for (i = 0 ; i < BRIDGE_COUNT; i++) {
 		fprintf(tc, "\ttc qdisc del dev br%d root 2>/dev/null\n", i);

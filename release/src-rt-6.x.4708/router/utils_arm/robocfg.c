@@ -283,12 +283,26 @@ static void robo_write32(robo_t *robo, u8 page, u8 reg, u32 val32)
 #endif
 }
 
-/* checks that attached switch is 5325/5352/5354/5356/5357/53115/5301x */
+/* Probe robo for the switch register layout, using phyid on legacy
+ * hardware. Return the layout index (including 0 for BCM5365), or
+ * -1 if the BCM5301X device ID cannot be read or is unsupported. */
 static int robo_vlan535x(robo_t *robo, u32 phyid)
 {
 #ifdef BCM5301X
-	if ((robo_read32(robo, ROBO_MGMT_PAGE, ROBO_DEVICE_ID) & 0xfffffff0) == 0x53010)
+	u32 devid;
+
+	if (robo_read(robo, ROBO_MGMT_PAGE, ROBO_DEVICE_ID, (u16 *)&devid, 2)) {
+		perror("robocfg: read switch ID");
+		return -1;
+	}
+
+	/* Keep the existing family mask. The SDK also groups BCM53030
+	 * with BCM5301X in ROBO_IS_BCM5301X(). */
+	if ((devid & 0xfffffff0) == 0x53010 || devid == 0x53030)
 		return 5;
+
+	fprintf(stderr, "robocfg: unsupported switch ID 0x%08x\n", devid);
+	return -1;
 #else
 	/* set vlan access id to 15 and read it back */
 	u16 val16 = 15;
@@ -550,6 +564,9 @@ main(int argc, char *argv[])
 	}
 	
 	robo535x = robo_vlan535x(&robo, phyid);
+	if (robo535x < 0)
+		return 1;
+
 	/* fprintf(stderr, "phyid %08x id %d\n", phyid, robo535x); */
 	
 	for (i = 1; i < argc;) {

@@ -25,6 +25,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/param.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -43,10 +46,9 @@ typedef u_int8_t u8;
 
 #include "etc53xx.h"
 #define ROBO_PHY_ADDR	0x1E	/* robo switch phy address */
-#define LINK_STATE_FILE	"/tmp/robocfg-linkstate"
+#define LINK_STATE_FILE	"/tmp/robocfg-linkstate.v2"
 #define LINK_PORTS		9
-/* Persisted state and hold time to debounce flaky link reports */
-#define DOWN_HOLD_SECONDS	5 /* seconds: hold BEFORE reporting DOWN to avoid transient glitches */
+#define DOWN_HOLD_MS		5000U
 
 /* MII registers */
 #define REG_MII_PAGE	0x10	/* MII Page register */
@@ -177,7 +179,9 @@ static int _robo_reg(robo_t *robo, u8 page, u8 reg, u8 op)
 }
 #endif
 
-static void robo_read(robo_t *robo, u8 page, u8 reg, u16 *val, int count)
+/* Read count 16-bit words at page/reg into val. Return -1 on private
+ * ioctl failure. The legacy MDIO path exits on transfer errors. */
+static int robo_read(robo_t *robo, u8 page, u8 reg, u16 *val, int count)
 {
 #ifdef BCM5301X
 	int args[5];
@@ -189,7 +193,7 @@ static void robo_read(robo_t *robo, u8 page, u8 reg, u16 *val, int count)
 	robo->ifr.ifr_data = (caddr_t) args;
 
 	if (ioctl(robo->fd, SIOCGETCROBORD, (caddr_t)&robo->ifr) < 0)
-		return;
+		return -1;
 
 	memcpy(val, &args[2], count * 2);
 #else
@@ -200,6 +204,7 @@ static void robo_read(robo_t *robo, u8 page, u8 reg, u16 *val, int count)
 	for (i = 0; i < count; i++)
 		val[i] = mdio_read(robo, ROBO_PHY_ADDR, REG_MII_DATA0 + i);
 #endif
+	return 0;
 }
 
 static u16 robo_read16(robo_t *robo, u8 page, u8 reg)
@@ -313,54 +318,104 @@ static int robo_vlan535x(robo_t *robo, u32 phyid)
 #endif
 }
 
-/* BMSR link status can be latched-low. Read twice and use the second read. */
-static int phy_link_up(robo_t *robo, int phy_port)
-{
-	if (phy_port < 0 || phy_port > 5)
-		return 0;
-
-	mdio_read(robo, phy_port, MII_BMSR);
-	return (mdio_read(robo, phy_port, MII_BMSR) & BMSR_LSTATUS) ? 1 : 0;
-}
-
-/* Note: double-read above prevents latched-low BMSR from falsely
- * indicating link down on a single read. */
-
 typedef struct {
-	u8 up[LINK_PORTS];                 /* 1 if we believe port is up (persisted) */
-	u32 down_since[LINK_PORTS];        /* timestamp when first seen DOWN while previously up */
-	u8 last_duplex_fd[LINK_PORTS];     /* last stable duplex (0=HD/1=FD) */
-	u32 duplex_changed_at[LINK_PORTS]; /* timestamp when duplex first changed (for debounce) */
+	u32 down_since;
+	u8 up;
+	u8 speed;
+	u8 full;
+	u8 pending;
 } link_state_t;
 
-static void load_link_state(link_state_t *state)
+/* Open and lock the private cache before sampling the switch. Return
+ * the locked descriptor, or -1 to report live status without history. */
+static int lock_link_state(void)
 {
-	FILE *fp = fopen(LINK_STATE_FILE, "rb");
-	if (!fp) {
-		memset(state, 0, sizeof(*state));
-		return;
-	}
-	if (fread(state, 1, sizeof(*state), fp) != sizeof(*state))
-		memset(state, 0, sizeof(*state));
+	struct stat st;
+	int fd;
 
-	fclose(fp);
+	fd = open(LINK_STATE_FILE, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0600);
+	if (fd >= 0 && (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() || st.st_nlink != 1 || flock(fd, LOCK_EX))) {
+		close(fd);
+		return -1;
+	}
+
+	return fd;
 }
 
-/* load_link_state/save_link_state persist the debounce timestamps and
- * last known link/duplex so short UI refresh gaps don't lose the hold timers. */
-static void save_link_state(const link_state_t *state)
+/* Sample the switch in robo using the gigabit or 10/100 layout.
+ * Fill ports with complete modes and persist them across invocations.
+ * Return -1 without changing the cache if a status read fails. */
+static int read_link_state(robo_t *robo, int gigabit, link_state_t *ports)
 {
-	FILE *fp = fopen(LINK_STATE_FILE, "wb");
-	if (!fp)
-		return;
+	struct timespec ts;
+	link_state_t *p;
+	const size_t len = LINK_PORTS * sizeof(*ports);
+	u16 before, after, duplex, words[2] = { 0, 0 };
+	u32 speeds, now = 0;
+	int fd, i, attempt;
 
-	fwrite(state, 1, sizeof(*state), fp);
-	fclose(fp);
+	fd = lock_link_state();
+	/* Retry a transition once. Only trust modes bracketed by two UPs. */
+	for (attempt = 0; attempt < 2; ++attempt) {
+		if (robo_read(robo, ROBO_STAT_PAGE, ROBO_LINK_STAT_SUMMARY, &before, 1) ||
+		    robo_read(robo, ROBO_STAT_PAGE, ROBO_SPEED_STAT_SUMMARY, words, gigabit ? 2 : 1) ||
+		    robo_read(robo, ROBO_STAT_PAGE, gigabit ? ROBO_DUPLEX_STAT_SUMMARY_53115 : ROBO_DUPLEX_STAT_SUMMARY, &duplex, 1) ||
+		    robo_read(robo, ROBO_STAT_PAGE, ROBO_LINK_STAT_SUMMARY, &after, 1)) {
+			perror("robocfg: switch status");
+			if (fd >= 0)
+				close(fd);
+			return -1;
+		}
+		if (before == after)
+			break;
+	}
+	speeds = words[0] | ((u32)words[1] << 16);
+
+	if (fd >= 0) {
+		if (clock_gettime(CLOCK_MONOTONIC, &ts)) {
+			close(fd);
+			fd = -1;
+		}
+		else
+			now = (u32)ts.tv_sec * 1000U + ts.tv_nsec / 1000000U;
+	}
+	if (fd < 0 || read(fd, ports, len) != (ssize_t)len)
+		memset(ports, 0, len);
+
+	for (i = 0; i < LINK_PORTS; ++i) {
+		p = &ports[i];
+		if (before & after & (1 << i)) {
+			p->up = 1;
+			p->speed = gigabit ? (speeds >> (2 * i)) & 3 : (speeds >> i) & 1;
+			p->full = (duplex >> i) & 1;
+			p->pending = 0;
+		}
+		else if (p->up == 1 && p->speed <= 3 && p->full <= 1 && p->pending <= 1) {
+			if (!p->pending) {
+				p->pending = 1;
+				p->down_since = now;
+			}
+			else if (now - p->down_since >= DOWN_HOLD_MS)
+				memset(p, 0, sizeof(*p));
+		}
+		else
+			memset(p, 0, sizeof(*p));
+	}
+
+	if (fd >= 0) {
+		if (pwrite(fd, ports, len, 0) != (ssize_t)len) {
+			if (ftruncate(fd, 0))
+				perror("robocfg: reset link cache");
+		}
+		close(fd);
+	}
+
+	return 0;
 }
 
 u8 port[9] = { 0, 1, 2, 3, 4, 8, 0, 0, 8};
 char ports[] = "01234???5???????";
-char *speed[4] = { "10", "100", "1000" , "4" };
+char *speed[3] = { "10", "100", "1000" };
 char *rxtx[4] = { "enabled", "rx_disabled", "tx_disabled", "disabled" };
 char *stp[8] = { "none", "disable", "block", "listen", "learn", "forward", "6", "7" };
 char *jumbo[2] = { "off", "on" };
@@ -435,12 +490,7 @@ main(int argc, char *argv[])
 	u16 val16;
 	u32 val32;
 	u16 mac[3];
-	u16 link_summary;
-	u16 speed_summary16 = 0;
-	u32 speed_summary32 = 0;
-	u16 duplex_summary;
-	u32 now_s;
-	link_state_t link_state;
+	link_state_t link_state[LINK_PORTS];
 	int i = 0, j;
 	int robo535x = 0; /* 0 - 5365, 1 - 5325/5352/5354, 3 - 5356, 4 - 53115, 5 - 5301x */
 	u32 phyid;
@@ -449,9 +499,6 @@ main(int argc, char *argv[])
 	static robo_t robo;
 	struct ethtool_drvinfo info;
 
-	load_link_state(&link_state);
-	now_s = (u32)time(NULL);
-	
 	if ((robo.fd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) {
 		perror("socket");
 		exit(1);
@@ -849,87 +896,30 @@ main(int argc, char *argv[])
 		
 	printf("Switch: %sabled %s\n", robo_read16(&robo, ROBO_CTRL_PAGE, ROBO_SWITCH_MODE) & 2 ? "en" : "dis",
 		    robo.gmii ? "gigabit" : "");
-	link_summary = robo_read16(&robo, ROBO_STAT_PAGE, ROBO_LINK_STAT_SUMMARY);
-	if (robo535x >= 4)
-		speed_summary32 = robo_read32(&robo, ROBO_STAT_PAGE, ROBO_SPEED_STAT_SUMMARY);
-	else
-		speed_summary16 = robo_read16(&robo, ROBO_STAT_PAGE, ROBO_SPEED_STAT_SUMMARY);
+	if (read_link_state(&robo, robo535x >= 4, link_state))
+		return 1;
 
-	duplex_summary = robo_read16(&robo, ROBO_STAT_PAGE, (robo535x >= 4) ? ROBO_DUPLEX_STAT_SUMMARY_53115 : ROBO_DUPLEX_STAT_SUMMARY);
+	for (i = 0; i < LINK_PORTS; i++) {
+		int port_num;
+		link_state_t *p = &link_state[i];
 
-	for (i = 0; i <= 8; i++) {
-		int phy_port;
-		int link_up;
-		int measured_up;
-		int duplex_fd;
-		int was_up;
 		if (i < 8 && ((robo535x < 4 && i > 4) || (robo535x < 5 && i > 5) || (robo535x == 5 && i == 6))) {
 			continue;
 		}
-		phy_port = (robo535x >= 4) ? i : ports[i] - '0';
-		was_up = link_state.up[i];
-		measured_up = (link_summary & (1 << i)) ? 1 : 0;
-		if (!measured_up && i != 8)
-			measured_up = phy_link_up(&robo, phy_port);
-
-		if (measured_up) {
-			link_up = 1;
-			link_state.up[i] = 1;
-			link_state.down_since[i] = 0;
-		}
-		else {
-			if (link_state.up[i]) {
-				if (link_state.down_since[i] == 0)
-					link_state.down_since[i] = now_s;
-
-				if ((now_s - link_state.down_since[i]) < DOWN_HOLD_SECONDS)
-					link_up = 1;
-				else {
-					link_up = 0;
-					link_state.up[i] = 0;
-					link_state.duplex_changed_at[i] = 0;
-				}
-			}
-			else {
-				link_up = 0;
-				link_state.down_since[i] = 0;
-				link_state.duplex_changed_at[i] = 0;
-			}
-		}
-
-		duplex_fd = (duplex_summary & (1 << i)) ? 1 : 0;
-		if (link_up) {
-			if (!was_up) {
-				link_state.last_duplex_fd[i] = duplex_fd;
-				link_state.duplex_changed_at[i] = 0;
-			}
-			else if (duplex_fd != link_state.last_duplex_fd[i]) {
-				if (link_state.duplex_changed_at[i] == 0)
-					link_state.duplex_changed_at[i] = now_s;
-
-				if ((now_s - link_state.duplex_changed_at[i]) >=  DOWN_HOLD_SECONDS) {
-					link_state.last_duplex_fd[i] = duplex_fd;
-					link_state.duplex_changed_at[i] = 0;
-				}
-			}
-			else {
-				link_state.duplex_changed_at[i] = 0;
-			}
-			duplex_fd = link_state.last_duplex_fd[i];
-		}
-		printf(link_up ?
-			"Port %d: %4s%s " : "Port %d:   DOWN ",
-			(robo535x >= 4) ? i : ports[i] - '0',
-			speed[(robo535x >= 4) ?
-				(speed_summary32 >> i * 2) & 3 :
-				(speed_summary16 >> i) & 1],
-			duplex_fd ? "FD" : "HD");
+		port_num = (robo535x >= 4) ? i : ports[i] - '0';
+		if (!p->up)
+			printf("Port %d:   DOWN ", port_num);
+		else if (p->speed == 3)
+			/* Carrier present, but no decodable mode. Do not invent 4FD or signal WAN loss. */
+			printf("Port %d:     UP ", port_num);
+		else
+			printf("Port %d: %4s%s ", port_num, speed[p->speed], p->full ? "FD" : "HD");
 
 		val16 = robo_read16(&robo, ROBO_CTRL_PAGE, i);
 
 		printf("%s stp: %s vlan: %d ", rxtx[val16 & 3], stp[(val16 >> 5) & 7],
 			robo_read16(&robo, ROBO_VLAN_PAGE, ROBO_VLAN_PORT0_DEF_TAG +
-				(((robo535x >= 4) ? i : ports[i] - '0') << 1)));
+				(port_num << 1)));
 
 		if (robo535x >= 4)
 			printf("jumbo: %s ", jumbo[(robo_read32(&robo, ROBO_JUMBO_PAGE, ROBO_JUMBO_CTRL) >> i) & 1]);
@@ -939,7 +929,6 @@ main(int argc, char *argv[])
 		printf("mac: %02x:%02x:%02x:%02x:%02x:%02x\n",
 			mac[2] >> 8, mac[2] & 255, mac[1] >> 8, mac[1] & 255, mac[0] >> 8, mac[0] & 255);
 	}
-	save_link_state(&link_state);
 	
 	if (novlan) return (0); // Only show ethernet port states, used by webui
 	val16 = robo_read16(&robo, ROBO_VLAN_PAGE, ROBO_VLAN_CTRL0);
